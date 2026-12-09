@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Epoch bible</title>
+<meta name="claude:search" content="A AAA game design bible for Project Epoch, a war simulator spanning all of human history from tribal raids to near-future drone swarms. A true-scale timeline selects one of 13 eras, each with a detailed roster of soldier, cavalry, siege, naval and air units and how their AI fights, followed by the full AI architecture, era-clash cognition, game modes, historical battles and a production plan. Similar to a studio game design document or publisher pitch for a historical real-time strategy title.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a studio's design bible for a historical war game, bold and exact
+   IDEA a museum war timeline crossed with a field codex: one band of 12,000 years, one plate of troops per era
+   PICTURE the true-scale timeline of war that doubles as the era selector, with the selected era's full roster under it
+   COLOUR white paper and black ink; thirteen era colours from ochre and bronze through steel to electric teal
+   TYPE Archivo condensed 800 for display and figures, Archivo regular for text
+   LAYOUT laptop: title and figures across the top, timeline full width, codex beneath; phone: title, timeline, scrolling era strip, stacked roster */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101112);--ink:light-dark(#121314,#ececea);--mute:light-dark(#5a5d60,#a5a8aa);--line:light-dark(#dcdddd,#2b2d2f);--panel:light-dark(#f3f3f2,#18191b);--accent:light-dark(#d2232a,#ff5a5f);--era:#a3302a}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:12px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.disp{font-family:Archivo,system-ui,sans-serif;font-stretch:75%;font-weight:800;line-height:1.04;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h2{font-size:clamp(32px,4.4vw,50px);max-width:22ch}
+h3{font-size:24px}
+p{margin:0 0 .9em;max-width:70ch}
+ul{margin:0;padding-left:1.1em}
+li{margin-bottom:.35em}
+a{color:inherit}
+b{font-weight:650}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(5vw,16px)}
+.band{padding-block:clamp(40px,5vw,72px);border-top:1px solid var(--line)}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+.lead{font-size:19px;line-height:1.5}
+.scroll{overflow-x:auto}
+.nav{display:flex;gap:22px;align-items:center;overflow-x:auto;white-space:nowrap;padding-block:8px;border-bottom:3px solid var(--ink);font-size:15px;font-weight:550}
+.nav b{font-stretch:75%;font-weight:800;font-size:20px;margin-right:auto;padding-right:16px;flex:none}
+.nav a{text-decoration:none;color:var(--mute);flex:none;padding:10px 0}
+.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(20px,4vw,56px);align-items:end;padding-block:clamp(18px,3vw,34px) 18px}
+h1{font-size:clamp(76px,12vw,150px);line-height:.84;letter-spacing:-.025em}
+.logline{font-size:clamp(17px,1.6vw,20px);line-height:1.45;margin:14px 0 0;max-width:42ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:14px 22px}
+.figs div{border-top:3px solid var(--ink);padding-top:6px}
+.figs b{display:block;font-stretch:75%;font-weight:800;font-size:clamp(34px,4vw,52px);line-height:1;white-space:nowrap}
+.f5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.f5 b{font-size:clamp(28px,2.9vw,40px)}
+.fp b{white-space:normal;font-size:clamp(28px,3.4vw,46px)}
+.figs span{font-size:14px;color:var(--mute);line-height:1.3;display:block;margin-top:4px}
+.tl{padding-block:10px 6px}
+.tlh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline;margin-bottom:8px}
+.tlh h2{font-size:clamp(22px,2.4vw,28px);max-width:none}
+.true{position:relative;height:34px;display:flex;border-radius:3px;overflow:hidden}
+.true i{display:block;height:100%}
+.ms{position:relative;height:50px;margin-bottom:4px}
+.ms span{position:absolute;top:0;font-size:13px;line-height:1.2;color:var(--mute);white-space:nowrap;padding-top:6px;border-left:1px solid var(--ink);padding-left:5px}
+.ms span.r{border-left:0;border-right:1px solid var(--ink);padding-left:0;padding-right:5px;transform:translateX(-100%);text-align:right}
+.ms span.lo{padding-top:30px}
+.zoom{height:22px;position:relative;margin:2px 0}
+.zoom svg{position:absolute;inset:0;width:100%;height:100%}
+.eras{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px}
+.eras button{font:inherit;cursor:pointer;border:0;border-radius:3px;color:#fff;text-align:left;padding:9px 8px 10px;min-height:84px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;opacity:.82;transition:opacity .15s,transform .15s}
+.eras button b{font-stretch:75%;font-weight:800;font-size:16px;line-height:1.05}
+.eras button span{font-size:13px;line-height:1.2;opacity:.92}
+.eras button:hover{opacity:1}
+.eras button[aria-pressed=true]{opacity:1;transform:translateY(-4px);box-shadow:0 4px 0 var(--ink)}
+.eras button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.codex{padding-block:26px 56px}
+.ehead{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr);gap:clamp(18px,4vw,48px);border-top:8px solid var(--era);padding-top:20px}
+.ehead h2{font-size:clamp(40px,5.4vw,64px)}
+.eyears{font-stretch:75%;font-weight:800;font-size:22px;color:var(--era);margin-top:6px}
+.edoc{font-size:17px;margin:14px 0 0}
+.einfo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 26px;margin:0}
+.einfo div{border-top:1px solid var(--line);padding-top:8px}
+.einfo dt{font-size:14px;color:var(--mute)}
+.einfo dd{margin:0;font-size:15.5px}
+.htn{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.htn li{margin:0;padding:3px 10px;border-radius:3px;background:var(--panel);font-size:14.5px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 12px}
+.filters button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;gap:8px;align-items:center}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.filters button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.filters em{font-style:normal;opacity:.7;font-variant-numeric:tabular-nums}
+.gl{width:22px;height:16px;flex:none;vertical-align:-2px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;font-size:14px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 14px 8px 0;vertical-align:bottom}
+td{padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.roster td:first-child{font-weight:650;width:15%}
+.roster td:last-child{width:31%}
+.roster tr.grp td{border-bottom:2px solid var(--era);padding:20px 0 6px;font-stretch:75%;font-weight:800;font-size:20px}
+.roster tr.grp svg{margin-right:8px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(16px,4vw,56px);align-items:end;margin-bottom:30px}
+.head p{margin:0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 30px}
+.three h3{font-size:24px;margin-bottom:6px}
+.three p{font-size:15.5px;margin:0}
+.row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:6px 32px;padding:18px 0;border-top:1px solid var(--line)}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row h3{font-size:26px}
+.row p{margin:0}
+.row .t{color:var(--mute);font-size:15.5px}
+.dark{background:#121314;color:#ececea;border-top:0}
+.dark .mute,.dark th{color:#a5a8aa}
+.dark td{border-color:#2f3133}
+.dark th{border-color:#ececea}
+.stack-ai{display:grid;gap:8px;margin-top:8px}
+.tier{display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr) minmax(0,1.2fr) 6.5em;gap:6px 22px;padding:15px 18px;border-radius:3px;background:#1d1f21;align-items:baseline}
+.tier h3{font-size:23px}
+.tier p{margin:0;font-size:15.5px}
+.tier .tc{color:#a5a8aa}
+.tier .tc b{color:#ececea}
+.tier em{font-style:normal;font-stretch:75%;font-weight:800;font-size:22px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cross{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+.cross div{border:1px solid #3a3d40;border-radius:3px;padding:14px}
+.cross h3{font-size:20px;margin-bottom:4px}
+.cross p{margin:0;font-size:14.5px;color:#a5a8aa}
+.clash td:nth-child(2){color:var(--accent)}
+.util{background:var(--panel);border-radius:3px;padding:22px}
+.mrow{display:grid;grid-template-columns:10em minmax(0,1fr) 2.8em;gap:10px;align-items:center;font-size:15px;margin-bottom:8px}
+.mrow i{height:9px;background:var(--line);border-radius:4px;overflow:hidden}
+.mrow i b{display:block;height:100%;background:var(--mute)}
+.mrow.win span{font-weight:650}
+.mrow.win i b{background:var(--accent)}
+.mrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.calc{font-size:14.5px;color:var(--mute);margin:12px 0 0}
+pre{overflow-x:auto;background:var(--panel);border-radius:3px;padding:18px;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.chips li{border:1px solid var(--line);border-radius:3px;padding:3px 10px;font-size:14.5px;margin:0}
+.bud{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 4.6em;gap:10px;align-items:center;font-size:15px;padding:5px 0}
+.bud i{height:12px;background:var(--panel);border-radius:3px;overflow:hidden;display:block}
+.bud i b{display:block;height:100%;background:var(--ink)}
+.bud em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.battles{display:grid;grid-template-columns:repeat(auto-fill,minmax(13em,1fr));gap:0 24px;margin-top:10px}
+.battles div{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.battles em{font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.gantt{display:grid;gap:9px;margin:8px 0 26px}
+.gr{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 5em;gap:14px;align-items:center}
+.gr h3{font-size:19px}
+.gr p{margin:0;font-size:14px;color:var(--mute)}
+.track{position:relative;height:24px;background:var(--panel);border-radius:3px}
+.track i{position:absolute;top:0;bottom:0;background:var(--ink);border-radius:3px;min-width:6px}
+.track i.post{background:var(--accent)}
+.gr em{font-style:normal;text-align:right;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}
+footer{border-top:3px solid var(--ink);padding:22px 0 40px;font-size:14px;color:var(--mute)}
+@media(max-width:1150px){.ms span.hide2{display:none}}
+@media(max-width:1000px){.ms span.iron{padding-top:30px}.zoom{display:none}.ms span.hide{display:none}.f5{grid-template-columns:repeat(3,minmax(0,1fr))}.eras{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-top:6px}.eras button{flex:0 0 118px;scroll-snap-align:start}.cross{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.top,.ehead,.head,.two{grid-template-columns:minmax(0,1fr)}.three{grid-template-columns:minmax(0,1fr)}.tier{grid-template-columns:minmax(0,1fr)}.tier em{text-align:left}}
+@media(max-width:760px){.row{grid-template-columns:minmax(0,1fr)}.gr{grid-template-columns:minmax(0,1fr) 4.5em}.gr .track{grid-column:1/-1;grid-row:2}.einfo{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.f5{grid-template-columns:repeat(2,minmax(0,1fr))}.f5 div:last-child{grid-column:1/-1}.cross{grid-template-columns:minmax(0,1fr)}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.8em;text-align:start;width:auto!important}.stack td::before{content:attr(data-l);float:inline-start;width:6.3em;margin-inline-start:-6.8em;white-space:normal;color:var(--mute);font-weight:400}.stack td:first-child{padding-inline-start:0;font-size:16.5px}.stack td:first-child::before{display:none}.stack tr.grp{border:0}.stack tr.grp td{padding:18px 0 6px;border-bottom:2px solid var(--era)}.mrow{grid-template-columns:8em minmax(0,1fr) 2.6em}}
+@media(prefers-reduced-motion:reduce){.eras button{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="wrap">
+<nav class="nav" aria-label="Sections"><b>Project Epoch</b><a href="#codex">Eras and armies</a><a href="#game">The game</a><a href="#ai">AI</a><a href="#clash">Era clash</a><a href="#modes">Modes</a><a href="#production">Production</a></nav>
+<header class="top">
+<div>
+<h1>Epoch</h1>
+<p class="logline">A war simulator across all of human history, from tribal raids to drone swarms. Every soldier in every era thinks, fears and fights with the knowledge of their own time.</p>
+</div>
+<div class="figs f5">
+<div><b>13</b><span>eras, 10,000 BCE to 2100</span></div>
+<div><b id="nUnits">139</b><span>unit types with their own AI</span></div>
+<div><b id="nDoc">63</b><span>historical doctrines as AI plans</span></div>
+<div><b>10,000</b><span>thinking agents per battle</span></div>
+<div><b>60</b><span>battles of history at launch</span></div>
+</div>
+</header>
+</div>
+
+<section class="tl wrap" aria-label="Timeline of war">
+<div class="tlh"><h2>Twelve thousand years of war, at true scale</h2><span class="small mute">Everything from gunpowder to drones fits in the last 9% of the bar.</span></div>
+<div class="true" id="true" aria-hidden="true"></div>
+<div class="ms" aria-hidden="true">
+<span style="left:0">Bow, before 10,000 BCE</span>
+<span class="hide" style="left:53.7%">Horse, 3500 BCE</span>
+<span class="hide hide2 lo" style="left:66.1%">Chariot, 2000 BCE</span>
+<span class="iron" style="left:72.7%">Iron, 1200 BCE</span>
+<span class="r hide hide2 lo" style="left:90.9%">Gunpowder, 1000 CE</span>
+<span class="r" style="left:98.4%">Flight, 1903</span>
+</div>
+<div class="zoom" aria-hidden="true"><svg id="fan" viewBox="0 0 100 10" preserveAspectRatio="none"></svg></div>
+<div class="eras" id="eras" role="group" aria-label="Choose an era"></div>
+</section>
+
+<section class="codex wrap" id="codex" aria-live="polite">
+<div class="ehead">
+<div>
+<div class="small mute" id="eNum">Era 3 of 13</div>
+<h2 id="eName">Classical Age</h2>
+<div class="eyears" id="eYears">1200 BCE – 500 CE</div>
+<p class="edoc" id="eDoc"></p>
+</div>
+<dl class="einfo">
+<div><dt>Defining technology</dt><dd id="eTech"></dd></div>
+<div><dt>Command and signals</dt><dd id="eComms"></dd></div>
+<div><dt>Logistics</dt><dd id="eLog"></dd></div>
+<div><dt>Signature battle</dt><dd id="eBattle"></dd></div>
+<div style="grid-column:1/-1"><dt>Doctrines in the AI library</dt><dd><ul class="htn" id="eHtn"></ul></dd></div>
+</dl>
+</div>
+<div class="filters" id="filters" role="group" aria-label="Filter by branch"></div>
+<div class="scroll"><table class="roster stack"><thead><tr><th>Unit</th><th>Kit</th><th>Edge</th><th>Weakness</th><th>How its AI fights</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="small mute" style="margin-top:12px">Pick another era on the timeline above. Figures for weapons are typical historical values, rounded.</p>
+</section>
+
+<section class="band" id="game">
+<div class="wrap">
+<div class="head">
+<h2>One simulation, every war humans have fought</h2>
+<p class="lead">Epoch is a real-time war simulator. You command armies from any age, on battlefields up to 10 km across, and every soldier, horse, crew and pilot on the field is a thinking agent with a body, a mind and the knowledge of their time.</p>
+</div>
+<div class="three">
+<div><h3>The Lineage</h3><p class="mute">The campaign follows one family through 12,000 years. A spear-carrier's descendants become legionaries, knights, musketeers, tank commanders and drone operators. Their letters, heirlooms and scars carry from era to era.</p></div>
+<div><h3>Era clash</h3><p class="mute">Any army can meet any other. A legion faces a musket line; knights charge a machine gun. Each side fights with only what its era knows, and learns, or doesn't, under fire.</p></div>
+<div><h3>Living AI</h3><p class="mute">No unit is a health bar. Soldiers see, hear, fear, remember and decide. Officers run real historical doctrine. Generals plan from scout reports, never from the truth.</p></div>
+</div>
+<div style="margin-top:44px">
+<div class="row"><h3>Every era is a different game</h3><p>A Bronze Age battle is decided by chariots and spies; a Napoleonic one by volleys and squares; a modern one by sensors and drones. Mechanics come from each era's real way of war.</p><p class="t">Test: a player who masters one era must have to relearn the next.</p></div>
+<div class="row"><h3>Command, don't control</h3><p>You give intent. Orders travel by voice, horn, horse, wire, radio or data link, at that era's speed, and can be lost, late or faked.</p><p class="t">Test: a good plan with bad timing fails, in every era.</p></div>
+<div class="row"><h3>Realistic causes, readable effects</h3><p>The simulation is deep, but anyone can click a soldier and read why they did what they did.</p><p class="t">Test: no outcome a player can't explain after the battle.</p></div>
+<div class="row"><h3>History with respect</h3><p>Historians check every era. Losses carry names. No atrocity mechanics, and no recreations of recent real wars.</p><p class="t">Test: a historian can play an era and recognise it.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band dark" id="ai">
+<div class="wrap">
+<div class="head">
+<h2>An AI stack built the way a AAA studio builds one</h2>
+<p class="lead">Six thinking layers, each using the technique that suits its job and running at its own speed, plus eight systems that cut across all of them. Orders flow down with era-accurate delay; reports flow up incomplete, old and bent by fear.</p>
+</div>
+<div class="stack-ai">
+<div class="tier"><h3>General</h3><p>Picks objectives across the whole front, commits reserves, decides when to attack, feint or withdraw.</p><p class="tc"><b>HTN planning, Monte Carlo rollouts and an opponent model</b>, on influence maps built only from reports.</p><em>every 5 s</em></div>
+<div class="tier"><h3>Officer</h3><p>Turns intent into tasks for units: who attacks, who supports, where the guns or archers aim.</p><p class="tc"><b>HTN doctrine library</b>: each method a real historical tactic, tagged by era and culture.</p><em>1 Hz</em></div>
+<div class="tier"><h3>Formation, squad, crew</h3><p>Moves as a body: phalanx, shield wall, pike square, firing line, fireteam, tank platoon, bomber box.</p><p class="tc"><b>GOAP plus formation physics</b>: cohesion, frontage, pressure through the ranks.</p><em>5 Hz</em></div>
+<div class="tier"><h3>Individual</h3><p>Chooses the next action: strike, shoot, reload, brace, take cover, help a friend, flee, surrender.</p><p class="tc"><b>Utility AI</b> chooses, <b>behaviour trees</b> execute, synced to animation.</p><em>10 Hz</em></div>
+<div class="tier"><h3>Animal</h3><p>Horses, dogs, elephants and camels are agents with their own fear, stamina and instincts.</p><p class="tc"><b>Utility AI with instinct curves</b>: horses shy from pikes and fire, elephants rampage when wounded.</p><em>10 Hz</em></div>
+<div class="tier"><h3>Body</h3><p>Fatigue, wounds, heat, cold, hunger, suppression, and the weight of armor or kit.</p><p class="tc"><b>Continuous physiology model</b>: not a decision, but what every decision stands on.</p><em>20 Hz</em></div>
+</div>
+<h3 style="font-size:28px;margin:36px 0 4px">Systems that cut across every layer</h3>
+<div class="cross">
+<div><h3>Perception</h3><p>Sight with light, weather, smoke and camouflage; hearing; smell for animals; radar, sonar and thermal where the era has them. Awareness runs unaware, suspicious, alert, engaged, searching.</p></div>
+<div><h3>Era knowledge</h3><p>Every agent knows the threats and counters of its own time. The unknown causes shock, then learning. The heart of era clash.</p></div>
+<div><h3>Communication</h3><p>Voice, horn, drum, banner, rider, semaphore, telegraph, telephone, radio, data link. Each with its own speed, range and failure modes.</p></div>
+<div><h3>Memory</h3><p>Last known enemy positions that fade, friends who died, tactics that worked. Veterans remember; generals hold grudges.</p></div>
+<div><h3>Learning</h3><p>Self-play reinforcement learning in the headless simulation trains small networks for micro-tactics and plan evaluation, always inside doctrine.</p></div>
+<div><h3>Director</h3><p>Picks dramatic moments for the camera, music and voice. It never touches outcomes: the battle is always the simulation's.</p></div>
+<div><h3>Explainability</h3><p>Every decision is logged with its reasons. Click any agent in any battle and read them.</p></div>
+<div><h3>Level of detail</h3><p>Near the fighting, full minds; further away, shared squad minds; off-map, statistical armies. Units switch tiers without losing state.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<div class="head">
+<h2>Inside one soldier</h2>
+<p class="mute">The same model runs a Bronze Age spearman and a modern rifleman; the era changes the inputs, kit and knowledge, not the mind.</p>
+</div>
+<div class="two">
+<div class="util">
+<h3>Why didn't he run?</h3>
+<p class="small mute">Legionary Gaius Varro, front rank of the Roman centre at Cannae, 216 BCE. The centre is pushing forward into a pocket. Morale 0.61, fatigue 0.58, his centurion 4 m away, one pilum left.</p>
+<div class="mrow win"><span>Hold formation</span><i><b style="width:78%"></b></i><em>0.78</em></div>
+<div class="mrow"><span>Push forward</span><i><b style="width:65%"></b></i><em>0.65</em></div>
+<div class="mrow"><span>Rotate to the rear</span><i><b style="width:52%"></b></i><em>0.52</em></div>
+<div class="mrow"><span>Throw last pilum</span><i><b style="width:40%"></b></i><em>0.40</em></div>
+<div class="mrow"><span>Flee</span><i><b style="width:21%"></b></i><em>0.21</em></div>
+<p class="calc">Hold formation = neighbours on both sides → 0.95 × centurion in voice range → 0.92 × trait "steady" → 0.89 = 0.78. Ninety seconds later the Carthaginian cavalry appears behind the army. "Enemy at the rear" pushes every soldier's fear past the threshold together, and the whole formation collapses inward.</p>
+</div>
+<div>
+<h3 style="margin-bottom:10px">What every agent carries</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>State</th><th>What changes it</th><th>What it changes</th></tr></thead><tbody>
+<tr><td>Morale</td><td>Leaders, comrades, winning, losses, flanks, the unknown</td><td>Wavering below 0.45, broken below 0.25, routing below 0.10</td></tr>
+<tr><td>Fear and shock</td><td>Near misses, terror weapons, unknown threats</td><td>Freezing, fleeing, aim</td></tr>
+<tr><td>Fatigue</td><td>Marching, fighting, armor weight, heat</td><td>Speed, strength, reaction time</td></tr>
+<tr><td>Wounds</td><td>Hits, falls, burns, gas</td><td>Ability to fight; evacuation needs</td></tr>
+<tr><td>Ammunition</td><td>Arrows, stones, cartridges, shells, batteries</td><td>What actions are possible</td></tr>
+<tr><td>Knowledge</td><td>Era, training, experience</td><td>Which threats are recognised and countered</td></tr>
+<tr><td>Bonds and memory</td><td>Comrades, past battles, grief</td><td>Courage for friends; trauma; veteran instincts</td></tr>
+<tr><td>Two traits</td><td>Drawn at birth</td><td>Steady, brave, nervous, hothead, glory-seeker, pious, loner, natural leader</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap two">
+<div>
+<h2 style="margin-bottom:16px">Officers fight with real doctrine</h2>
+<p>Each officer plans with a library of hierarchical task network methods. Every method is a real tactic from history, with preconditions, steps and failure branches, tagged by era and culture so a Mongol general and a Napoleonic marshal think differently.</p>
+<p class="mute">The general compares candidate methods by running fast rollouts of the battle at low detail, a few hundred per decision, on spare CPU cores.</p>
+<ul class="chips"><li>Hammer and anvil</li><li>Double envelopment</li><li>Feigned retreat</li><li>Shield wall</li><li>Countermarch volley</li><li>Oblique order</li><li>Infantry square</li><li>Creeping barrage</li><li>Infiltration</li><li>Deep operations</li><li>Shoot and scoot</li><li>Swarm saturation</li></ul>
+</div>
+<div>
+<pre>method DoubleEnvelopment   // Cannae, 216 BCE
+ needs   enemy deep and dense in the centre
+         our cavalry stronger on both wings
+         open ground, our centre disciplined
+ steps
+  1  bow the centre forward in a crescent
+  2  heavy infantry hidden on both flanks
+  3  cavalry defeats the enemy wings
+  4  centre gives ground slowly       (morale &gt; 0.6)
+  5  flanks wheel inward when enemy
+     has pushed 150 m into the pocket
+  6  cavalry returns and strikes the rear
+ if the centre breaks → abort
+     fallback: FightingWithdrawal</pre>
+</div>
+</div>
+</section>
+
+<section class="band" id="clash">
+<div class="wrap">
+<div class="head">
+<h2>When eras collide, knowledge is a weapon</h2>
+<p>Each agent carries a knowledge graph of the threats and counters its era knows. Meeting something new causes shock and bad first choices. After enough exposure, or when a veteran shows them, soldiers learn a counter that makes sense for what they have.</p>
+</div>
+<div class="scroll"><table class="clash stack"><thead><tr><th>Matchup</th><th>First reaction</th><th>What they learn</th></tr></thead><tbody>
+<tr><td>Knights against a machine-gun nest</td><td>Charge in close order, as their doctrine says. Most of the first wave falls in seconds.</td><td>Dismount, use dead ground and hedges, and rush the gun from the side when it reloads or overheats.</td></tr>
+<tr><td>Roman legion against a musket line</td><td>Form the shield roof against the volley. Shields don't stop musket balls well.</td><td>Sprint across the gap between volleys, about 20 seconds, and fight at sword range where muskets are clumsy.</td></tr>
+<tr><td>Mongol horse archers against a biplane</td><td>Horses panic at the engine; riders shoot arrows at the sky.</td><td>Scatter when it dives and ride for tree cover.</td></tr>
+<tr><td>War elephants against tanks</td><td>Elephants panic at engine noise and turn on their own lines.</td><td>The AI keeps elephants far from engines; mahouts refuse the order.</td></tr>
+<tr><td>Musket infantry against drones</td><td>Volleys at the sky, then morale collapses: death that can't be fought.</td><td>Disperse, hide under roofs and trees, move at night.</td></tr>
+<tr><td>Trireme crews against a submarine</td><td>They can't perceive the threat at all until the first ship sinks.</td><td>No real counter. The best choice is to hug the coast and stay in shallow water.</td></tr>
+</tbody></table></div>
+<p class="small mute" style="margin-top:12px">Historical seed for the system: at Sardis in 546 BCE, Cyrus reportedly put camels in front because horses shied from their smell. Animals reacting to the unfamiliar is part of the model.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap two">
+<div>
+<h2 style="margin-bottom:16px">Ten thousand minds at 60 frames a second</h2>
+<p>Budgets for one 50 ms simulation tick on an 8-core console-class CPU. Engineering targets, not measurements.</p>
+<div class="bud"><span>Perception (jobified)</span><i><b style="width:100%"></b></i><em>1.5 ms</em></div>
+<div class="bud"><span>Individual decisions</span><i><b style="width:80%"></b></i><em>1.2 ms</em></div>
+<div class="bud"><span>Formation physics</span><i><b style="width:67%"></b></i><em>1.0 ms</em></div>
+<div class="bud"><span>Pathfinding, flow fields</span><i><b style="width:53%"></b></i><em>0.8 ms</em></div>
+<div class="bud"><span>Squad planning</span><i><b style="width:27%"></b></i><em>0.4 ms</em></div>
+<div class="bud"><span>Officer doctrine</span><i><b style="width:20%"></b></i><em>0.3 ms</em></div>
+<div class="bud"><span>Comms and memory</span><i><b style="width:20%"></b></i><em>0.3 ms</em></div>
+<div class="bud"><span>General rollouts</span><i><b style="width:0%"></b></i><em>own threads</em></div>
+<p class="small mute" style="margin-top:8px">About 5.5 ms of AI in a 50 ms tick, leaving room for physics, ballistics and logistics.</p>
+</div>
+<div>
+<h2 style="margin-bottom:16px">The AI is tested like a product</h2>
+<ul>
+<li><b>AI arena</b>: 20,000 headless battles a night across every era and matchup, with win rates, casualty curves and rout timings tracked against targets.</li>
+<li><b>Historical regression tests</b>: classic setups must produce plausible results. If Cannae's double envelopment stops working under historical conditions, the build fails.</li>
+<li><b>Decision logs</b>: every choice by every agent can be replayed with its reasons.</li>
+<li><b>Historian reviews</b>: era advisers play each era and flag anything that isn't how that era fought.</li>
+<li><b>Fair play</b>: no map hacks, no hidden bonuses. Difficulty changes the enemy staff: planning depth, report accuracy, reaction delay.</li>
+<li><b>Learning, with a safety net</b>: trained networks ship only if they beat the handcrafted AI in blind tests; handcrafted fallbacks always remain.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="modes">
+<div class="wrap">
+<div class="head">
+<h2>Ways to play</h2>
+<p class="mute">All modes run on one simulation, so each is a door into the same world rather than a separate system.</p>
+</div>
+<div class="three">
+<div><h3>The Lineage</h3><p class="mute">Story campaign: one family, thirteen eras, a turning-point battle in each, with fully voiced characters.</p></div>
+<div><h3>Dynasty</h3><p class="mute">Grand sandbox: lead one people from tribe to superpower, through every era, on a living world map.</p></div>
+<div><h3>Battles of History</h3><p class="mute">Recreated battles with historical forces, terrain and weather, then your chance to change the result.</p></div>
+<div><h3>Era clash</h3><p class="mute">Any era against any other, with knowledge, shock and learning switched on.</p></div>
+<div><h3>Co-op command</h3><p class="mute">Up to four players split one army: infantry, cavalry or armour, artillery, and air or sea.</p></div>
+<div><h3>Ranked and observer</h3><p class="mute">1v1 and 2v2 with the same fog and courier rules; AI-against-AI spectating for streamers.</p></div>
+</div>
+<h3 style="font-size:28px;margin:40px 0 0">Battles of History, a first selection</h3>
+<div class="battles" id="battles"></div>
+<p class="small mute" style="margin-top:12px">Cold War and modern battles are hypothetical scenarios only. The game does not recreate recent real wars.</p>
+</div>
+</section>
+
+<section class="band" id="production">
+<div class="wrap">
+<div class="head">
+<h2>Production plan</h2>
+<p class="mute">Order-of-magnitude estimates for a AAA production, to be refined in pre-production. Not quotes.</p>
+</div>
+<div class="figs fp" style="margin-bottom:36px">
+<div><b>4–5 yrs</b><span>concept to launch</span></div>
+<div><b>200–300</b><span>people at peak, including outsourcing</span></div>
+<div><b>$80–150M</b><span>development budget, rough range</span></div>
+<div><b>PC, PS5, Xbox</b><span>launch platforms</span></div>
+</div>
+<div class="gantt">
+<div class="gr"><div><h3>2D prototype</h3><p>Prove the AI with three eras in 2D</p></div><div class="track"><i style="left:0;width:11.5%"></i></div><em>7 mo</em></div>
+<div class="gr"><div><h3>Pre-production</h3><p>Vertical slice: Cannae in full 3D</p></div><div class="track"><i style="left:11.5%;width:23%"></i></div><em>14 mo</em></div>
+<div class="gr"><div><h3>Production</h3><p>All 13 eras, Lineage, Dynasty, battles</p></div><div class="track"><i style="left:34.5%;width:49.1%"></i></div><em>30 mo</em></div>
+<div class="gr"><div><h3>Alpha to launch</h3><p>Content complete, balance, certification</p></div><div class="track"><i style="left:83.6%;width:16.4%"></i></div><em>10 mo</em></div>
+<div class="gr"><div><h3>Post-launch</h3><p>Expansion eras, cultures, battle packs</p></div><div class="track"><i class="post" style="left:83.6%;width:16.4%;opacity:.55"></i></div><em>ongoing</em></div>
+</div>
+<div class="two">
+<div>
+<h3 style="margin-bottom:8px">Team at peak, by discipline</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Discipline</th><th>People</th><th>Owns</th></tr></thead><tbody>
+<tr><td>AI and simulation</td><td>30</td><td>The six layers, perception, doctrine library, learning</td></tr>
+<tr><td>Engine and tech</td><td>35</td><td>Rendering, 10,000-agent performance, netcode, tools</td></tr>
+<tr><td>Design</td><td>25</td><td>Eras, units, balance, campaigns, missions</td></tr>
+<tr><td>Art and animation</td><td>90</td><td>139 units, 13 eras of environments, motion capture</td></tr>
+<tr><td>Audio and voice</td><td>15</td><td>Era-language voice, weapons, adaptive music</td></tr>
+<tr><td>Narrative and history</td><td>12</td><td>The Lineage, historians, research</td></tr>
+<tr><td>QA</td><td>45</td><td>AI arena, regression, certification</td></tr>
+<tr><td>Production</td><td>18</td><td>Schedule, outsourcing, partners</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3 style="margin-bottom:8px">Business and launch</h3>
+<p><b>Premium game</b>. Expansions add eras' depth, cultures and battle packs. No pay-to-win, ever.</p>
+<p><b>Reveal trailer</b>: one family's hands on a weapon through 12,000 years, from a flint spear to a drone controller, then the battle.</p>
+<p><b>Gameplay reveal</b>: knights against a machine gun, explained live through the Mind Inspector.</p>
+<h3 style="margin:22px 0 8px">Top risks</h3>
+<ul>
+<li><b>Scope of 13 eras</b>: shared skeletons, data-driven units and era kits; each era gated by a playable milestone.</li>
+<li><b>Two scales in one battle</b>: modern weapons reach kilometres, ancient ones a few hundred metres; zoom levels, per-era sensor ranges, and points plus supply keep era clash fair.</li>
+<li><b>10,000-agent performance</b>: AI level of detail, job system, fixed budgets per tick.</li>
+<li><b>AI that feels random</b>: Mind Inspector, intent lines, cause chains in every battle report.</li>
+<li><b>Historical sensitivity</b>: historian board, no atrocity mechanics, no recent real wars.</li>
+</ul>
+</div>
+</div>
+<div class="row" style="margin-top:36px;border-bottom:1px solid var(--line)"><h3>Start small, prove it, then pitch</h3><p>The first seven months need only a few people: a 2D tabletop build with three eras, Classical, Musket and Line, and Modern, running the real AI stack, including era clash. Modern goes first rather than the Second World War because its vehicles, artillery, aircraft and radios cover most of what that war needs.</p><p class="t">That playable prototype is what goes to publishers. The simulation core then ships unchanged under the 3D engine.</p></div>
+<h3 style="margin:36px 0 6px">2D prototype roadmap, week by week</h3>
+<p class="mute" style="margin:0 0 18px">About 30 weeks for one to three people. Estimates, not commitments. Week 1 is under way.</p>
+<div class="gantt">
+<div class="gr"><div><h3>Simulation core</h3><p>Seeded, replayable battles; terrain, height and line of sight; tabletop renderer</p></div><div class="track"><i style="left:0;width:13.3%;background:var(--accent)"></i></div><em>wk 1–4</em></div>
+<div class="gr"><div><h3>Classical Age</h3><p>Soldier AI, formations, morale and panic, five real tactics, the Mind Inspector</p></div><div class="track"><i style="left:13.3%;width:20%"></i></div><em>wk 5–10</em></div>
+<div class="gr"><div><h3>General and Musket and Line</h3><p>Enemy general plans from scout reports and sends couriers; volleys and smoke; era clash switches on</p></div><div class="track"><i style="left:33.3%;width:20%"></i></div><em>wk 11–16</em></div>
+<div class="gr"><div><h3>Modern</h3><p>Vehicles, drones that scout and strike, artillery that fires only on spotted targets, jamming, kilometre sight lines</p></div><div class="track"><i style="left:53.3%;width:33.3%"></i></div><em>wk 17–26</em></div>
+<div class="gr"><div><h3>Test, balance, release</h3><p>Thousands of AI-vs-AI battles a night, balance, polish, free web release</p></div><div class="track"><i style="left:86.7%;width:13.3%"></i></div><em>wk 27–30</em></div>
+</div>
+<p style="margin:18px 0 0">After the prototype, the Second World War takes about 3–4 weeks because it reuses Modern's systems with weaker radios and no drones or guided weapons. The other ten eras follow one at a time, each finished only when it is playable.</p>
+</div>
+</section>
+
+<footer><div class="wrap">Project Epoch, game design bible draft, December 2026. Characters and the Lineage are fictional; historical units and battles are described for design purposes.</div></footer>
+
+<script>
+{
+const DOM={inf:'Infantry',rng:'Ranged',mnt:'Mounted, beasts and armour',art:'Siege and artillery',sea:'Naval',air:'Air',sup:'Support and command'};
+const ORDER=['inf','rng','mnt','art','sea','air','sup'];
+const GL={inf:'<rect x="1.5" y="1.5" width="19" height="13" fill="none" stroke="currentColor" stroke-width="2"/><path d="M1.5 1.5l19 13M20.5 1.5l-19 13" stroke="currentColor" stroke-width="2"/>',rng:'<path d="M2 8h16M13 3l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2.2"/>',mnt:'<rect x="1.5" y="1.5" width="19" height="13" fill="none" stroke="currentColor" stroke-width="2"/><path d="M1.5 14.5l19-13" stroke="currentColor" stroke-width="2"/>',art:'<rect x="1.5" y="1.5" width="19" height="13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="8" r="3" fill="currentColor"/>',sea:'<path d="M1 6h20l-3.5 7.5h-13z" fill="currentColor"/><path d="M9 6V2.5h5V6" stroke="currentColor" stroke-width="2" fill="none"/>',air:'<path d="M3 8h16M13 2.5v11M5 5.5v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',sup:'<path d="M4 15V1.5M4 2.5h13l-3 3.5 3 3.5H4" fill="none" stroke="currentColor" stroke-width="2"/>'};
+const g=d=>`<svg class="gl" viewBox="0 0 22 16" aria-hidden="true">${GL[d]}</svg>`;
+const E=[
+{id:'tribal',n:'Tribal Age',y:'c. 10,000 – 3000 BCE',a:-10000,b:-3000,c:'#8a6136',
+tech:'Stone, bone and wood. The bow, the sling and the spear-thrower. Dogs are the first war animal.',
+doc:'War is raids and ambushes: strike at dawn, kill or capture, vanish. Pitched battles are rare, often ritual, and can end when a champion falls.',
+comms:'Voice, horns and hand signs. Command reaches as far as the chief can shout.',
+log:'Carried food and foraging. A war party lasts days, not months.',
+bat:'Nataruk, Kenya, about 8000 BCE: among the earliest skeletal evidence of a clash between groups.',
+htn:['Dawn raid on a sleeping camp','Ambush at the water hole','Champion’s challenge','Burn and withdraw'],
+u:[
+['Spear band','inf','Flint-tipped spears, hide wraps','Cheap, many, long reach','No armor, no formation','Fights as a loose crowd around the chief. Cohesion is tied to him: if he falls, most of the band runs.'],
+['Club and axe warriors','inf','Stone maces, hafted axes','Brutal at close range','Short reach, no protection','Waits for the enemy to waver, then rushes. The hothead trait is common, so some charge too early.'],
+['Slingers','rng','Woven slings, river stones','Long reach for the age, free ammunition','Helpless in melee','Takes high ground, shoots, retreats when charged. Gathers stones between volleys, so ammunition depends on the terrain.'],
+['Archers','rng','Self bows, flint arrowheads','Silent killers from cover','Little power against shields','Holds fire until targets are close and exposed, shoots, then melts back into cover.'],
+['Spear-thrower hunters','rng','Atlatl and darts','Heavy darts thrown far','Slow to reload, needs space','Throws one or two volleys at the biggest enemy, then closes with the spear band.'],
+['Trackers','sup','Knowledge of the land','Finds water, trails and ambushes','Few, barely armed','Reads footprints, broken twigs and smoke. Perception uses a trace map, so the band can follow an enemy it cannot see.'],
+['War dogs','mnt','Domesticated dogs','Smell hidden enemies, run down fugitives','Panic in fire and noise','Pack logic: flank, bite, harry. Barking gives the first alert; they hunt routers by scent.'],
+['Canoe raiders','sea','Dugout canoes','Strike along rivers and coasts','No fighting on the water','Paddles in at night, beaches and fights on foot, leaves a guard on the canoes.'],
+['Palisade builders','sup','Stakes, ditches, fire','Turns a camp into a fort overnight','Slow, needs timber','Fortifies the camp at dusk when enemies are reported near and posts sentries.'],
+['Chief and shaman','sup','Prestige and ritual','Holds the band together','The chief must lead from the front','The chief’s courage spreads as morale and rituals before battle raise it. Losing either can end the fight.']]},
+{id:'bronze',n:'Bronze Age',y:'3000 – 1200 BCE',a:-3000,b:-1200,c:'#9a6420',
+tech:'Bronze weapons and armor, the composite bow, the spoked-wheel chariot, walled cities and writing.',
+doc:'Kingdoms field standing armies. Chariots are the strike arm, infantry hold ground and storm walls, and spies and false reports become weapons.',
+comms:'Trumpets, standards, chariot-borne messengers; written orders for campaigns.',
+log:'Grain depots, donkey trains, river boats along the great rivers.',
+bat:'Kadesh, 1274 BCE: Egyptian and Hittite chariot armies, after Hittite agents fed Ramesses II false reports.',
+htn:['Chariot screen and sweep','Deceive with spies before contact','Siege by ramp, ram and ladder','Starve the city'],
+u:[
+['Chariot archers','mnt','Light two-horse chariot, driver and composite-bow archer','Fast firepower on open ground','Tied to flat ground; horses are the weak point','Circles and shoots, never closes on formed spears. Driver and archer are separate agents: lose the driver and the chariot is stranded.'],
+['Heavy chariots','mnt','Three crew: driver, spearman, shield-bearer','Shock against disordered infantry','Slow to turn, costly to lose','Charges flanks after the archers have broken the enemy’s order. Avoids ditches and rough ground.'],
+['Chariot runners','inf','Javelins, light shields','Finish downed chariots, rescue crews','Exposed in the open','Runs behind the chariots, finishes crippled enemy chariots and guards its own.'],
+['Spear infantry','inf','Bronze spearheads, large shields, helmets','Holds a line, storms walls','Breaks against chariots in the open','Fights in ranks with shields together; morale rises when friendly chariots are near.'],
+['Sickle-sword troops','inf','Khopesh, shield, padded armor','Hooks shields aside, wins the melee','Weak against missiles','Waits for a gap in the enemy line, then pushes into it.'],
+['Composite bowmen','rng','Laminated horn, wood and sinew bows','Powerful and long-ranged for the age','Bows suffer in damp weather','Volleys on command and protects bowstrings in rain; a soaked bow loses power.'],
+['Slingers','rng','Slings, clay or stone shot','Outrange many bows','No defence in melee','Skirmishes ahead of the spearmen and falls back through them.'],
+['Siege teams','art','Rams under hide roofs, ladders, earth ramps','Takes walled cities','Slow and exposed','Builds a ramp under covering archery; sappers dig at the walls while the ram works the gate.'],
+['War galleys','sea','Oared ships with marines','Raids and river control','Fragile in storms','Grapples and boards; hugs the coast and beaches at night.'],
+['Scribes, scouts and spies','sup','Tablets, papyrus, informants','Intelligence and written orders','Spies can be turned','Spies can feed false reports into the enemy’s belief map. Generals weigh every report by how far they trust its source.']]},
+{id:'classical',n:'Classical Age',y:'1200 BCE – 500 CE',a:-1200,b:500,c:'#a3302a',
+tech:'Iron, heavy infantry, cavalry on horseback, war elephants, torsion artillery, oared warships with bronze rams.',
+doc:'Discipline and formation decide battles. Hammer and anvil, double envelopment and line relief are invented here, and professional armies march on paved roads far from home.',
+comms:'Trumpets and horns for set signals, standards to rally on, mounted messengers, signal fires.',
+log:'Roads and depots, baggage mules, camel trains, foraging and requisition.',
+bat:'Cannae, 216 BCE: Hannibal’s double envelopment of a much larger Roman army.',
+htn:['Hammer and anvil','Double envelopment','Line relief by rotating ranks','Feigned retreat and Parthian shot','Break the enemy line at sea'],
+u:[
+['Hoplite phalanx','inf','Spear, large round shield, bronze armor','Nearly unbeatable from the front','Flanks and broken ground','Each man edges right to shelter behind his neighbour’s shield, so the phalanx drifts right as it advances, as Thucydides described. Pushes shield to shield when lines meet.'],
+['Pike phalanx','inf','Sarissa pikes of about 6 m, 16 ranks deep','A wall of points that pins the enemy','Slow; helpless if flanked','Plays the anvil while the cavalry finds the gap. Rear ranks hold pikes upright to break incoming arrows.'],
+['Roman legionaries','inf','Pila, short sword, large curved shield','Flexible, disciplined, fresh men rotate forward','Weak against massed horse archers','Throws pila just before contact. Tired front ranks swap with rear ranks. Forms the testudo shield roof under heavy missile fire.'],
+['Peltasts','rng','Javelins, light shield','Harass heavy infantry','Run from cavalry','Darts in, throws, runs. Never stays within reach of armored infantry.'],
+['Horse archers','mnt','Composite bow, quivers, remounts','Shoot while retreating','Run out of arrows','Never closes; kites the enemy. Calls camel trains forward to resupply arrows, as at Carrhae.'],
+['Companion cavalry','mnt','Lance, sword, wedge formation','Smashes into gaps','Breaks against unbroken spears','Waits for the infantry to open a gap, then charges in a wedge led by its commander.'],
+['Cataphracts','mnt','Rider and horse in scale armor, heavy lance','Shrug off arrows','Slow; overheat in summer','Advances at a steady trot to keep formation; heat builds fatigue fast.'],
+['War elephants','mnt','Elephants with mahouts and archers','Terror and crushing weight','Can panic and trample their own side','The mahout controls the animal. A wounded elephant may rampage, and the mahout carries a spike to stop it for good, as in the ancient sources.'],
+['Torsion artillery','art','Ballistae, catapults, siege towers, rams','Clears walls, hits formations at range','Needs engineers and time','Duels enemy engines first. Engineers wall in a besieged city with siege lines, as at Alesia.'],
+['Trireme','sea','About 170 rowers, bronze ram','Fast; rams and sinks','Rowers tire; fragile hull','Rowers have stamina. Captains break through the enemy line to ram from the side; Roman ships drop a boarding bridge to turn a sea battle into a land battle.']]},
+{id:'earlymed',n:'Early Medieval',y:'500 – 1050',a:500,b:1050,c:'#6a3f86',
+tech:'Mail, the stirrup, longships, Greek fire, the crossbow in China, the traction trebuchet.',
+doc:'Shield walls clash in the West, horse archers ride from the steppe, and Byzantium fights by the book with combined arms. Raiders choose soft targets over pitched battle.',
+comms:'Horns, banners and messengers; written military manuals in Byzantium and China.',
+log:'Levies serve limited terms; armies forage and plunder; ships carry raiders far upriver.',
+bat:'Tours, 732: Frankish infantry holds a defensive formation against Umayyad cavalry.',
+htn:['Shield wall: lock and hold','Raid and return to the ships','Feigned retreat to break pursuers','Combined arms by the manual','Rotating crossbow volleys'],
+u:[
+['Shield-wall huscarls','inf','Mail, Dane axe, round shield','A wall that holds','Exposed if the wall breaks','Overlaps shields with neighbours; a gap in the wall is a morale shock. Berserker-trait warriors may break formation to charge.'],
+['Levy spearmen','inf','Spear, shield, little armor','Numbers','Brittle morale, limited service','In the campaign, levies go home when their term ends, whether the war is won or not.'],
+['Viking raiders','inf','Axes, spears, round shields','Fast, bold, ship-borne','Avoid long sieges','Targets undefended places, avoids pitched battle unless it holds the advantage, falls back to the ships when outnumbered.'],
+['Longship','sea','Shallow draft, oars and sail','Rivers and beaches anywhere','Small, open to weather','Can be hauled overland between rivers. Lands raiders at dawn and keeps a crew on guard.'],
+['Byzantine cavalry','mnt','Armored lancers and horse archers','Disciplined combined arms','Expensive and few','Follows written doctrine: archers soften, lancers strike, reserves cover. Will not chase routers past its reserve.'],
+['Frankish heavy cavalry','mnt','Mail, lance, stirrups','Heavy shock','Hard to control','Charges as a mass and is slow to rally afterwards.'],
+['Steppe horse archers','mnt','Composite bows, many remounts','Speed and endurance','Weak against walls','Feigns retreat to pull enemy cavalry out of formation, then turns on it.'],
+['Tang crossbowmen','rng','Crossbows, rotating ranks','Continuous volleys','Slow per man','Ranks rotate: one shoots, one steps forward, one reloads, so the fire never stops.'],
+['Traction trebuchet','art','Pull-ropes worked by dozens of crew','Hurls stones at walls','Crew-heavy, short range','Crew fatigue sets the rate of fire, so the AI rotates fresh crews in.'],
+['Dromon with Greek fire','sea','Galley with a fire siphon','Burns ships','Wind and range limit it','Uses fire only with the wind behind it. Enemy crews who see it suffer a heavy morale shock.']]},
+{id:'medieval',n:'Medieval',y:'1050 – 1450',a:1050,b:1450,c:'#2c5a9a',
+tech:'Castles, the couched lance, plate armor, the longbow and crossbow, the counterweight trebuchet, the first cannon.',
+doc:'Knights dominate until disciplined infantry and missiles break them. Sieges outnumber battles. The Mongols run the most coordinated cavalry armies in history.',
+comms:'Banners, trumpets, heralds and couriers; Mongol flags, drums and a relay system of riders and horse stations.',
+log:'Baggage trains, plunder, castle stores, Mongol relay stations.',
+bat:'Agincourt, 1415: longbowmen and dismounted men-at-arms against knights in deep mud.',
+htn:['Dismounted defence with archers on the flanks','The knightly charge','Encirclement by signal flags','Siege by mining and countermining','Raid to ruin the land'],
+u:[
+['Knights','mnt','Couched lance, mail then plate, warhorse','The strongest charge of the age','Glory-seeking; ruined by mud','An honour trait can make knights charge without orders, as at Crécy and Nicopolis. Mud and fatigue build fast in full armor.'],
+['Dismounted men-at-arms','inf','Plate, poleaxes, swords','Elite heavy infantry','Exhausting to fight in','Holds the centre on foot; fatigue matters more than wounds.'],
+['Longbowmen','rng','Yew bows, about 10–12 shots a minute','Volume of arrows at range','Years of training','Plants sharpened stakes before the enemy arrives, shoots volleys, joins the melee with mallets once the enemy is stuck.'],
+['Crossbowmen with pavises','rng','Crossbows, large standing shields','Punch through armor, quick to train','Slow to reload','Reloads behind a pavise. Without pavises, left with the baggage as at Crécy, losses soar.'],
+['Swiss pike column','inf','Pikes and halberds','Aggressive, disciplined offensive pike','Vulnerable to artillery','Advances fast in deep columns; one of the few infantries that attacks knights head on.'],
+['Mongol tumen','mnt','Horse archers, lancers, several remounts each','Speed, coordination, encirclement','Strong walls without engineers','Squadrons coordinate by flag and drum: they feint, encircle, then shoot down a trapped enemy.'],
+['Samurai mounted archers','mnt','Bow, lamellar armor, sword','Elite archers on horseback','A culture of individual combat','Early samurai expect individual challenges; when an enemy fights in mass formation, the AI must adapt or lose.'],
+['Counterweight trebuchet','art','Huge counterweight, stone balls','Breaks castle walls','Slow to build and aim','Ranges shot by shot and corrects; fixed once built.'],
+['Bombard','art','Early cannon, stone shot','Breaches walls, as at Constantinople','Few shots an hour; can burst','The chance of a burst barrel raises crew stress with every shot.'],
+['Cog','sea','Round ship with fighting castles','Platform for archers and boarders','Clumsy under sail','Grapples and boards; archers shoot down from the castles.']]},
+{id:'pike',n:'Pike and Shot',y:'1450 – 1650',a:1450,b:1650,c:'#2f6f62',
+tech:'Arquebus then musket, field artillery, star forts, galleons, pistols on horseback.',
+doc:'Pikes protect the guns and guns protect the pikes. Drill becomes a science, sieges become geometry, and mercenaries fight for pay.',
+comms:'Drums, trumpets, colours, mounted aides.',
+log:'Pay chests, contractors, plunder. Unpaid armies mutiny.',
+bat:'Lepanto, 1571: the last great battle of oared galleys, decided by guns and boarding.',
+htn:['Pike square with shot','Countermarch volley fire','Caracole','Zig-zag siege approach','Galley line with bow guns'],
+u:[
+['Tercio','inf','Pike square with musketeer sleeves','Self-protecting combined arms','Slow; a big target for cannon','Shot shelters under the pikes when cavalry comes, then steps out to fire.'],
+['Musketeers','rng','Matchlock musket, forked rest','Kills armored men','Slow; glowing matches give them away at night','Fires by countermarch: the front rank fires and files to the rear to reload, keeping fire constant.'],
+['Landsknechts','inf','Pikes, two-handed swords, halberds','Fierce mercenary infantry','Fights for pay','Loyalty follows the pay chest. A late payday means desertion or mutiny.'],
+['Janissaries','inf','Matchlocks, sabres, strict drill','Elite, disciplined firepower','Expensive','Highest drill rating of the era; holds formation under fire.'],
+['Reiters','mnt','Pistols, armor','Firepower on horseback','Weak against determined pikes','The caracole: rides up rank by rank, fires pistols, wheels away to reload.'],
+['Cuirassiers','mnt','Three-quarter armor, sword, pistols','Heavy shock with firearms','Expensive horses','Charges wavering infantry, then rallies and re-forms.'],
+['Field artillery','art','Culverins and sakers','Round shot through packed ranks','Hard to move once placed','Aims short so the balls bounce through the ranks.'],
+['Galleon','sea','Broadside guns, high castles','Ocean-going firepower','Clumsy in tight waters','Fights for the weather gauge, the upwind position.'],
+['War galley','sea','Bow guns, rowers, boarders','Agile in calm water','Useless in rough seas','Fires its bow guns once at close range, then rams and boards.'],
+['Military engineers','sup','Star forts, saps, mines','Turns sieges into slow science','Slow','Digs zig-zag trenches so defenders can’t fire straight down them, and countermines enemy tunnels.']]},
+{id:'musket',n:'Musket and Line',y:'1650 – 1850',a:1650,b:1850,c:'#8a2a4f',
+tech:'Flintlock and bayonet, mobile field guns, ships of the line, the semaphore telegraph, rifles for specialists.',
+doc:'Lines of infantry trade volleys at close range, cavalry waits for a line to waver, artillery grows decisive. Napoleonic armies add corps, columns and mass conscription.',
+comms:'Drums, bugles, aides-de-camp on horseback, semaphore towers across whole countries.',
+log:'Magazines and depots, foraging. Armies starve in winter.',
+bat:'Waterloo, 1815: infantry squares hold against repeated cavalry charges.',
+htn:['Oblique order','Attack column behind a skirmish screen','Form square against cavalry','Grand battery','Break the enemy line at sea'],
+u:[
+['Line infantry','inf','Flintlock musket, bayonet','Massed volleys','About 3 rounds a minute','Fires by platoon in sequence so some muskets are always loaded. Closes ranks as men fall. Forms square when cavalry is near.'],
+['Grenadiers','inf','Musket, bayonet, tall caps','Elite assault infantry','Few and precious','Leads storming parties; steadier under fire.'],
+['Light infantry and riflemen','rng','Rifles, open order','Accurate at long range','Rifles are slow to load','Fights in pairs from cover and targets officers and gunners first.'],
+['Hussars','mnt','Sabre, carbine','Scouting, pursuit, raiding','Can’t break formed infantry','Screens the army, chases routers, raids supply.'],
+['Heavy cavalry','mnt','Breastplate, heavy sword','Breaks wavering infantry','Suicide against a steady square','Watches infantry morale and charges when a line wavers or is caught out of square.'],
+['Dragoons','mnt','Horse and musket','Ride, then fight on foot','Jack of all trades','Dismounts to hold bridges and villages.'],
+['Foot artillery','art','12-pounders, round shot and canister','Shreds massed ranks','Gunners exposed','Switches from round shot to canister when the enemy closes.'],
+['Horse artillery','art','Light guns, mounted crews','Guns at the decisive point, fast','Light shot','Gallops forward, fires, limbers up and moves before return fire.'],
+['Ship of the line','sea','74 guns on two decks','The battle fleet','Ponderous','Keeps the line of battle, rakes enemy sterns, tries to cross the T. Gun-crew drill sets the rate of fire.'],
+['Frigate','sea','30 to 40 guns, fast','Scouting, raiding, escort','Can’t stand in the line','Shadows the enemy fleet and repeats signals.'],
+['Pontoon engineers','sup','Pontoon bridges','Rivers stop being walls','Exposed at work','Bridges rivers under fire, as at the Berezina.']]},
+{id:'industrial',n:'Industrial Age',y:'1850 – 1914',a:1850,b:1914,c:'#555a5f',
+tech:'Rifled muskets then bolt-action rifles, breech-loading artillery, the machine gun, railways, the telegraph, ironclads.',
+doc:'Firepower outgrows tactics. Massed charges die against rifles, armies dig in, railways move armies in days, and the telegraph runs wars from far away.',
+comms:'Electric telegraph, couriers, signal flags, heliographs.',
+log:'Railway timetables, depots, canned food. Mobilization runs like a train schedule.',
+bat:'Lissa, 1866: ironclad fleets fight, and a ram sinks a flagship.',
+htn:['Entrench and extend','March divided, fight united','Rail mobilization timetable','Ironclad line abreast and ram'],
+u:[
+['Rifle infantry','inf','Rifled musket, then bolt-action rifle','Kills at hundreds of metres','Massed charges are suicide','Spreads out and digs in by spade whenever it halts.'],
+['Machine-gun teams','rng','Gatling, then Maxim','One gun matches a company','Heavy; needs water','Sets up on a flank for enfilade fire and carries water to cool the barrel.'],
+['Breech-loading artillery','art','Steel guns, shrapnel shells','Faster, longer-range fire','Shell supply','Early indirect fire from behind hills, guided by observers.'],
+['Cavalry','mnt','Carbines, sabres','Scouting and raiding','Charges are obsolete','Scouts and fights dismounted. The doctrine library tells it why charging is now a mistake.'],
+['Railway troops','sup','Locomotives, rail repair','Moves armies in days','Track is vulnerable','Schedules trains like a timetable problem; wrecks track when retreating.'],
+['Telegraph corps','sup','Wire and keys','Fast command over distance','Wires get cut','Strings wire behind the advance. Cut wire sends orders back to couriers.'],
+['Ironclad','sea','Iron armor, turret guns','Shrugs off old cannon','Slow, low in the water','Angles its armor to the enemy; ramming is back in the doctrine.'],
+['Torpedo boat','sea','Self-propelled torpedoes','Threatens battleships cheaply','Fragile','Attacks at night, in groups.'],
+['Observation balloon','air','Tethered balloon, telegraph line','Sees over the hills','Fixed and fragile','Sends corrections down the wire to the guns.'],
+['Field engineers','sup','Trenches, wire, field works','Turns ground into fortress','Slow','Entrenches on contact, building lines that will soon define a whole war.']]},
+{id:'greatwar',n:'Great War',y:'1914 – 1918',a:1914,b:1918,c:'#6f6a3b',
+tech:'Machine guns, quick-firing artillery, poison gas, tanks, aircraft, U-boats, early radio.',
+doc:'Trench deadlock, then new methods to break it: creeping barrages, infiltration, tanks with infantry, defence in depth.',
+comms:'Field telephones, runners, pigeons, flares, early radio.',
+log:'Light railways, horses by the million, then lorries; shells by the million.',
+bat:'Messines, 1917: tunnelled mines explode under the German lines before the assault.',
+htn:['Creeping barrage','Trench raid','Infiltration tactics','Elastic defence in depth','Mines under the lines'],
+u:[
+['Trench riflemen','inf','Bolt-action rifle, bayonet, grenades','Holds a trench line','Exposed above it','Lives by routine: stand-to at dawn, sentries, raids. Mud, cold and shelling wear morale down.'],
+['Stormtroopers','inf','Grenades, light machine guns, flamethrowers','Breaks the deadlock','Losses among the best men','Bypasses strongpoints and pushes into the rear, leaving them to the troops behind.'],
+['Machine-gun companies','rng','Water-cooled heavy machine guns','Rules no man’s land','Heavy; hunted by artillery','Sets interlocking fields of fire and can fire indirect barrages over hills.'],
+['Artillery','art','Field guns and heavy howitzers','Causes most of the war’s casualties','Shell shortages, counter-battery','Runs barrage timetables. Infantry that falls behind the creeping barrage loses its protection.'],
+['Gas troops','art','Cylinders, gas shells, respirators','Area denial and terror','The wind can turn it back','Releases only with the wind right. Gas raises fear and fatigue; troops without masks break.'],
+['Tanks','mnt','Early rhomboid tanks, about 6 km/h','Crosses trenches and wire','Breakdowns; heat and fumes inside','Breakdown chance is real and crews tire fast. Works with infantry or gets stopped.'],
+['Cavalry','mnt','Lances, sabres, carbines','Exploits open breakthroughs','Cut down by machine guns','Waits behind the lines for a gap; still decisive in open theatres, as at Beersheba and Megiddo.'],
+['Biplane fighters','air','Machine guns synchronised through the propeller','Wins the air over the front','Fragile, short-ranged','Uses height and the sun; leads targets with deflection shooting.'],
+['Bombers and airships','air','Bombs, defensive guns','Strikes beyond the front','Fighters and weather','Flies at night or in formation.'],
+['Dreadnought','sea','Big-gun turrets, rangefinders','Fleet power','Turret fires can doom the ship','Gunnery converges salvo by salvo. A turret flash fire is critical damage, as at Jutland.'],
+['U-boat','sea','Torpedoes, deck gun','Strangles shipping','Slow submerged, exposed on the surface','Hunts merchant ships; dives when escorts appear.'],
+['Tunnellers','sup','Mines dug under enemy lines','Destroys strongpoints from below','Countermines, collapse','Digs, listens for enemy tunnellers and countermines them.']]},
+{id:'ww2',n:'Second World War',y:'1919 – 1945',a:1918,b:1945,c:'#48602f',
+tech:'Mechanised armies, radios in every tank, radar, aircraft carriers, paratroopers, rockets, jets at the end.',
+doc:'Combined arms at speed: armour, motorised infantry, artillery and aircraft coordinated by radio. Deep operations, amphibious invasions and carrier battles.',
+comms:'Radio down to platoon and tank; field telephones; codebreaking.',
+log:'Fuel is everything. Trucks, rail and ocean convoys.',
+bat:'Midway, 1942: carrier air strikes decide a naval battle in which the fleets never see each other.',
+htn:['Concentrated armoured breakthrough','Deep operations','Amphibious assault','Carrier strike','Wolfpack','Forward air control'],
+u:[
+['Rifle squad','inf','Rifles around a light machine gun, grenades','The basic building block','Needs support','The machine gun is the base of fire; riflemen manoeuvre around it.'],
+['Paratroopers','inf','Light weapons, dropped behind the lines','Surprise and depth','Scattered drops, light firepower','Regroups around whoever lands near an officer, then seizes bridges and crossroads.'],
+['Mechanised infantry','inf','Half-tracks, machine guns','Keeps up with the tanks','Thin armor','Rides into the fight and dismounts near the objective.'],
+['Medium and heavy tanks','mnt','Turret guns, radios','Breakthrough and exploitation','Fuel, maintenance, anti-tank guns','Fights hull-down, moves in platoon wedges, coordinates by radio.'],
+['Anti-tank guns and tank destroyers','art','High-velocity guns','Kills armour from ambush','Exposed after firing','Waits for flank shots, then relocates.'],
+['Artillery with fire direction','art','Howitzers, fire direction centres','Massed fire on call','Needs observers and ammunition','Times several batteries so all their shells land at once on one target.'],
+['Fighters','air','Monoplanes with cannon and machine guns','Air superiority','Fuel limits','Dives and climbs rather than turning; pairs weave to cover each other.'],
+['Ground-attack aircraft','air','Dive bombers, rocket fighters','Kills tanks and columns','Flak and fighters','Called in by forward air controllers; circles until it is given a target.'],
+['Strategic bombers','air','Four engines, defensive guns','Hits industry and rail','Heavy losses','Flies in box formations for mutual defence.'],
+['Aircraft carrier','sea','Air group of dozens of aircraft','Air power hundreds of km away','Vulnerable while rearming','Times strikes carefully: a deck full of armed, fuelled aircraft is a deadly weakness.'],
+['Destroyers and submarines','sea','Torpedoes, depth charges, sonar','The convoy war','Fragile','Submarines hunt in wolfpacks; escorts sweep with sonar and drop depth-charge patterns.'],
+['Landing craft','sea','Ramped boats','Puts armies ashore','Defenceless in the water','Waves timed to the bombardment; troops land disorganised and regroup on the beach.'],
+['Radar and codebreakers','sup','Radar stations, intercepts','See and hear the enemy','Can be deceived','Feeds the general’s belief map with better, faster information.']]},
+{id:'cold',n:'Cold War',y:'1945 – 1991',a:1945,b:1991,c:'#2f6684',
+tech:'Jets, helicopters, guided missiles, main battle tanks, night vision, nuclear submarines, satellites.',
+doc:'Mechanised armies plan for a vast conventional war under the nuclear shadow. Nuclear weapons stay off the battlefield: the campaign models deterrence and escalation risk, never a button.',
+comms:'Secure radio, satellites, early data links, and electronic warfare to jam them.',
+log:'Prepositioned stocks, airlift, huge fuel and ammunition use.',
+bat:'A hypothetical 1985 clash in central Europe: the battle both alliances planned for and never fought.',
+htn:['Active defence','AirLand Battle','Shoot and scoot','Helicopter ambush from cover','Suppress enemy air defences','Reverse-slope defence'],
+u:[
+['Mechanised infantry','inf','Fighting vehicles, rifles, anti-tank weapons','Fights mounted or on foot','Vehicles are big targets','Dismounts to clear woods and towns while the vehicle supports with its cannon.'],
+['Main battle tank','mnt','Stabilised gun, composite armor, later thermal sights','Fights on the move, day and night','Infantry and helicopter missiles','Uses reverse slopes, fires and relocates, pops smoke when it spots a missile launch.'],
+['Anti-tank missile teams','inf','Wire-guided missiles','One team can kill a tank far away','The gunner must aim until impact','Gunner stress affects guidance: a missile in flight is a duel of nerves.'],
+['Attack helicopters','air','Missiles, cannon','Kills armour from cover','Air defences','Hides behind terrain, pops up, fires, drops back.'],
+['Transport helicopters','air','Troop lift','Air mobility','Vulnerable at landing zones','Picks landing zones out of enemy sight; lands and leaves fast.'],
+['Jet fighters','air','Radar, missiles beyond visual range','Air superiority at speed','Missiles can be decoyed','Locks with radar and fires; defends by turning across the enemy radar beam and dropping chaff and flares.'],
+['Air defence network','art','Radar-guided missiles and guns','Denies airspace','Radar gives away its position','Switches radars on and off to dodge anti-radiation missiles.'],
+['Rocket artillery','art','Multiple launchers','Saturates an area','Reveals itself when firing','Fires a salvo and leaves before counter-battery fire arrives.'],
+['Nuclear submarine','sea','Torpedoes, missiles, sonar','Stealth, near-unlimited range','Noise gives it away','Runs silent and hides beneath temperature layers in the sea.'],
+['Guided-missile ships','sea','Anti-air and anti-ship missiles','Defends the fleet','Saturation attacks','Coordinates fleet air defence and allocates targets between ships.'],
+['Special forces','inf','Light weapons, radios, designators','Raids, recon, sabotage','Few and irreplaceable','Works deep behind the lines, avoids contact and reports targets.']]},
+{id:'modern',n:'Modern',y:'1991 – 2030s',a:1991,b:2030,c:'#283a52',
+tech:'Precision munitions, satellite navigation, drones of every size, night vision for all, electronic warfare, stealth.',
+doc:'Anything seen can be hit within minutes. Forces disperse, hide their signals and fight a constant duel between sensors and shooters.',
+comms:'Encrypted radio, satellite links, data networks. Every emission can be found and targeted.',
+log:'Precision munitions are scarce and costly; drones are used up by the thousand; batteries matter.',
+bat:'Hypothetical scenarios only. The game does not recreate recent real wars.',
+htn:['Sensor-to-shooter kill chain','Dispersion and signature control','Drone-guided artillery','Urban clearing by fireteams','Electronic denial'],
+u:[
+['Fireteam infantry','inf','Body armor, night vision, rifles, grenade launchers','Night fighting, flexible','Drones and artillery','Four-person fireteams bound, clear rooms, and spread out when drones are overhead.'],
+['Special operations','inf','Suppressed weapons, laser designators','Precision raids, target marking','Few, irreplaceable','Infiltrates at night and marks targets for aircraft or artillery.'],
+['Main battle tank','mnt','Advanced fire control, active protection','Shock and firepower','Drones, top-attack missiles','Active protection intercepts some incoming rounds; crews hide under camouflage between fights.'],
+['Infantry fighting vehicle','mnt','Cannon, missiles, troop bay','Moves and supports infantry','Top attack','Stays under cover and supports dismounted infantry by fire.'],
+['Attack drones','air','First-person-view and loitering drones','Cheap precision strikes','Jamming cuts the link','Operator and drone are linked agents; jamming breaks the link and changes behaviour. The constant drone noise wears on troops.'],
+['Recon drones','air','Cameras, thermal','Persistent overhead watch','Air defence, jamming','Feeds live sightings into the kill chain, so the general’s belief map updates in near real time.'],
+['Precision rocket artillery','art','Guided rockets','Deep, accurate strikes','Few munitions; counter-battery radar','Fires and moves within minutes, because enemy radar tracks shells back to the launcher.'],
+['Electronic warfare','sup','Jammers, direction finders','Blinds and locates the enemy','Emits and can be found','Jams drone links and navigation, finds radios by their emissions, hands positions to artillery.'],
+['Stealth multirole fighter','air','Low-observable airframe, sensors','Strikes defended targets','Few and expensive','Plans its route around radar coverage.'],
+['Short-range air defence','art','Guns, missiles, anti-drone systems','Protects troops from drones','Saturation','Ranks threats by danger and cost before it fires.'],
+['Anti-ship missiles and sea drones','sea','Coastal missiles, uncrewed boats','Denies seas to big ships','Detection and interception','Attacks from several directions at once.'],
+['Medics and evacuation','sup','Trauma kits, armored ambulances','Saves the wounded, steadies morale','Exposed while working','Triages and evacuates; fast evacuation measurably steadies a unit’s morale.']]},
+{id:'future',n:'Near Future',y:'2030 – 2100, speculative',a:2030,b:2100,c:'#0f7f86',
+tech:'Autonomous swarms, robotic vehicles, exoskeletons, directed-energy defence, hypersonic weapons, space sensors.',
+doc:'Speculative. Humans command teams of machines, mass returns as cheap swarms, and trusting your own orders becomes part of the battle.',
+comms:'Mesh networks and AI-assisted command, threatened by spoofing and cyber attack.',
+log:'Energy, data and manufacturing close to the front.',
+bat:'Fictional scenarios.',
+htn:['Swarm saturation','Human–machine teaming','Authenticate every order','Time moves to satellite gaps'],
+u:[
+['Exoskeleton infantry','inf','Powered frames, heavy weapons','Carries more, tires less','Batteries, heat signature','Battery charge replaces part of fatigue; a dead battery is a crisis.'],
+['Human–machine teams','inf','One person leads several robots','Mass without the casualties','Depends on the network','The human sets intent and robots carry it out. If the link drops, robots fall back to safe defaults.'],
+['Drone swarms','air','Hundreds of autonomous drones','Saturates defences','Directed energy, spoofing','Swarm intelligence: flocking plus task auctions, so drones divide targets among themselves.'],
+['Robotic ground vehicles','mnt','Uncrewed tanks and carriers','Takes risks no crew would','Hacking and jamming','Follows rules of engagement strictly; a human must authorise lethal force.'],
+['Directed-energy defence','art','High-energy lasers','Cheap shots against drones','Weather and power','Rain and smoke cut its range; it ranks targets by threat.'],
+['Railgun artillery','art','Electromagnetic guns','Very long range, very fast rounds','Huge power demand','Fires in bursts limited by its power supply.'],
+['Hypersonic strike','art','Hypersonic missiles','Very hard to intercept','Very expensive','The general reserves it for the highest-value targets.'],
+['Autonomous submarines','sea','Uncrewed long-endurance submarines','Persistent and silent','Slow communication underwater','Acts on old orders for days and reports in at set times.'],
+['Space surveillance','sup','Satellites','Sees the whole theatre','Predictable orbits','Units hide during known satellite passes and move in the gaps.'],
+['Cyber and spoofing units','sup','Network attacks','Fakes orders and sensor data','Exposure, counter-cyber','Can inject false orders, so every agent checks orders for authenticity. A successful spoof is devastating.']]}
+];
+const BAT=[['1274 BCE','Kadesh'],['490 BCE','Marathon'],['331 BCE','Gaugamela'],['216 BCE','Cannae'],['53 BCE','Carrhae'],['52 BCE','Alesia'],['9 CE','Teutoburg Forest'],['732','Tours'],['1066','Hastings'],['1187','Hattin'],['1260','Ain Jalut'],['1346','Crécy'],['1415','Agincourt'],['1453','Constantinople'],['1571','Lepanto'],['1600','Sekigahara'],['1631','Breitenfeld'],['1704','Blenheim'],['1757','Leuthen'],['1805','Trafalgar'],['1805','Austerlitz'],['1815','Waterloo'],['1863','Gettysburg'],['1866','Lissa'],['1905','Tsushima'],['1916','Jutland'],['1917','Messines'],['1918','Megiddo'],['1942','Midway'],['1942','El Alamein'],['1943','Kursk'],['1944','Normandy landings'],['1985','Central Europe (hypothetical)']];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const span=12100;
+$('true').innerHTML=E.map(e=>`<i style="width:${((e.b-e.a)/span*100).toFixed(3)}%;background:${e.c}" title="${esc(e.n)}"></i>`).join('');
+$('eras').innerHTML=E.map((e,i)=>`<button type="button" id="era-${e.id}-btn" data-i="${i}" aria-pressed="false" style="background:${e.c}"><b>${esc(e.n)}</b><span>${esc(e.y.replace(', speculative',''))}</span></button>`).join('');
+{let acc=0,d='';E.forEach((e,i)=>{const x=acc/span*100;d+=`M${x.toFixed(3)} 0L${(i/E.length*100).toFixed(3)} 10`;acc+=e.b-e.a});d+='M100 0L100 10';$('fan').innerHTML=`<path d="${d}" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1" vector-effect="non-scaling-stroke"/>`}
+$('battles').innerHTML=BAT.map(b=>`<div><em>${esc(b[0])}</em><span>${esc(b[1])}</span></div>`).join('');
+$('nUnits').textContent=E.reduce((a,e)=>a+e.u.length,0);
+$('nDoc').textContent=E.reduce((a,e)=>a+e.htn.length,0);
+let cur=2,fil='all';
+function render(){
+const e=E[cur];
+document.documentElement.style.setProperty('--era',e.c);
+for(const b of $('eras').children)b.setAttribute('aria-pressed',String(+b.dataset.i===cur));
+$('eNum').textContent=`Era ${cur+1} of ${E.length}`;
+$('eName').textContent=e.n;$('eYears').textContent=e.y.replace(' – ','–');
+$('eDoc').textContent=e.doc;$('eTech').textContent=e.tech;$('eComms').textContent=e.comms;$('eLog').textContent=e.log;$('eBattle').textContent=e.bat;
+$('eHtn').innerHTML=e.htn.map(h=>`<li>${esc(h)}</li>`).join('');
+const cnt={};for(const u of e.u)cnt[u[1]]=(cnt[u[1]]||0)+1;
+if(fil!=='all'&&!cnt[fil])fil='all';
+$('filters').innerHTML=`<button type="button" data-f="all" aria-pressed="${fil==='all'}">All <em>${e.u.length}</em></button>`+ORDER.filter(d=>cnt[d]).map(d=>`<button type="button" data-f="${d}" aria-pressed="${fil===d}">${g(d)}${esc(DOM[d])} <em>${cnt[d]}</em></button>`).join('');
+let h='';
+for(const d of ORDER){const us=e.u.filter(u=>u[1]===d&&(fil==='all'||fil===d));if(!us.length)continue;
+h+=`<tr class="grp"><td colspan="5">${g(d)}${esc(DOM[d])}</td></tr>`+us.map(u=>`<tr><td>${esc(u[0])}</td><td>${esc(u[2])}</td><td>${esc(u[3])}</td><td>${esc(u[4])}</td><td>${esc(u[5])}</td></tr>`).join('')}
+$('rows').innerHTML=h;
+}
+$('eras').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;cur=+b.dataset.i;render();try{history.replaceState(null,'','#era-'+E[cur].id)}catch(_){}b.scrollIntoView({block:'nearest',inline:'nearest'})});
+$('eras').addEventListener('keydown',ev=>{if(ev.key!=='ArrowRight'&&ev.key!=='ArrowLeft')return;ev.preventDefault();cur=(cur+(ev.key==='ArrowRight'?1:E.length-1))%E.length;render();const b=$('eras').children[cur];b.focus();b.scrollIntoView({block:'nearest',inline:'nearest'})});
+$('filters').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;fil=b.dataset.f;render()});
+function fromHash(){const m=location.hash.match(/^#era-([a-z0-9]+)$/);if(m){const i=E.findIndex(e=>e.id===m[1]);if(i>=0){cur=i;fil='all';render();return true}}return false}
+window.addEventListener('hashchange',fromHash);
+if(!fromHash())render();
+}
+</script>
+</body>
+</html>

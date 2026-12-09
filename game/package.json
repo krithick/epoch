@@ -1,0 +1,16 @@
+{
+  "name": "epoch-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Epoch 2D prototype: Classical era tabletop battle simulator with layered AI",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "arena": "node build.mjs --arena && node dist/arena.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "typescript": "5.7.3"
+  }
+}
