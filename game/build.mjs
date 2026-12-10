@@ -7,6 +7,8 @@ mkdirSync('dist', { recursive: true });
 
 if (process.argv.includes('--arena')) {
   await esbuild.build({ entryPoints: ['tools/arena.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist/arena.cjs', target: 'node18', logLevel: 'warning' });
+  await esbuild.build({ entryPoints: ['tools/camp.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist/camp.cjs', target: 'node18', logLevel: 'warning' });
+  await esbuild.build({ entryPoints: ['tools/scen.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist/scen.cjs', target: 'node18', logLevel: 'warning' });
   process.exit(0);
 }
 

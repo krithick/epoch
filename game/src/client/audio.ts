@@ -8,7 +8,7 @@ interface NzOpt { type?: BiquadFilterType; f?: number; f2?: number; q?: number; 
 interface OsOpt { type?: OscillatorType; f: number; f2?: number; glide?: number; dur: number; g: number; at?: number; hold?: number; lp?: number; vib?: number; vd?: number }
 
 const LIMIT: Record<string, number> = { clash: 0.09, shield: 0.12, bow: 0.18, throw: 0.2, volley: 0.9, roar: 3.5, gallop: 1.6, horn: 3, place: 0.05,
-  musket: 0.08, rifle: 0.15, cannon: 0.22, canister: 0.22, drum: 2.6, bugle: 3 };
+  musket: 0.08, rifle: 0.15, cannon: 0.22, canister: 0.22, drum: 2.6, bugle: 3, thunder: 2.5, fire: 1.2, shell: 0.3, dig: 0.25 };
 
 export class BattleAudio {
   on = false;
@@ -194,6 +194,25 @@ export class BattleAudio {
       case 'tick':
         this.os(g, t, { type: 'triangle', f: 880, dur: 0.05, g: 0.12, at: 0.002 });
         len = 0.1; break;
+      case 'thunder':
+        // a crack overhead, then the long roll of it across the sky
+        this.nz(g, t, { type: 'highpass', f: 1800, dur: 0.12, g: 0.25, at: 0.003 });
+        this.nz(g, t + 0.05, { f: 900, f2: 120, dur: 1.2, g: 0.5, at: 0.02 });
+        for (let i = 0; i < 5; i++) this.nz(g, t + 0.3 + i * 0.45 + R() * 0.3, { f: 260 - i * 30, dur: 1.4, g: 0.4 - i * 0.06, at: 0.15 });
+        len = 3.6; break;
+      case 'fire':
+        // a burning wood: crackles and pops over a low roar
+        this.nz(g, t, { type: 'bandpass', f: 300, q: 0.7, dur: 1.4, g: 0.18, at: 0.3 });
+        for (let i = 0; i < 9; i++) this.nz(g, t + R() * 1.2, { type: 'highpass', f: 2200 + R() * 2500, dur: 0.02 + R() * 0.03, g: 0.18 + R() * 0.2, at: 0.001 });
+        len = 1.5; break;
+      case 'shell':
+        this.nz(g, t, { type: 'bandpass', f: 3200, f2: 700, q: 2, dur: 0.9, g: 0.12, at: 0.6 });
+        this.nz(g, t + 0.9, { f: 600, f2: 70, dur: 1.4, g: 0.85, at: 0.004 });
+        this.os(g, t + 0.9, { f: 70, f2: 30, dur: 1.1, g: 0.6, at: 0.004 });
+        len = 2.5; break;
+      case 'dig':
+        for (let i = 0; i < 3; i++) this.nz(g, t + i * 0.18, { type: 'bandpass', f: 500, q: 1.5, dur: 0.12, g: 0.25, at: 0.005 });
+        len = 0.6; break;
     }
     setTimeout(() => { this.voices--; try { out.disconnect(); } catch (e) { /* already gone */ } }, (delay + len + 0.4) * 1000);
   }

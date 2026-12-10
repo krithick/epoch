@@ -7,7 +7,8 @@ import type { World, Unit, Order } from './world';
 // what our scouts and officers have seen of an enemy unit. form and waver are visible too: a square, men looking over their shoulders
 export interface Belief { id: number; x: number; y: number; face: number; str: number; t: number; ti: number; broken: boolean; size: number; form: number; waver: boolean; limbered: boolean }
 
-export const IW = 30, IH = 20, IC = 16;      // threat map: 16 m cells
+export const IC = 16;                         // threat map: 16 m cells
+export let IW = 30, IH = 20;
 
 export class General {
   w: World; side: number; culture: number; doc: string; era: number;
@@ -23,7 +24,7 @@ export class General {
   relief = new Map<number, number>();
   flankers = new Map<number, number>();       // enemy unit → our unit sent at its flank
   lastOrder = new Map<number, { k: string; tg: number; x: number; y: number; t: number }>();
-  threat = new Float32Array(IW * IH);
+  threat: Float32Array;
   fwd: number; seq = 0;
   refused = new Map<number, number>();      // wing role → flank guard unit id (-1 none)
   avoid = new Map<number, number>();        // enemy squares our cavalry failed to break → when
@@ -31,6 +32,7 @@ export class General {
   battleT = -1; assaultT = -1; guardT = -1; mainTarget = -1; waves = 0;
 
   constructor(w: World, side: number) {
+    IW = Math.ceil(MAP_W / IC); IH = Math.ceil(MAP_H / IC); this.threat = new Float32Array(IW * IH);
     this.w = w; this.side = side; this.culture = w.cultures[side];
     this.doc = D.CULTURES[this.culture].key; this.era = D.CULTURES[this.culture].era;
     this.fwd = side === 0 ? -1 : 1;
@@ -139,7 +141,7 @@ export class General {
 
     if (!this.withdrawing && ownFrac < 0.3 && enemyFrac > ownFrac * 1.25 && w.t > 60) {
       this.withdrawing = true; this.withdrawT = w.t;
-      this.order(cmd ?? mine[0], { kind: 'withdraw', x: cmd ? cmd.cx : MAP_W / 2, y: this.yOf(6) }, 'The day is lost. Sound the retreat and fall back in order.', true);
+      this.order(cmd ?? mine[0], { kind: 'withdraw', x: cmd ? cmd.cx : this.w.cx0[this.side], y: this.yOf(6) }, 'The day is lost. Sound the retreat and fall back in order.', true);
     }
     if (this.withdrawing) {
       this.phase = 'Withdrawing';
@@ -149,7 +151,7 @@ export class General {
 
     if (this.era === 1) { this.musketThink(mine, live, ownFrac, enemyFrac, cmd); return; }
 
-    const a1 = line1.length ? Math.max(...line1.map(u => this.a(u.cy))) : this.a(MAP_H / 2) - 60;
+    const a1 = line1.length ? Math.max(...line1.map(u => this.a(u.cy))) : this.a(this.w.midY) - 60;
     const aE = enemyMain.length ? Math.min(...enemyMain.map(b => this.a(b.y))) : 1e9;
     const gap = aE - a1;
     const anyEngaged = mine.some(u => u.state === D.U_ENGAGED && u.t.cls !== 'skirm' && u.t.cls !== 'archer');
@@ -161,7 +163,7 @@ export class General {
     if (!enemyMain.length) {
       this.phase = 'Scouting';
       for (const u of line1) {
-        const ty = this.yOf(Math.min(this.a(u.cy) + 30, this.a(MAP_H / 2) - 10));
+        const ty = this.yOf(Math.min(this.a(u.cy) + 30, this.a(this.w.midY) - 10));
         this.order(u, { kind: 'move', x: u.cx, y: ty, face: this.side === 0 ? -Math.PI / 2 : Math.PI / 2 }, 'No sign of the enemy main body. Advancing carefully to find it.');
       }
     } else if (gap > 70 && !anyEngaged) {
@@ -260,7 +262,7 @@ export class General {
       }
       const tgt = this.bestScreenTarget(live, u);
       if (tgt) this.order(u, { kind: 'skirmish', target: tgt.id }, `${u.name}: harass ${w.units[tgt.id].name}.`);
-      else this.order(u, { kind: 'move', x: u.cx, y: this.yOf(Math.min(this.a(u.cy) + 40, this.a(MAP_H / 2) + 20)) }, `${u.name} push forward to find the enemy.`);
+      else this.order(u, { kind: 'move', x: u.cx, y: this.yOf(Math.min(this.a(u.cy) + 40, this.a(this.w.midY) + 20)) }, `${u.name} push forward to find the enemy.`);
     }
 
     // ---- 8. cavalry wings ----
@@ -324,7 +326,7 @@ export class General {
           continue;
         }
       }
-      const homeX = u.role === D.ROLE_WING_L ? MAP_W / 2 + (this.side === 0 ? -1 : 1) * 115 : MAP_W / 2 + (this.side === 0 ? 1 : -1) * 115;
+      const homeX = u.role === D.ROLE_WING_L ? this.w.cx0[this.side] + (this.side === 0 ? -1 : 1) * 115 : this.w.cx0[this.side] + (this.side === 0 ? 1 : -1) * 115;
       this.order(u, { kind: 'move', x: homeX, y: this.yOf(Math.min(a1 + 5, aE - 70)) }, '');
     }
 
@@ -334,7 +336,7 @@ export class General {
 
   placeCommand(cmd: Unit | undefined, line1: Unit[], a1: number) {
     if (cmd && !cmd.broken) {
-      const cx = line1.length ? line1.reduce((a, u) => a + u.mx, 0) / line1.length : MAP_W / 2;
+      const cx = line1.length ? line1.reduce((a, u) => a + u.mx, 0) / line1.length : this.w.cx0[this.side];
       let best = { x: cx, y: this.yOf(a1 - 70) }, bv = 1e9;
       for (const dx of [-40, -20, 0, 20, 40]) for (const da of [-90, -70, -55]) {
         const x = Math.max(20, Math.min(MAP_W - 20, cx + dx)), y = Math.max(10, Math.min(MAP_H - 10, this.yOf(a1 + da)));
@@ -354,7 +356,7 @@ export class General {
       if (t.broken || f.broken) { this.relief.delete(tired); continue; }
       const close = Math.hypot(t.mx - f.mx, t.my - f.my) < 18 || f.state === D.U_ENGAGED;
       if (close) {
-        const sideOff = (t.mx < MAP_W / 2 ? 1 : -1) * 22;
+        const sideOff = (t.mx < this.w.cx0[this.side] ? 1 : -1) * 22;
         t.role = D.ROLE_RESTING; f.role = D.ROLE_LINE1;
         this.relief.delete(tired);
         this.order(t, { kind: 'withdraw', x: t.mx + sideOff, y: this.yOf(this.a(t.my) - 55), face: t.face },
@@ -544,7 +546,7 @@ export class General {
     const enemyCav = live.filter(b => TYPES[b.ti].mounted && TYPES[b.ti].cls !== 'cmd');
     if (this.battleT < 0) { this.battleT = w.t; for (const u of mine) this.home.set(u.id, { x: u.cx, y: u.cy }); }
     for (const [id, t] of [...this.avoid]) if (w.t - t > 45) this.avoid.delete(id);
-    const a1 = line1.length ? Math.max(...line1.map(u => this.a(u.cy))) : this.a(MAP_H / 2) - 60;
+    const a1 = line1.length ? Math.max(...line1.map(u => this.a(u.cy))) : this.a(this.w.midY) - 60;
     const aE = enemyInf.length ? Math.min(...enemyInf.map(b => this.a(b.y))) : 1e9;
     const gap = aE - a1;
 
@@ -605,7 +607,7 @@ export class General {
         if (sc > bs) { bs = sc; best = b; }
       }
       if (best) this.order(u, { kind: 'skirmish', target: best.id }, TYPES[best.ti].gun ? `${u.name}: pick off the gunners of ${w.units[best.id].name}.` : `${u.name}: harass ${w.units[best.id].name}.`);
-      else this.goTo(u, u.cx, this.yOf(Math.min(this.a(u.cy) + 40, this.a(MAP_H / 2) + 30)), 12, `${u.name} push forward to find the enemy.`);
+      else this.goTo(u, u.cx, this.yOf(Math.min(this.a(u.cy) + 40, this.a(this.w.midY) + 30)), 12, `${u.name} push forward to find the enemy.`);
     }
   }
 
@@ -685,7 +687,7 @@ export class General {
     const since = w.t - this.battleT;
     if (!enemyInf.length) {
       this.phase = 'Scouting';
-      for (const u of line1) this.goTo(u, u.cx, this.yOf(Math.min(this.a(u.cy) + 30, this.a(MAP_H / 2) - 10)), 12, 'No sign of their battalions. The columns advance carefully to find them.', { face: fwd });
+      for (const u of line1) this.goTo(u, u.cx, this.yOf(Math.min(this.a(u.cy) + 30, this.a(this.w.midY) - 10)), 12, 'No sign of their battalions. The columns advance carefully to find them.', { face: fwd });
       return;
     }
     const tgtOk = (id: number) => { const b = this.beliefs.get(id); return !!b && !b.broken && w.t - b.t < 40 && w.units[id].state !== D.U_GONE; };
@@ -709,7 +711,7 @@ export class General {
     if (!tgtOk(this.mainTarget)) {
       let best: Belief | null = null, bs = -1e9;
       for (const b of enemyInf) {
-        const sc = (1 - b.str) * 100 + (b.waver ? 40 : 0) + (b.form === D.F_SQUARE ? 25 : 0) - Math.abs(b.x - MAP_W / 2) * 0.12 - (TYPES[b.ti].key === 'guards' ? 30 : 0);
+        const sc = (1 - b.str) * 100 + (b.waver ? 40 : 0) + (b.form === D.F_SQUARE ? 25 : 0) - Math.abs(b.x - this.w.cx0[this.side]) * 0.12 - (TYPES[b.ti].key === 'guards' ? 30 : 0);
         if (sc > bs) { bs = sc; best = b; }
       }
       if (best) {

@@ -2,11 +2,30 @@
 // Used inside the Web Worker, or on the main thread if workers are unavailable.
 import * as D from './data';
 import { TYPES, DT } from './data';
-import { World, Unit, orderText, SW, SH } from './world';
+import { World, Unit, orderText, SW, SH, Scenario, ScenUnit } from './world';
 import { openRange } from './officer';
 import { IW, IH } from './general';
 
-export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number; cultures: number[] }
+export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number; cultures: number[]; scen?: Scenario; paused?: boolean }
+// The player's hand on the war: everything the powers panel can do
+export type Power =
+  | { p: 'spawn'; su: ScenUnit }
+  | { p: 'remove'; unit: number }
+  | { p: 'inspire'; unit: number }
+  | { p: 'panic'; unit: number }
+  | { p: 'killGeneral'; side: number }
+  | { p: 'supply'; side: number; full: boolean }
+  | { p: 'fatigue'; side: number; v: number }
+  | { p: 'paint'; x: number; y: number; r: number; brush: string }
+  | { p: 'ignite'; x: number; y: number; r: number }
+  | { p: 'shell'; x: number; y: number }
+  | { p: 'weather'; k: string }
+  | { p: 'wind'; a: number; s: number }
+  | { p: 'hour'; h: number }
+  | { p: 'freeze'; v: boolean }
+  | { p: 'nextDay' }
+  | { p: 'fightOn' }
+  | { p: 'endBattle' };
 export type InMsg =
   | { type: 'start'; cfg: StartCfg }
   | { type: 'speed'; v: number }
@@ -16,7 +35,8 @@ export type InMsg =
   | { type: 'begin' }
   | { type: 'inspect'; agent: number; unit: number }
   | { type: 'threat'; side: number }
-  | { type: 'couriers'; v: boolean };
+  | { type: 'couriers'; v: boolean }
+  | { type: 'power'; power: Power };
 
 export class Host {
   w: World | null = null;
@@ -38,25 +58,77 @@ export class Host {
       case 'inspect': this.inspectA = m.agent; this.inspectU = m.unit; this.snap(true); break;
       case 'threat': this.threatSide = m.side; break;
       case 'couriers': if (w) w.couriersOn = m.v; break;
+      case 'power': if (w) this.power(w, m.power); break;
     }
   }
 
+  private power(w: World, P: Power) {
+    switch (P.p) {
+      case 'spawn': { const u = w.spawnLive(P.su); if (!u) this.post({ type: 'toast', s: 'No room for more troops on this table.' }); break; }
+      case 'remove': w.removeUnit(P.unit); break;
+      case 'inspire': w.inspire(P.unit); break;
+      case 'panic': w.panic(P.unit); break;
+      case 'killGeneral': if (!w.killGeneral(P.side)) this.post({ type: 'toast', s: 'That army has no general left to kill.' }); break;
+      case 'supply': w.supply(P.side, P.full); break;
+      case 'fatigue': w.fatigueAll(P.side, P.v); break;
+      case 'paint': w.paintGround(P.x, P.y, P.r, P.brush); break;
+      case 'ignite': if (!w.ignite(P.x, P.y, P.r)) this.post({ type: 'toast', s: 'Nothing there will burn. Try woods, a town or crops.' }); break;
+      case 'shell': w.shell(P.x, P.y); break;
+      case 'weather': w.setWeather(P.k); break;
+      case 'wind': w.setWind(P.a, P.s); break;
+      case 'hour': w.setHour(P.h); break;
+      case 'freeze': w.freeze(P.v); break;
+      case 'nextDay': w.nextDay(); this.paused = false; this.duskSent = false; break;
+      case 'fightOn': w.dusk = false; w.nightFight = true; this.paused = false; this.duskSent = false; w.addLog(-1, 'Both armies fight on into the dark.', true); break;
+      case 'endBattle': w.forceEnd('The battle is called off.'); this.paused = false; break;
+    }
+    this.flushChanges();
+    this.snap(true);
+  }
+
+  // ground that changed and troops that arrived, sent to the page
+  private flushChanges() {
+    const w = this.w; if (!w) return;
+    if (w.patches.length) {
+      // merge into one rectangle per call: patches are small and close together
+      for (const rc of w.patches) { const pt = w.terrain.patch(rc); this.post({ type: 'patch', ...pt }, [pt.g.buffer, pt.h.buffer]); }
+      w.patches.length = 0;
+    }
+    if (w.added.length) {
+      const ids = w.added.splice(0);
+      const agents: number[] = [];
+      for (const id of ids) agents.push(...w.units[id].members);
+      this.post({
+        type: 'add',
+        agents: { idx: agents, type: agents.map(i => w.type[i]), unit: agents.map(i => w.unit[i]), side: agents.map(i => w.side[i]), rank: agents.map(i => w.rank[i]), jx: agents.map(i => w.jx[i]), names: agents.map(i => w.names[i]) },
+        units: ids.map(id => { const u = w.units[id]; return { id: u.id, name: u.name, side: u.side, ti: u.ti, role: u.role, initial: u.initial, members: u.members }; }),
+      });
+    }
+  }
+  private duskSent = false;
+
   private start(c: StartCfg) {
     if (this.timer) clearTimeout(this.timer);
-    const w = new World(c.seed, c.kind, c.player, c.cultures);
+    const w = new World(c.seed, c.kind, c.player, c.cultures, c.scen);
     w.couriersOn = c.couriers;
-    this.w = w; this.speed = c.speed; this.paused = false;
+    this.w = w; this.speed = c.speed; this.paused = !!c.paused; this.duskSent = false;
     this.notesSentT = [-1, -1]; this.logT = -1; this.inspectA = -1; this.inspectU = -1;
-    const t = w.terrain;
-    this.post({
-      type: 'static', seed: c.seed, kind: t.kind, player: c.player, cultures: w.cultures, wind: w.wind, smokeW: SW, smokeH: SH,
-      terrain: { h: t.h, g: t.g, rivers: t.rivers, riverW: t.riverW, fords: t.fords, roads: t.roads },
-      agents: { n: w.n, type: w.type.slice(0, w.n), unit: w.unit.slice(0, w.n), side: w.side.slice(0, w.n), rank: w.rank.slice(0, w.n), jx: w.jx.slice(0, w.n), names: w.names.slice(0, w.n) },
-      units: w.units.map(u => ({ id: u.id, name: u.name, side: u.side, ti: u.ti, role: u.role, initial: u.initial, members: u.members })),
-    });
+    this.sendAll();
     this.last = this.now(); this.acc = 0;
     this.snap(true);
     this.loop();
+  }
+  // the whole table: ground, armies and names (at the start, and after the night when units re-form)
+  private sendAll() {
+    const w = this.w!, t = w.terrain;
+    w.patches.length = 0; w.added.length = 0;
+    this.post({
+      type: 'static', seed: w.seed, kind: t.kind, player: w.player, cultures: w.cultures, wind: w.wind, smokeW: SW, smokeH: SH,
+      mapW: D.MAP_W, mapH: D.MAP_H, scenName: w.scenName, dayCycle: w.dayCycle,
+      terrain: { h: t.h.slice(), g: t.g.slice(), rivers: t.rivers, riverW: t.riverW, fords: t.fords, roads: t.roads },
+      agents: { n: w.n, type: w.type.slice(0, w.n), unit: w.unit.slice(0, w.n), side: w.side.slice(0, w.n), rank: w.rank.slice(0, w.n), jx: w.jx.slice(0, w.n), names: w.names.slice(0, w.n) },
+      units: w.units.map(u => ({ id: u.id, name: u.name, side: u.side, ti: u.ti, role: u.role, initial: u.initial, members: u.members })),
+    });
   }
 
   private loop = () => {
@@ -68,10 +140,11 @@ export class Host {
     if (!this.paused && !w.ended && w.phase === 'battle') {
       this.acc += dt * this.speed;
       const budget = this.now() + 30;
-      while (this.acc >= DT && this.now() < budget) { w.step(); this.acc -= DT; ran++; }
+      while (this.acc >= DT && this.now() < budget && !w.dusk) { w.step(); this.acc -= DT; ran++; }
       if (this.acc > 1) this.acc = 0;            // can't keep up: drop time rather than spiral
     }
-    if (ran > 0 || now - this.lastSnap > 250) this.snap(false);
+    if (ran > 0 || now - this.lastSnap > 250) { this.flushChanges(); this.snap(false); }
+    if (w.dusk && !this.duskSent) { this.duskSent = true; this.paused = true; this.post({ type: 'dusk', day: w.day, report: w.report() }); }
     if (w.ended) { this.post({ type: 'end', report: w.report() }); return; }
     this.timer = setTimeout(this.loop, ran > 0 ? 8 : 16);
   };
@@ -125,18 +198,24 @@ export class Host {
     let sm: Uint8Array | null = null;
     if (w.smokeOn || this.smokeWas) { sm = new Uint8Array(SW * SH); for (let k = 0; k < sm.length; k++) sm[k] = Math.min(255, w.smoke[k] * 80) | 0; }
     this.smokeWas = w.smokeOn;
-    const msg: any = { type: 'snap', t: w.t, phase: w.phase, ag, un, pr, co, gu, sm, ev: w.events, gen, bel, log, speed: this.speed, paused: this.paused };
+    let fi: Uint8Array | null = null;
+    if (w.fireOn || this.fireWas) { fi = new Uint8Array(SW * SH); for (const k of w.burning) fi[k] = Math.min(255, w.fire[k] * 255) | 0; }
+    this.fireWas = w.fireOn;
+    const msg: any = { type: 'snap', t: w.t, phase: w.phase, ag, un, pr, co, gu, sm, fi, ev: w.events, gen, bel, log, speed: this.speed, paused: this.paused,
+      hour: w.hour, day: w.day, weather: w.weather, wind: w.wind, light: w.light(), frozen: w.terrain.frozen, timeScale: w.timeScale, dayCycle: w.dayCycle };
     w.events = [];
     if (this.threatSide >= 0) msg.thr = w.generals[this.threatSide].threat.slice();
     if (this.inspectA >= 0 && this.inspectA < n) msg.insA = this.inspectAgent(this.inspectA);
     if (this.inspectU >= 0 && this.inspectU < nu) msg.insU = this.inspectUnit(w.units[this.inspectU]);
     const tr: Transferable[] = [ag.buffer, un.buffer, pr.buffer, co.buffer, gu.buffer];
     if (sm) tr.push(sm.buffer);
+    if (fi) tr.push(fi.buffer);
     this.post(msg, tr);
     void force;
   }
   private notesSentT: number[] = [-1, -1];
   private smokeWas = false;
+  private fireWas = false;
   private logT = -1;
 
   private inspectAgent(i: number) {

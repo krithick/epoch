@@ -1,13 +1,24 @@
 // The battle simulation. Pure logic with no access to the page, so it runs in a Web Worker,
 // in Node for automated AI-vs-AI testing, or on the main thread as a fallback.
 import * as D from './data';
-import { DT, MAP_W, MAP_H, TYPES, UType } from './data';
-import { Terrain, DEPLOY, Pt } from './terrain';
+import { DT, MAP_W, MAP_H, TYPES, UType, setMapSize, CELL, GW } from './data';
+import { Terrain, deployZone, Pt, Rect } from './terrain';
 import { Rng } from './rng';
 import { soldierName, officerTitle, standardTitle, musicianTitle, shortName } from './names';
 import { armyFor } from './armies';
 import { General } from './general';
-import { unitTick, layout, slotPos, slotFace, freeSlot, setForm } from './officer';
+import { unitTick, layout, slotPos, slotFace, freeSlot, setForm, assignSlots } from './officer';
+
+// A battle set up by hand (the editor) or by the campaign: the table, the armies and the conditions.
+export interface ScenUnit { side: number; k: string; x: number; y: number; face?: number; strength?: number; name?: string; form?: number; role?: number; exp?: number; morale?: number; ref?: string }
+export interface Scenario {
+  w: number; h: number; kind?: string;
+  terrain?: { h: Float32Array; g: Uint8Array };
+  units?: ScenUnit[];
+  weather?: string; hour?: number; day?: number; timeScale?: number; frozen?: boolean;
+  dayCycle?: boolean;          // night falls and the battle can go on for several days
+  name?: string;
+}
 
 export interface Order {
   kind: 'hold' | 'move' | 'attack' | 'skirmish' | 'withdraw' | 'pursue';
@@ -21,6 +32,7 @@ export interface Gun { x: number; y: number; face: number; reload: number; fired
 
 export class Unit {
   id: number; side: number; ti: number; t: UType; name: string; role: number;
+  ref = '';
   members: number[] = [];
   files: number; ranks: number; grid: Int32Array;
   cx = 0; cy = 0; face = 0; goalFace = 0;
@@ -85,14 +97,25 @@ export type SimEvent =
   | { k: 'boom'; x: number; y: number; f: number; c: number } // cannon: c = 1 for canister
   | { k: 'graze'; x: number; y: number; b: number };          // round shot striking the ground
 
-const HC = 4, HW = MAP_W / HC, HH = MAP_H / HC;
+const HC = 4;
+let HW = MAP_W / HC, HH = MAP_H / HC;
 const BALL_SPEED = 150;                // round shot, m/s (slowed from about 450 so you can follow it)
-export const SC = 8, SW = MAP_W / SC, SH = MAP_H / SC;       // smoke grid: 8 m cells
+export const SC = 8;                   // smoke and fire grid: 8 m cells
+export let SW = MAP_W / SC, SH = MAP_H / SC;
+const SPARE = 4000;                    // room for reinforcements dropped in during the battle
 
 export class World {
   seed: number; rng: Rng; terrain: Terrain; mapKind: string;
   cultures: number[]; eras: number[];
-  smoke = new Float32Array(SW * SH); private smoke2 = new Float32Array(SW * SH); wind = { x: 0, y: 0 };
+  smoke: Float32Array; private smoke2: Float32Array; wind = { x: 0, y: 0 };
+  // fire: how fiercely each 8 m block burns, and what is left in it to burn
+  fire: Float32Array; fuel: Float32Array; burning: number[] = []; fireOn = false;
+  // weather and the battle clock
+  weather = 'clear'; hour = 10; day = 1; timeScale = 0; dayCycle = false; dusk = false; nightFight = false;
+  custom = false; rules2 = false; cx0 = [MAP_W / 2, MAP_W / 2]; midY = MAP_H / 2;
+  patches: Rect[] = [];                 // ground that changed since the page last heard
+  added: number[] = [];                 // units that joined since the page last heard
+  scenName = '';
   t = 0; tick = 0; phase: 'deploy' | 'battle' = 'battle';
   n = 0; cap: number;
   x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; face: Float32Array;
@@ -112,16 +135,35 @@ export class World {
   log: LogEntry[] = [];
   player = -1; couriersOn = true;
   ended = false; winner = -1; endReason = '';
-  head = new Int32Array(HW * HH); nxt: Int32Array; qb = new Int32Array(4096); qn = 0;
+  head: Int32Array; nxt: Int32Array; qb = new Int32Array(4096); qn = 0;
   initialBySide = [0, 0];
   private sndAcc = new Map<string, { x: number; y: number; n: number }>();
 
-  constructor(seed: number, mapKind: string, player = -1, cultures: number[] = [0, 1]) {
+  constructor(seed: number, mapKind: string, player = -1, cultures: number[] = [0, 1], scen?: Scenario) {
+    setMapSize(scen ? scen.w : 480, scen ? scen.h : 320);
+    HW = MAP_W / HC; HH = MAP_H / HC; SW = MAP_W / SC; SH = MAP_H / SC;
+    this.head = new Int32Array(HW * HH);
+    this.smoke = new Float32Array(SW * SH); this.smoke2 = new Float32Array(SW * SH);
+    this.fire = new Float32Array(SW * SH); this.fuel = new Float32Array(SW * SH).fill(-1);
+    this.cx0 = [MAP_W / 2, MAP_W / 2]; this.midY = MAP_H / 2;
     this.seed = seed; this.rng = new Rng(seed); this.mapKind = mapKind;
-    this.terrain = new Terrain(seed, mapKind);
+    this.terrain = new Terrain(seed, scen && scen.kind ? scen.kind : mapKind, scen ? scen.terrain : undefined);
     this.cultures = cultures.slice(0, 2); this.eras = this.cultures.map(c => D.CULTURES[c].era);
     const nameRng0 = new Rng(seed ^ 0x1234567);
-    const cap = this.cultures.reduce((a, c) => a + armyFor(c, nameRng0).reduce((b, d) => b + TYPES[D.TYPE_INDEX[d.k]].files * TYPES[D.TYPE_INDEX[d.k]].ranks, 0), 0) + 8;
+    let cap: number;
+    if (scen && scen.units) {
+      this.custom = true;
+      cap = scen.units.reduce((a, su) => a + TYPES[D.TYPE_INDEX[su.k]].files * TYPES[D.TYPE_INDEX[su.k]].ranks, 0) + 8 + SPARE;
+    } else cap = this.cultures.reduce((a, c) => a + armyFor(c, nameRng0).reduce((b, d) => b + TYPES[D.TYPE_INDEX[d.k]].files * TYPES[D.TYPE_INDEX[d.k]].ranks, 0), 0) + 8 + (scen ? SPARE : 0);
+    if (scen) {
+      this.rules2 = true;
+      this.weather = scen.weather && D.WEATHER_INDEX[scen.weather] !== undefined ? scen.weather : 'clear';
+      this.hour = scen.hour ?? 10; this.day = scen.day ?? 1;
+      // bigger tables take longer to cross, so the battle clock runs slower on them
+      this.timeScale = scen.timeScale ?? Math.round(28800 / MAP_W);
+      this.dayCycle = scen.dayCycle ?? true; this.scenName = scen.name || '';
+      if (scen.frozen) this.terrain.setFrozen(true);
+    }
     this.cap = cap;
     const wr = new Rng(seed ^ 0x77aa11), wa = wr.range(0, Math.PI * 2), ws = wr.range(0.35, 1.1);
     this.wind = { x: Math.cos(wa) * ws, y: Math.sin(wa) * ws };
@@ -137,7 +179,7 @@ export class World {
     this.kills = new Uint16Array(cap); this.scores = new Float32Array(cap * 6); this.heldOnce = new Uint8Array(cap);
     this.nxt = new Int32Array(cap);
     this.player = player;
-    this.deployArmies();
+    if (scen && scen.units) this.deployScenario(scen.units); else this.deployArmies();
     this.generals = [new General(this, 0), new General(this, 1)];
     if (player >= 0) { this.generals[player].active = false; this.phase = 'deploy'; }
   }
@@ -165,14 +207,90 @@ export class World {
     }
   }
 
+  // A hand-made or campaign order of battle: every unit where it was put, at the strength it has left.
+  private deployScenario(list: ScenUnit[]) {
+    const nameRng = new Rng(this.seed ^ 0x1234567);
+    const sides = [list.filter(u => u.side === 0), list.filter(u => u.side === 1)];
+    // every army needs someone to command it
+    for (let s = 0; s < 2; s++) {
+      if (!sides[s].length || sides[s].some(u => TYPES[D.TYPE_INDEX[u.k]].cls === 'cmd')) continue;
+      const c = this.cultures[s], gk = TYPES.find(t => t.culture === c && t.cls === 'cmd');
+      if (!gk) continue;
+      const mx = sides[s].reduce((a, u) => a + u.x, 0) / sides[s].length;
+      const back = s === 0 ? Math.max(...sides[s].map(u => u.y)) : Math.min(...sides[s].map(u => u.y));
+      const gy = s === 0 ? Math.min(MAP_H - 8, back + 28) : Math.max(8, back - 28);
+      const g = { side: s, k: gk.key, x: mx, y: gy, face: s === 0 ? -Math.PI / 2 : Math.PI / 2 };
+      list = [...list, g]; sides[s].push(g);
+    }
+    for (let s = 0; s < 2; s++) if (sides[s].length) {
+      const foot = sides[s].filter(u => TYPES[D.TYPE_INDEX[u.k]].cls !== 'cmd');
+      if (foot.length) this.cx0[s] = foot.reduce((a, u) => a + u.x, 0) / foot.length;
+    }
+    if (sides[0].length && sides[1].length) this.midY = (sides[0].reduce((a, u) => a + u.y, 0) / sides[0].length + sides[1].reduce((a, u) => a + u.y, 0) / sides[1].length) / 2;
+    const used = new Set<string>();
+    for (const su of list) {
+      const ti = D.TYPE_INDEX[su.k]; if (ti === undefined) continue;
+      const T = TYPES[ti];
+      let name = su.name || '';
+      if (!name) { let k = 1; do { name = `${T.plural}${k > 1 || list.filter(o => o.k === su.k && o.side === su.side).length > 1 ? ' ' + roman(k) : ''}`; k++; } while (used.has(name) && k < 60); }
+      used.add(name);
+      const role = su.role ?? this.autoRole(su, sides[su.side]);
+      this.addUnit(su, ti, name, role, false);
+    }
+    void nameRng;
+  }
+
+  // The general's reading of a unit he was handed: where does it belong in his plan?
+  autoRole(su: ScenUnit, mine: ScenUnit[]): number {
+    const T = TYPES[D.TYPE_INDEX[su.k]], s = su.side;
+    if (T.cls === 'cmd') return D.ROLE_CMD;
+    if (T.gun) return D.ROLE_GUNS;
+    if (D.lightTroops(T.cls)) return D.ROLE_SCREEN;
+    const adv = (u: ScenUnit) => s === 0 ? -u.y : u.y;
+    if (T.cls === 'cav') {
+      const mx = mine.length ? mine.reduce((a, u) => a + u.x, 0) / mine.length : MAP_W / 2;
+      const left = s === 0 ? su.x < mx : su.x > mx;
+      return left ? D.ROLE_WING_L : D.ROLE_WING_R;
+    }
+    if (su.k === 'principes') return D.ROLE_LINE2;
+    if (su.k === 'triarii' || su.k === 'guards' || su.k === 'oldguard') return D.ROLE_RESERVE;
+    const foot = mine.filter(u => D.mainFoot(TYPES[D.TYPE_INDEX[u.k]].cls));
+    const front = foot.length ? Math.max(...foot.map(adv)) : adv(su);
+    return front - adv(su) > 28 ? D.ROLE_RESERVE : D.ROLE_LINE1;
+  }
+
+  // Put a unit on the table. Returns it, or null if there is no room left.
+  addUnit(su: ScenUnit, ti: number, name: string, role: number, live: boolean): Unit | null {
+    const T = TYPES[ti];
+    const full = T.files * T.ranks, str = Math.max(0.05, Math.min(1, su.strength ?? 1));
+    const count = T.gun ? Math.max(T.gun.crew * 1, Math.round(full * str)) : T.cls === 'cmd' ? full : Math.max(4, Math.round(full * str));
+    if (this.n + count > this.cap) return null;
+    const u = new Unit(this.units.length, su.side, ti, name, role);
+    u.ref = su.ref || '';
+    if (su.form !== undefined && T.forms) { u.form = su.form; u.formPrev = su.form === D.F_COLUMN ? D.F_COLUMN : D.F_LINE; }
+    else if (T.forms && D.CULTURES[T.culture].key === 'france' && role !== D.ROLE_SCREEN) { u.form = D.F_COLUMN; u.formPrev = D.F_COLUMN; }
+    [u.files, u.ranks] = layout(u, count);
+    const face = su.face ?? (su.side === 0 ? -Math.PI / 2 : Math.PI / 2);
+    let cx = Math.max(4, Math.min(MAP_W - 4, su.x)), cy = Math.max(4, Math.min(MAP_H - 4, su.y));
+    for (let k = 0; k < 24 && !this.blockDry(cx, cy, u.width + 4); k++) { const a = k * 2.4, r = 4 + k * 3; cx = su.x + Math.cos(a) * r; cy = su.y + Math.sin(a) * r; }
+    u.cx = cx; u.cy = cy; u.face = face; u.goalFace = face; u.homeX = cx; u.homeY = cy;
+    u.rallyX = cx; u.rallyY = su.side === 0 ? Math.min(MAP_H - 12, cy + 50) : Math.max(12, cy - 50);
+    this.units.push(u);
+    this.spawnUnit(u, count, su.exp ?? 0, su.morale ?? 1);
+    if (live) {
+      this.added.push(u.id);
+      for (const g of this.generals) if (g.side === u.side && g.battleT >= 0) g.home.set(u.id, { x: cx, y: cy });
+    }
+    return u;
+  }
+
   blockDry(cx: number, cy: number, w: number): boolean {
     for (let dx = -w / 2; dx <= w / 2; dx += 3) for (let dy = -6; dy <= 6; dy += 3) if (!this.terrain.passable(cx + dx, cy + dy)) return false;
     return true;
   }
 
-  private spawnUnit(u: Unit) {
+  private spawnUnit(u: Unit, count = u.t.files * u.t.ranks, exp = 0, morale = 1) {
     const T = u.t, rng = this.rng;
-    const count = T.files * T.ranks;
     const offFile = T.cls === 'cmd' ? 1 : u.t.culture === 0 && T.cls !== 'cav' ? u.files - 1 : Math.floor(u.files / 2);
     for (let s = 0; s < count; s++) {
       const i = this.n++;
@@ -182,10 +300,10 @@ export class World {
       const p = slotPos(this, u, s);
       this.x[i] = p.x; this.y[i] = p.y; this.face[i] = u.face;
       const vet = rng.gauss() * 0.07;
-      this.courage[i] = Math.max(0.3, T.courage + vet + rng.gauss() * 0.05);
-      this.skill[i] = Math.max(0.2, T.skill + vet + rng.gauss() * 0.06);
+      this.courage[i] = Math.max(0.3, T.courage + vet + exp * 0.12 + rng.gauss() * 0.05);
+      this.skill[i] = Math.max(0.2, T.skill + vet + exp * 0.1 + rng.gauss() * 0.06);
       this.maxhp[i] = this.hp[i] = T.hp * rng.range(0.9, 1.1);
-      this.stress[i] = rng.range(0.03, 0.12);
+      this.stress[i] = rng.range(0.03, 0.12) + (morale < 1 ? (1 - morale) * 0.35 : 0);
       this.shieldMul[i] = 1;
       this.ammo[i] = T.ranged ? T.ranged.ammo : 0;
       this.think[i] = rng.range(0, 0.5);
@@ -193,6 +311,7 @@ export class World {
       this.names[i] = this.bare[i] = soldierName(rng, T.culture);
       this.mem[i] = [];
       const file = s % u.files, rk = Math.floor(s / u.files);
+      if (s >= u.files * u.ranks) { this.slot[i] = -1; u.grid[s] = -1; }
       if (T.cls === 'cmd' && s === 1) { this.rank[i] = D.R_GENERAL; u.leader = i; }
       else if (rk === 0 && file === offFile && T.cls !== 'cmd') { this.rank[i] = D.R_OFFICER; u.leader = i; this.courage[i] += 0.12; this.skill[i] += 0.08; }
       else if (rk === Math.min(1, u.ranks - 1) && file === Math.floor(u.files / 2) + (u.ranks === 1 ? 2 : 0) && T.cls !== 'cmd' && T.cls !== 'art' && T.cls !== 'light') { this.rank[i] = D.R_STANDARD; u.standard = i; this.courage[i] += 0.06; }
@@ -313,7 +432,7 @@ export class World {
 
   deployUnit(uid: number, x: number, y: number, face?: number) {
     const u = this.units[uid]; if (!u || this.phase !== 'deploy' || u.side !== this.player) return;
-    const d = DEPLOY[u.side];
+    const d = deployZone(u.side);
     x = Math.max(d.x0 - 60, Math.min(d.x1 + 60, x)); y = Math.max(d.y0, Math.min(d.y1, y));
     if (!this.blockDry(x, y, u.width)) return;
     u.cx = x; u.cy = y; u.mx = x; u.my = y; if (face !== undefined) { u.face = face; u.goalFace = face; }
@@ -341,8 +460,289 @@ export class World {
     this.stepGuns();
     this.stepProjectiles();
     this.stepSmoke();
+    if (this.fireOn && this.tick % 5 === 0) this.stepFire();
+    if (this.timeScale > 0) this.stepClock();
     this.flushSounds();
     if (this.tick % 10 === 0) this.checkEnd();
+  }
+
+  // ---------------- weather, light and the battle clock ----------------
+  get wx() { return D.WEATHER[D.WEATHER_INDEX[this.weather] ?? 0]; }
+  light() { return this.rules2 ? D.daylight(this.hour) : 1; }
+  // how far a scout can make out troops right now
+  sightRange() { return Math.min(420, this.wx.sight) * (0.25 + 0.75 * this.light()); }
+  private stepClock() {
+    const before = this.hour;
+    this.hour += DT * this.timeScale / 3600;
+    if (Math.floor(before) !== Math.floor(this.hour)) {
+      const h = Math.floor(this.hour) % 24;
+      if (h === 19) this.addLog(-1, 'The sun is going down. Two hours of light left.', true);
+      if (h === 21) this.addLog(-1, 'Night has fallen on the field.', true);
+      if (h === 5) this.addLog(-1, 'First light in the east.', true);
+    }
+    if (this.dayCycle && !this.nightFight && !this.dusk && before < 21 && this.hour >= 21) this.dusk = true;
+    // the dark frightens men who cannot see what is coming
+    if (this.light() < 0.3 && this.tick % 10 === 0) {
+      for (let i = 0; i < this.n; i++) if (this.fighting(i) && this.rng.chance(0.08)) this.addStress(i, 0.004, D.C_NIGHT);
+    }
+  }
+  setWeather(k: string) {
+    if (D.WEATHER_INDEX[k] === undefined || k === this.weather) return;
+    this.weather = k; const W = this.wx;
+    this.addLog(-1, k === 'rain' ? 'Rain sweeps over the field. Powder gets damp, the ground turns to mud.' : k === 'storm' ? 'A thunderstorm breaks. Half the muskets will not fire.' :
+      k === 'fog' ? 'Fog rolls in. Nobody can see more than a hundred paces.' : k === 'snow' ? 'Snow begins to fall. Every step is harder.' :
+      k === 'heat' ? 'The sun beats down. Men tire fast and thirst.' : `The weather turns ${W.name.toLowerCase()}.`, true);
+    const a = Math.atan2(this.wind.y, this.wind.x), sp = Math.max(0.3, Math.hypot(this.wind.x, this.wind.y)) * (W.wind / Math.max(0.3, W.wind));
+    this.wind = { x: Math.cos(a) * Math.min(1.6, sp * W.wind), y: Math.sin(a) * Math.min(1.6, sp * W.wind) };
+  }
+  setWind(angle: number, speed: number) { this.wind = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed }; }
+  setHour(h: number) {
+    const was = this.light();
+    this.hour = h; this.dusk = false;
+    const hd = ((h % 24) + 24) % 24;
+    this.nightFight = hd >= 21 || hd < 5;
+    this.addLog(-1, `The clock moves on to ${clockText(h)}${this.light() < 0.3 ? ': it is dark' : was < 0.3 ? ': daylight returns' : ''}.`, true);
+  }
+
+  // ---------------- fire ----------------
+  private fuelAt(k: number) {
+    if (this.fuel[k] >= 0) return this.fuel[k];
+    const cx = k % SW, cy = (k / SW) | 0, per = SC / CELL;
+    let f = 0;
+    for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) f += D.FUEL(this.terrain.g[(cy * per + j) * GW + cx * per + i]);
+    return (this.fuel[k] = f / (per * per));
+  }
+  ignite(x: number, y: number, r = 10) {
+    let any = false;
+    for (let dy = -r; dy <= r; dy += SC) for (let dx = -r; dx <= r; dx += SC) {
+      if (dx * dx + dy * dy > r * r) continue;
+      const cx = Math.floor((x + dx) / SC), cy = Math.floor((y + dy) / SC);
+      if (cx < 0 || cy < 0 || cx >= SW || cy >= SH) continue;
+      const k = cy * SW + cx;
+      if (this.fuelAt(k) < 0.08 || this.fire[k] > 0) continue;
+      this.fire[k] = 0.35; this.burning.push(k); any = true;
+    }
+    if (any) { this.fireOn = true; this.addLog(-1, this.burning.length > 3 ? 'Flames take hold and start to spread.' : 'A fire is started.', true); }
+    return any;
+  }
+  private stepFire() {
+    const W = this.wx, out: number[] = [];
+    const wl = Math.hypot(this.wind.x, this.wind.y) || 1, wx = this.wind.x / wl, wy = this.wind.y / wl;
+    const ash: number[] = [];
+    for (const k of this.burning) {
+      let f = this.fire[k];
+      const fuel = this.fuelAt(k);
+      if (fuel > 0.02) { f = Math.min(1, f + 0.08 * W.fire); this.fuel[k] = Math.max(0, fuel - 0.022 * f); }
+      else f -= 0.12;
+      if (W.fire < 0.5) f -= (0.5 - W.fire) * 0.12;          // rain and snow put it out
+      if (f <= 0.03) {
+        this.fire[k] = 0;
+        // what burned is left as ash
+        const cx = k % SW, cy = (k / SW) | 0, per = SC / CELL;
+        for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) {
+          const ci = (cy * per + j) * GW + cx * per + i, gt = this.terrain.g[ci];
+          if (gt === D.G_FOREST || gt === D.G_TOWN || gt === D.G_FIELD) ash.push(ci);
+        }
+        continue;
+      }
+      this.fire[k] = f; out.push(k);
+      const x = (k % SW + 0.5) * SC, y = (((k / SW) | 0) + 0.5) * SC;
+      this.addSmoke(x + this.wind.x * 4, y + this.wind.y * 4, 0.22 * f);
+      // spread, mostly downwind
+      const cx = k % SW, cy = (k / SW) | 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        if (!i && !j) continue;
+        const nx = cx + i, ny = cy + j; if (nx < 0 || ny < 0 || nx >= SW || ny >= SH) continue;
+        const nk = ny * SW + nx; if (this.fire[nk] > 0) continue;
+        const nf = this.fuelAt(nk); if (nf < 0.06) continue;
+        const down = (i * wx + j * wy) / Math.hypot(i, j);
+        const p = 0.05 * f * nf * W.fire * (1 + 1.6 * Math.max(0, down) * wl) * (i && j ? 0.7 : 1);
+        if (this.rng.next() < p) { this.fire[nk] = 0.2; out.push(nk); }
+      }
+      // men caught in the flames
+      if (f > 0.25) {
+        const n = this.query(x, y, SC * 0.75);
+        for (let q = 0; q < n; q++) {
+          const a = this.qb[q];
+          this.addStress(a, 0.06 * f, D.C_FIRE);
+          if (this.rng.chance(0.25 * f)) this.hurt(a, 14 * f, -1, 'fire');
+          this.think_(a, 'Fire! The smoke is choking us. Get out!');
+        }
+      }
+      if (this.rng.chance(0.08)) this.sound('fire', x, y);
+    }
+    this.burning = out;
+    this.fireOn = out.length > 0;
+    if (ash.length) { const rc = this.terrain.setCells(ash, D.G_ASH); if (rc) this.patches.push(rc); }
+  }
+
+  // ---------------- powers: the hand of the player on the war ----------------
+  paintGround(x: number, y: number, r: number, brush: string) {
+    const rc = this.terrain.paint(x, y, r, brush);
+    if (!rc) return false;
+    this.patches.push(rc);
+    for (let k = Math.floor((rc.y0 * CELL) / SC); k <= Math.floor((rc.y1 * CELL) / SC) && k < SH; k++)
+      for (let m = Math.floor((rc.x0 * CELL) / SC); m <= Math.floor((rc.x1 * CELL) / SC) && m < SW; m++) this.fuel[k * SW + m] = -1;
+    // anyone standing where deep water or a wall now is gets out of the way, or drowns
+    let drowned = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (!this.alive(i)) continue;
+      const dx = this.x[i] - x, dy = this.y[i] - y; if (dx * dx + dy * dy > (r + 2) * (r + 2)) continue;
+      if (this.terrain.passable(this.x[i], this.y[i])) continue;
+      const gt = this.terrain.ground(this.x[i], this.y[i]);
+      if (gt === D.G_WATER && this.rng.chance(TYPES[this.type[i]].mounted ? 0.5 : 0.35)) { this.die(i, -1, 'drowned'); drowned++; continue; }
+      // step to the nearest dry ground
+      for (let k = 1; k < 30; k++) { const a = k * 2.4, d = k * 0.8, nx = this.x[i] + Math.cos(a) * d, ny = this.y[i] + Math.sin(a) * d; if (this.terrain.passable(nx, ny)) { this.x[i] = nx; this.y[i] = ny; break; } }
+    }
+    if (drowned) this.addLog(-1, `${drowned} men are swept away and drown.`, true);
+    for (const u of this.units) { u.path = []; u.pathI = 0; u.pathT = 0; }
+    return true;
+  }
+  shell(x: number, y: number, power = 1) {
+    // a heavy shell or a powder mine: men nearby are thrown down, the ground is torn up
+    this.events.push({ k: 'boom', x, y, f: -Math.PI / 2, c: 0 });
+    for (let k = 0; k < 8; k++) this.events.push({ k: 'graze', x: x + this.rng.gauss() * 3, y: y + this.rng.gauss() * 3, b: 1 });
+    this.sound('cannon', x, y, 2); this.addSmoke(x, y, 0.9 * power);
+    const R = 7 * power, n = this.query(x, y, R * 3);
+    for (let q = 0; q < n; q++) {
+      const i = this.qb[q], d = Math.hypot(this.x[i] - x, this.y[i] - y);
+      if (d < R && this.rng.chance(0.75 - d / R * 0.5)) this.hurt(i, 160 * (1 - d / (R * 1.4)), -1, 'shot');
+      this.addStress(i, 0.25 * (1 - d / (R * 3)), D.C_GUNS); this.strange(i, 0.15);
+      this.missileT[i] = this.t; this.units[this.unit[i]].gunFireT = this.t;
+    }
+    const cells: number[] = [];
+    for (let dy = -R * 0.6; dy <= R * 0.6; dy += CELL) for (let dx = -R * 0.6; dx <= R * 0.6; dx += CELL) {
+      if (dx * dx + dy * dy > R * R * 0.36) continue;
+      const i = this.terrain.idx(x + dx, y + dy), gt = this.terrain.g[i];
+      if (gt === D.G_WALL || gt === D.G_BRIDGE) cells.push(i);
+      else if (gt !== D.G_WATER && gt !== D.G_ROCK && gt !== D.G_TRENCH) { cells.push(i); this.terrain.h[i] = Math.max(0, this.terrain.h[i] - 0.35); }
+    }
+    // a bridge hit squarely falls into the river; a wall is breached
+    const br = cells.filter(i => this.terrain.g[i] === D.G_BRIDGE);
+    const rest = cells.filter(i => this.terrain.g[i] !== D.G_BRIDGE);
+    if (br.length) { const rc = this.terrain.setCells(br, D.G_WATER); if (rc) this.patches.push(rc); this.addLog(-1, 'The bridge is blown into the river!', true); this.paintGround(x, y, 0.1, 'water'); }
+    if (rest.length) { if (rest.some(i => this.terrain.g[i] === D.G_WALL)) this.addLog(-1, 'The wall is breached!', true); const rc = this.terrain.setCells(rest, D.G_ROUGH); if (rc) this.patches.push(rc); }
+    for (const u of this.units) { u.path = []; u.pathI = 0; u.pathT = 0; }
+  }
+  spawnLive(su: ScenUnit): Unit | null {
+    const ti = D.TYPE_INDEX[su.k]; if (ti === undefined) return null;
+    const T = TYPES[ti];
+    let k = 1, name = '';
+    do { name = `${T.plural} (reinforcements${k > 1 ? ' ' + roman(k) : ''})`; k++; } while (this.units.some(u => u.name === name) && k < 99);
+    const mine = this.units.filter(u => u.side === su.side && u.state !== D.U_GONE).map(u => ({ side: u.side, k: u.t.key, x: u.mx, y: u.my }));
+    const u = this.addUnit(su, ti, su.name || name, su.role ?? this.autoRole(su, mine), true);
+    if (!u) return null;
+    this.initialBySide[u.side] += 0;   // spawnUnit has already counted it
+    this.addLog(u.side, `${u.name} arrive on the field.`, true);
+    if (u.leader >= 0) this.think_(u.leader, 'We have marched all night to get here. Where do you want us?');
+    return u;
+  }
+  removeUnit(uid: number) {
+    const u = this.units[uid]; if (!u || u.state === D.U_GONE) return;
+    for (const i of u.members) if (this.act[i] < D.A_DEAD) { this.act[i] = D.A_GONE; if (this.slot[i] >= 0) { u.grid[this.slot[i]] = -1; this.slot[i] = -1; } }
+    if (u.members.includes(this.generals[u.side].agent)) { this.generals[u.side].dead = true; this.generals[u.side].deadT = this.t; }
+    u.state = D.U_GONE; u.alive = 0; u.inForm = 0; u.leader = -1;
+    for (const c of this.couriers) if (c.unit === uid) c.alive = false;
+    this.addLog(u.side, `${u.name} is taken off the field.`, true);
+  }
+  inspire(uid: number) {
+    const u = this.units[uid]; if (!u || u.state === D.U_GONE) return;
+    for (const i of u.members) {
+      if (!this.alive(i)) continue;
+      this.stress[i] = 0; this.courage[i] = Math.min(1.6, this.courage[i] + 0.25); this.fatigue[i] *= 0.5;
+      if (this.act[i] === D.A_FLEE || this.act[i] === D.A_SURRENDER) this.act[i] = D.A_RALLY;
+      this.think_(i, 'Something has come over us. We will not run today.');
+    }
+    if (u.state === D.U_ROUTING || u.state === D.U_SHATTERED) { u.state = D.U_RALLYING; u.rallyX = u.mx; u.rallyY = u.my; }
+    u.causes.fill(0);
+    this.addLog(u.side, `${u.name} is filled with fresh courage.`, true);
+  }
+  panic(uid: number) {
+    const u = this.units[uid]; if (!u || u.state === D.U_GONE) return;
+    for (const i of u.members) if (this.alive(i)) { this.addStress(i, Math.max(0.6, this.courage[i] * 1.4), D.C_ROUT); this.think_(i, 'Something is wrong. Everyone is running. Run!'); }
+    this.addLog(u.side, `Panic sweeps through ${u.name}.`, true);
+  }
+  killGeneral(side: number) {
+    const g = this.generals[side], a = g.agent;
+    if (a >= 0 && this.alive(a)) { this.die(a, -1, 'shot'); return true; }
+    return false;
+  }
+  supply(side: number, full: boolean) {
+    for (let i = 0; i < this.n; i++) {
+      if (this.side[i] !== side || !this.alive(i)) continue;
+      const T = TYPES[this.type[i]]; if (!T.ranged) continue;
+      this.ammo[i] = full ? T.ranged.ammo : 0;
+      if (!full) this.think_(i, 'No more cartridges are coming. The wagons were taken.');
+    }
+    this.addLog(side, full ? `Fresh ammunition reaches the ${D.CULTURES[this.cultures[side]].adj} army.` : `The ${D.CULTURES[this.cultures[side]].adj} supply train is cut. The ammunition is gone.`, true);
+  }
+  fatigueAll(side: number, v: number) {
+    for (let i = 0; i < this.n; i++) if (this.side[i] === side && this.alive(i)) this.fatigue[i] = v;
+    this.addLog(side, v > 0.5 ? `The ${D.CULTURES[this.cultures[side]].adj} army is exhausted.` : `The ${D.CULTURES[this.cultures[side]].adj} army is rested.`, true);
+  }
+  freeze(v: boolean) {
+    this.terrain.setFrozen(v);
+    for (const u of this.units) { u.path = []; u.pathI = 0; u.pathT = 0; }
+    this.addLog(-1, v ? 'A hard frost: the rivers freeze and can be crossed on the ice.' : 'The ice breaks up.', true);
+  }
+  // Call it a day: night separates the armies, men drift back to their colours, and at dawn the battle can go on.
+  nextDay() {
+    this.day++; this.hour = 5.5; this.dusk = false; this.nightFight = false;
+    let back = 0, deserted = 0, captured = 0;
+    const rng = this.rng;
+    for (const u of this.units) {
+      if (u.state === D.U_GONE) continue;
+      const list: number[] = [];
+      for (const i of u.members) {
+        const a = this.act[i];
+        if (a >= D.A_DEAD) continue;
+        if (a === D.A_SURRENDER) { this.act[i] = D.A_GONE; captured++; continue; }
+        if (a === D.A_FLEE || a === D.A_RALLY) { if (rng.chance(0.62)) { back++; } else { this.act[i] = D.A_GONE; deserted++; continue; } }
+        list.push(i);
+      }
+      // gone men come back too, if their unit still exists
+      for (const i of u.members) if (this.act[i] === D.A_GONE && this.hp[i] > 0 && !list.includes(i) && rng.chance(0.25)) { list.push(i); back++; }
+      if (!list.length) { u.state = D.U_GONE; u.alive = 0; continue; }
+      for (const i of list) {
+        this.act[i] = D.A_FORM; this.stress[i] *= 0.3; this.fatigue[i] = 0; this.hp[i] = Math.min(this.maxhp[i], this.hp[i] + this.maxhp[i] * 0.3);
+        const T = TYPES[this.type[i]]; if (T.ranged) this.ammo[i] = T.ranged.ammo;
+        this.vx[i] = this.vy[i] = 0; this.pose[i] = D.P_IDLE; this.think_(i, `Dawn, day ${this.day}. A cold night, little sleep. Back in the ranks.`);
+      }
+      // the armies draw apart in the dark
+      let x = u.mx, y = u.my;
+      for (let k = 0; k < 40; k++) {
+        let close = false;
+        for (const e of this.units) if (e.side !== u.side && e.state !== D.U_GONE && e.alive > 0 && Math.hypot(e.mx - x, e.my - y) < 110) { close = true; break; }
+        if (!close) break;
+        y += u.side === 0 ? 5 : -5; y = Math.max(8, Math.min(MAP_H - 8, y));
+      }
+      u.state = D.U_READY; u.routs = Math.max(0, u.routs - 1); u.causes.fill(0); u.prone = false; u.charging = false; u.limberT = 0;
+      u.cx = x; u.cy = y; u.face = u.side === 0 ? -Math.PI / 2 : Math.PI / 2; u.goalFace = u.face;
+      u.order = { kind: 'hold' }; u.path = []; u.pathI = 0; u.targetUnit = -1;
+      if (u.t.forms && u.form === D.F_SQUARE) u.form = u.formPrev;
+      for (const i of u.members) if (!list.includes(i) && this.slot[i] >= 0) { u.grid[this.slot[i]] = -1; this.slot[i] = -1; }
+      assignSlots(this, u, list);
+      for (const i of list) { const p = slotPos(this, u, this.slot[i], i); this.x[i] = p.x; this.y[i] = p.y; this.face[i] = u.face; }
+      u.alive = list.length; u.inForm = list.length; u.mx = u.cx; u.my = u.cy;
+      u.rallyX = u.cx; u.rallyY = u.side === 0 ? Math.min(MAP_H - 12, u.cy + 50) : Math.max(12, u.cy - 50);
+      if (u.leader >= 0 && !list.includes(u.leader)) u.leader = -1;
+      if (u.leader < 0) { const i = list[0]; u.leader = i; this.rank[i] = this.rank[i] === D.R_GENERAL ? D.R_GENERAL : D.R_OFFICER; }
+      if (u.t.gun) this.placeGuns(u);
+    }
+    this.couriers = []; this.proj = [];
+    this.smoke.fill(0);
+    const active = this.generals.map(g => g.active);
+    this.generals = [new General(this, 0), new General(this, 1)];
+    this.generals.forEach((g, k) => { g.active = active[k]; });
+    this.addLog(-1, `Dawn of day ${this.day}. In the night ${back} men found their way back to the colours, ${deserted} slipped away${captured ? ` and ${captured} prisoners were marched off` : ''}.`, true);
+  }
+  // End the battle here, by agreement or because the player says so
+  forceEnd(reason: string) {
+    if (this.ended) return;
+    const e0 = this.effective(0) / Math.max(1, this.initialBySide[0]), e1 = this.effective(1) / Math.max(1, this.initialBySide[1]);
+    this.winner = Math.abs(e0 - e1) < 0.1 ? -1 : e0 > e1 ? 0 : 1;
+    this.ended = true; this.endReason = reason + (this.winner < 0 ? ' Neither side can claim the day.' : ` ${D.CULTURES[this.cultures[this.winner]].name} holds the stronger position.`);
+    this.addLog(-1, this.endReason, true);
   }
 
   private stepCouriers() {
@@ -381,6 +781,7 @@ export class World {
 
   // Each unit looks for enemy units it can see. Generals only know what their units have seen.
   private stepVisibility() {
+    const sight = this.rules2 ? this.sightRange() : 420;
     for (const u of this.units) {
       if (u.state === D.U_GONE) continue;
       u.losT -= DT;
@@ -393,8 +794,8 @@ export class World {
       for (const e of this.units) {
         if (e.side === u.side || e.state === D.U_GONE || e.alive === 0) continue;
         const d = Math.hypot(e.mx - ox, e.my - oy);
-        if (d > 420) continue;
-        const th = e.t.mounted ? 2.4 : e.prone ? 0.5 : 1.6;
+        if (d > sight) continue;
+        const th = e.t.mounted ? 2.4 : e.prone ? 0.5 : this.terrain.lowProfile(e.mx, e.my) ? 0.7 : 1.6;
         let vis = this.terrain.los(ox, oy, eye, e.mx, e.my, th);
         if (!vis && d < 160) {
           // try the closest soldier of that unit too
@@ -411,8 +812,10 @@ export class World {
   }
 
   // ---------------- soldiers ----------------
+  moveMul = 1; fatMul = 1;
   private stepAgents() {
     const T0 = TYPES;
+    const W = this.wx; this.moveMul = W.move; this.fatMul = W.fatigue;
     for (let i = 0; i < this.n; i++) {
       const a = this.act[i];
       if (a >= D.A_DEAD) continue;
@@ -685,7 +1088,7 @@ export class World {
     } else if (a === D.A_SURRENDER) { sp = 0; }
 
     // speed limits from terrain, slope, fatigue and wounds
-    const terr = this.terrain.speedMul(x, y, T.mounted);
+    const terr = this.terrain.speedMul(x, y, T.mounted) * this.moveMul;
     let slopeMul = 1;
     if (dvx || dvy) {
       const h0 = this.terrain.height(x, y), h1 = this.terrain.height(x + dvx * 2, y + dvy * 2);
@@ -715,6 +1118,7 @@ export class World {
     // fatigue
     const speed = Math.hypot(this.vx[i], this.vy[i]);
     let dfat = speed > T.walk * 1.5 ? (T.mounted ? 0.006 : 0.011) : speed > 0.4 ? 0.0015 : -0.006;
+    if (dfat > 0) dfat *= this.fatMul;
     if (a === D.A_FIGHT) dfat += 0.002;
     this.fatigue[i] = Math.max(0, Math.min(1, fatigue + dfat * DT * 10 * 0.1));
 
@@ -812,7 +1216,7 @@ export class World {
     const d = Math.sqrt(bd);
     if (d > R.range * 1.05 || d < R.minRange) return;
     const flight = d / R.speed;
-    const sd = R.spread * d * (1 + 0.8 * Math.min(1.2, this.stress[i] / Math.max(0.1, this.ceff[i])) + 0.4 * this.fatigue[i]) + 0.35;
+    const sd = (R.spread * d * (1 + 0.8 * Math.min(1.2, this.stress[i] / Math.max(0.1, this.ceff[i])) + 0.4 * this.fatigue[i]) + 0.35) / (this.weather === 'clear' ? 1 : this.wx.bow) / (this.light() < 1 ? 0.4 + 0.6 * this.light() : 1);
     const ax = this.x[best] + this.vx[best] * flight * 0.8, ay = this.y[best] + this.vy[best] * flight * 0.8;
     const ux = (ax - this.x[i]) / d, uy = (ay - this.y[i]) / d;
     const along = this.rng.gauss() * sd * 1.4, across = this.rng.gauss() * sd;
@@ -853,7 +1257,17 @@ export class World {
     else if (Tt.mounted) p *= 1.25;
     else if (D.lightTroops(Tt.cls)) p *= 0.55;
     if (tu.prone && this.act[best] === D.A_FORM) p *= 0.35;
-    if (this.terrain.ground(tx, ty) === D.G_FOREST) p *= 0.6;
+    if (this.rules2) p *= this.terrain.cover(tx, ty);
+    else if (this.terrain.ground(tx, ty) === D.G_FOREST) p *= 0.6;
+    const W = this.wx;
+    if (W.powder < 1) p *= W.powder;
+    const lt = this.light(); if (lt < 1) p *= 0.35 + 0.65 * lt;
+    if (W.misfire > 0 && this.rng.next() < W.misfire) {
+      // a flash in the pan: damp powder, the shot never leaves the barrel
+      this.ammo[i]--; this.rcd[i] = R.interval * this.rng.range(0.9, 1.3); this.pose[i] = D.P_RELOAD; this.poseT[i] = 0;
+      if (this.rng.chance(0.3)) this.think_(i, 'Misfire! The powder is wet.');
+      return;
+    }
     if (Tt.shield > 0 && this.act[best] !== D.A_FLEE) {
       const dot = ((x - tx) * Math.cos(this.face[best]) + (y - ty) * Math.sin(this.face[best])) / (d || 1);
       if (dot > 0.3) p *= 1 - 0.3 * Tt.shield * this.shieldMul[best];
@@ -971,6 +1385,20 @@ export class World {
     const L = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), ux = (p.x1 - p.x0) / L, uy = (p.y1 - p.y0) / L;
     const s0 = p.s!, s1 = Math.min(L, s0 + BALL_SPEED * DT), g = p.g!;
     p.t += DT;
+    // a ball that meets a stone wall stops there, and enough of them open a breach
+    if (this.rules2) for (let s = s0; s < s1; s += 1.5) {
+      const bx = p.x0 + ux * s, by = p.y0 + uy * s;
+      if (s > 8 && this.terrain.ground(bx, by) === D.G_WALL) {
+        this.events.push({ k: 'graze', x: bx, y: by, b: 1 });
+        if (this.rng.chance(0.07)) {
+          const cells: number[] = [];
+          for (let dy = -3; dy <= 3; dy += CELL) for (let dx = -3; dx <= 3; dx += CELL) { const i = this.terrain.idx(bx + dx, by + dy); if (this.terrain.g[i] === D.G_WALL) cells.push(i); }
+          const rc = this.terrain.setCells(cells, D.G_ROUGH);
+          if (rc) { this.patches.push(rc); this.addLog(p.side, 'Round shot has knocked a breach in the wall!', true); for (const u of this.units) { u.path = []; u.pathI = 0; u.pathT = 0; } }
+        }
+        return false;
+      }
+    }
     const mx = p.x0 + ux * (s0 + s1) / 2, my = p.y0 + uy * (s0 + s1) / 2;
     const n = this.query(mx, my, (s1 - s0) / 2 + 5);
     for (let k = 0; k < n && p.e! > 0.12; k++) {
@@ -985,6 +1413,7 @@ export class World {
       if (perp < Tj.radius + 0.3 && t > 6 && this.act[j] !== D.A_SURRENDER) {
         const uj = this.units[this.unit[j]];
         let ph = t < g ? 0.92 : 0.6;                       // after the graze it may bound over a man
+        if (this.rules2) ph *= Math.min(1, this.terrain.cover(this.x[j], this.y[j]) * 1.3);
         if (uj.prone && this.act[j] === D.A_FORM) ph *= t < g ? 0.2 : 0.6;
         if (this.rng.next() < ph) {
           this.hurt(j, p.dmg * p.e! * this.rng.range(0.8, 1.2), p.shooter, 'shot');
@@ -1071,6 +1500,7 @@ export class World {
         this.missileT[j] = this.t;
         if (this.side[j] !== p.side && d < 2.2) this.addStress(j, 0.009, D.C_MISSILES);
       }
+      if (hit >= 0 && this.rules2 && this.rng.next() > this.terrain.cover(this.x[hit], this.y[hit])) hit = -1;   // it struck the wall, the trench lip, a tree
       if (hit >= 0) {
         const Tj = TYPES[this.type[hit]];
         const ix = p.x0 - p.x1, iy = p.y0 - p.y1, il = Math.hypot(ix, iy) || 1;
@@ -1162,7 +1592,7 @@ export class World {
     else if (e1 < 0.12) { w = 0; why = `The ${c1.adj} army is broken.`; }
     else if (g[0].withdrawing && e0 < e1 && this.t - g[0].withdrawT > 40) { w = 1; why = `${c0.name} has withdrawn from the field.`; }
     else if (g[1].withdrawing && e1 < e0 && this.t - g[1].withdrawT > 40) { w = 0; why = `${c1.name} has withdrawn from the field.`; }
-    else if (this.t > 20 * 60) { w = e0 >= e1 ? 0 : 1; why = 'Night falls on an undecided field.'; }
+    else if (this.t > 20 * 60 && !this.dayCycle) { w = e0 >= e1 ? 0 : 1; why = 'Night falls on an undecided field.'; }
     if (w >= 0) {
       this.ended = true; this.winner = w; this.endReason = why;
       this.addLog(-1, why, true);
@@ -1185,7 +1615,12 @@ export class World {
       winner: this.winner, reason: this.endReason, t: this.t, sides,
       key: this.log.filter(l => l.key).map(l => ({ t: l.t, side: l.side, s: l.s })),
       hero: topKiller >= 0 && this.kills[topKiller] > 0 ? { name: this.names[topKiller], unit: this.units[this.unit[topKiller]].name, kills: this.kills[topKiller], alive: this.alive(topKiller) } : null,
-      seed: this.seed, map: this.terrain.kind, cultures: this.cultures,
+      seed: this.seed, map: this.terrain.kind, cultures: this.cultures, day: this.day, hour: this.hour,
+      units: this.units.map(u => {
+        let killed = 0, fled = 0, surrendered = 0, standing = 0;
+        for (const i of u.members) { const a = this.act[i]; if (a === D.A_DEAD) killed++; else if (a === D.A_GONE || a === D.A_FLEE) fled++; else if (a === D.A_SURRENDER) surrendered++; else standing++; }
+        return { id: u.id, ref: u.ref, name: u.name, side: u.side, k: u.t.key, initial: u.initial, killed, fled, surrendered, standing, broken: u.broken, kills: u.members.reduce((a, i) => a + this.kills[i], 0) };
+      }),
     };
   }
 }
@@ -1204,3 +1639,9 @@ export function orderText(w: World, o: Order, u?: Unit): string {
     default: return 'Orders: hold here.';
   }
 }
+
+export function roman(n: number) {
+  const r: [number, string][] = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let o = ''; for (const [v, c] of r) while (n >= v) { o += c; n -= v; } return o;
+}
+export function clockText(h: number) { const hh = Math.floor(((h % 24) + 24) % 24), mm = Math.floor((h % 1) * 60); return `${hh}:${String(mm).padStart(2, '0')}`; }

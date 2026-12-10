@@ -5,19 +5,21 @@ import { sprite, courierSprite, gunSprite, PX } from './sprites';
 
 export interface Static {
   seed: number; kind: string; player: number; cultures: number[]; wind: { x: number; y: number }; smokeW: number; smokeH: number;
+  mapW: number; mapH: number; scenName?: string; dayCycle?: boolean;
   terrain: { h: Float32Array; g: Uint8Array; rivers: { x: number; y: number }[][]; riverW: number; fords: { x: number; y: number; r: number }[]; roads: { x: number; y: number }[][] };
   agents: { n: number; type: Uint8Array; unit: Int16Array; side: Int8Array; rank: Uint8Array; jx: Float32Array; names: string[] };
   units: { id: number; name: string; side: number; ti: number; role: number; initial: number; members: number[] }[];
 }
 export interface Snap {
-  t: number; phase: string; ag: Float32Array; un: Float32Array; pr: Float32Array; co: Float32Array; gu: Float32Array; sm: Uint8Array | null;
+  t: number; phase: string; ag: Float32Array; un: Float32Array; pr: Float32Array; co: Float32Array; gu: Float32Array; sm: Uint8Array | null; fi: Uint8Array | null;
   ev: any[]; gen: any[]; bel: Float32Array[]; log: any[]; thr?: Float32Array; insA?: any; insU?: any; speed: number; paused: boolean;
+  hour: number; day: number; weather: string; wind: { x: number; y: number }; light: number; frozen: boolean; timeScale: number; dayCycle: boolean;
 }
 export const UN = 23, AG = 7, GU = 7;
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: number }
 
-const TPX = 4;                      // terrain texture pixels per metre
+let TPX = 4;                        // terrain texture pixels per metre (fewer on big tables)
 
 export class Renderer {
   cv: HTMLCanvasElement; g: CanvasRenderingContext2D; dpr = 1; W = 0; H = 0;
@@ -33,6 +35,16 @@ export class Renderer {
   private lastFrame = 0;
   private grain: CanvasPattern | null = null;
   private smokeCv: HTMLCanvasElement | null = null; private smokeOn = false; private puff: HTMLCanvasElement | null = null;
+  // weather, light and fire
+  private fireCells: { x: number; y: number; f: number }[] = [];
+  private snowCv: HTMLCanvasElement | null = null; private iceCv: HTMLCanvasElement | null = null;
+  private drops: { x: number; y: number; z: number }[] = [];
+  private flash = 0; private nextBolt = 0;
+  onThunder: (() => void) | null = null;
+  brushHint: { x: number; y: number; r: number; col: string } | null = null;   // the editor's brush circle
+  extraDraw: ((g: CanvasRenderingContext2D, z: number) => void) | null = null; // the editor's pieces and arrows
+  multiSel: number[] = [];
+  boxSel: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
   constructor(cv: HTMLCanvasElement) {
     this.cv = cv; this.g = cv.getContext('2d')!;
@@ -63,8 +75,26 @@ export class Renderer {
   rgb(side: number, light = true) { const h = this.culture(side)[light ? 'light' : 'color']; const n = parseInt(h.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; }
 
   setStatic(st: Static) {
-    this.st = st; this.prev = this.cur = null; this.parts = []; this.smokeOn = false;
+    D.setMapSize(st.mapW || 480, st.mapH || 320);
+    TPX = MAP_W <= 480 ? 4 : MAP_W <= 800 ? 3 : 2;
+    this.st = st; this.prev = this.cur = null; this.parts = []; this.smokeOn = false; this.fireCells = []; this.smokeCv = null;
     this.buildTerrain();
+  }
+  // a block of ground changed: copy it in and redraw just that part of the table
+  applyPatch(p: { x0: number; y0: number; x1: number; y1: number; g: Uint8Array; h: Float32Array }) {
+    const T = this.st!.terrain, w = p.x1 - p.x0;
+    for (let y = p.y0; y < p.y1; y++) for (let x = p.x0; x < p.x1; x++) { const k = (y - p.y0) * w + (x - p.x0); T.g[y * GW + x] = p.g[k]; T.h[y * GW + x] = p.h[k]; }
+    this.bakeRect(p.x0 * CELL - 4, p.y0 * CELL - 4, p.x1 * CELL + 4, p.y1 * CELL + 4);
+    this.buildMasks();
+  }
+  // new troops on the table
+  addAgents(a: { idx: number[]; type: number[]; unit: number[]; side: number[]; rank: number[]; jx: number[]; names: string[] }, units: Static['units']) {
+    const st = this.st!, A = st.agents, n = Math.max(A.n, ...a.idx.map(i => i + 1));
+    const grow = <T extends Uint8Array | Int16Array | Int8Array | Float32Array>(old: T, ctor: new (n: number) => T) => { const v = new ctor(n); v.set(old.subarray(0, Math.min(old.length, n))); return v; };
+    A.type = grow(A.type, Uint8Array); A.unit = grow(A.unit, Int16Array); A.side = grow(A.side, Int8Array); A.rank = grow(A.rank, Uint8Array); A.jx = grow(A.jx, Float32Array);
+    a.idx.forEach((i, k) => { A.type[i] = a.type[k]; A.unit[i] = a.unit[k]; A.side[i] = a.side[k]; A.rank[i] = a.rank[k]; A.jx[i] = a.jx[k]; A.names[i] = a.names[k]; });
+    A.n = n;
+    for (const u of units) st.units[u.id] = u;
   }
 
   pushSnap(s: Snap, now: number) {
@@ -91,6 +121,11 @@ export class Renderer {
         for (let k = 0; k < (e.b ? 7 : 4); k++) { const a = Math.random() * 6.28, sp = 1 + Math.random() * 3; this.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + Math.random() * 0.5, kind: 7 }); }
       }
     }
+    // fires: which 8 m blocks burn and how fiercely
+    if (s.fi && this.st) {
+      const W = this.st.smokeW; this.fireCells = [];
+      for (let k = 0; k < s.fi.length; k++) if (s.fi[k] > 6) this.fireCells.push({ x: (k % W + 0.5) * 8, y: (Math.floor(k / W) + 0.5) * 8, f: s.fi[k] / 255 });
+    } else if (!s.fi) this.fireCells = [];
     // the powder smoke hanging over the field, one texel per 8 m cell, smoothed when drawn
     if (s.sm && this.st) {
       const W = this.st.smokeW, H = this.st.smokeH;
@@ -113,96 +148,170 @@ export class Renderer {
 
   // ---------------- terrain texture ----------------
   private buildTerrain() {
-    const st = this.st!, T = st.terrain;
-    const w = MAP_W * TPX, h = MAP_H * TPX;
+    const w = Math.round(MAP_W * TPX), h = Math.round(MAP_H * TPX);
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+    this.terrainCv = cv; this.canopyCv = cc;
+    this.bakeRect(0, 0, MAP_W, MAP_H);
+    this.buildMasks();
+  }
+  // snow on the ground and ice on the water, one texel per terrain cell
+  buildMasks() {
+    const T = this.st!.terrain;
+    const mk = () => { const c = document.createElement('canvas'); c.width = GW; c.height = GH; return c; };
+    const sc = this.snowCv || mk(), ic = this.iceCv || mk();
+    if (sc.width !== GW || sc.height !== GH) { sc.width = ic.width = GW; sc.height = ic.height = GH; }
+    const a = sc.getContext('2d')!.createImageData(GW, GH), b = ic.getContext('2d')!.createImageData(GW, GH);
+    for (let k = 0; k < GW * GH; k++) {
+      const gt = T.g[k], wet = gt === D.G_WATER || gt === D.G_FORD, n = ((k * 2654435761) >>> 0) % 100 / 100;
+      const o = k * 4;
+      if (wet) { b.data[o] = 214; b.data[o + 1] = 232; b.data[o + 2] = 242; b.data[o + 3] = 225; }
+      else { a.data[o] = 242; a.data[o + 1] = 245; a.data[o + 2] = 250; a.data[o + 3] = gt === D.G_FOREST || gt === D.G_TOWN ? 120 : 150 + n * 40; }
+    }
+    sc.getContext('2d')!.putImageData(a, 0, 0); ic.getContext('2d')!.putImageData(b, 0, 0);
+    this.snowCv = sc; this.iceCv = ic;
+  }
+
+  // Redraw the ground, details and trees inside a rectangle (metres)
+  bakeRect(mx0: number, my0: number, mx1: number, my1: number) {
+    const st = this.st!, T = st.terrain;
+    const cv = this.terrainCv!, cc = this.canopyCv!;
+    const px0 = Math.max(0, Math.floor(mx0 * TPX)), py0 = Math.max(0, Math.floor(my0 * TPX));
+    const px1 = Math.min(cv.width, Math.ceil(mx1 * TPX)), py1 = Math.min(cv.height, Math.ceil(my1 * TPX));
+    const w = px1 - px0, h = py1 - py0; if (w <= 0 || h <= 0) return;
     const g = cv.getContext('2d')!;
     const img = g.createImageData(w, h), d = img.data;
+    const at = (cx: number, cy: number) => T.h[(cy < 0 ? 0 : cy >= GH ? GH - 1 : cy) * GW + (cx < 0 ? 0 : cx >= GW ? GW - 1 : cx)];
     const H = (x: number, y: number) => {
       const fx = x / CELL - 0.5, fy = y / CELL - 0.5; const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
-      const at = (cx: number, cy: number) => T.h[(cy < 0 ? 0 : cy >= GH ? GH - 1 : cy) * GW + (cx < 0 ? 0 : cx >= GW ? GW - 1 : cx)];
       const a = at(ix, iy), b = at(ix + 1, iy), c = at(ix, iy + 1), e = at(ix + 1, iy + 1);
       return a + (b - a) * tx + (c - a) * ty + (a - b - c + e) * tx * ty;
     };
-    const G = (x: number, y: number) => T.g[Math.min(GH - 1, Math.max(0, Math.floor(y / CELL))) * GW + Math.min(GW - 1, Math.max(0, Math.floor(x / CELL)))];
+    const GT = (cx: number, cy: number) => T.g[(cy < 0 ? 0 : cy >= GH ? GH - 1 : cy) * GW + (cx < 0 ? 0 : cx >= GW ? GW - 1 : cx)];
     const STEP = 2.4;
-    const base: Record<number, number[]> = {
-      [D.G_GRASS]: [86, 117, 62], [D.G_FOREST]: [58, 86, 46], [D.G_ROUGH]: [112, 112, 76], [D.G_WATER]: [52, 96, 112],
-      [D.G_FORD]: [120, 124, 98], [D.G_ROAD]: [170, 146, 102], [D.G_MARSH]: [88, 104, 70],
-    };
-    for (let py = 0; py < h; py++) {
+    const base: number[][] = [];
+    base[D.G_GRASS] = [86, 117, 62]; base[D.G_FOREST] = [58, 86, 46]; base[D.G_ROUGH] = [112, 112, 76]; base[D.G_WATER] = [46, 92, 112];
+    base[D.G_FORD] = [104, 128, 118]; base[D.G_ROAD] = [170, 146, 102]; base[D.G_MARSH] = [88, 104, 70]; base[D.G_SAND] = [208, 186, 132];
+    base[D.G_TOWN] = [138, 126, 108]; base[D.G_WALL] = [150, 146, 136]; base[D.G_TRENCH] = [84, 64, 42]; base[D.G_BRIDGE] = [128, 92, 56];
+    base[D.G_ROCK] = [128, 124, 116]; base[D.G_FIELD] = [168, 154, 84]; base[D.G_ASH] = [70, 66, 60];
+    const wetT = (t: number) => t === D.G_WATER || t === D.G_FORD;
+    for (let py = py0; py < py1; py++) {
       const y = (py + 0.5) / TPX;
-      for (let px = 0; px < w; px++) {
+      for (let px = px0; px < px1; px++) {
         const x = (px + 0.5) / TPX;
+        // the ground type, smoothed between cells so edges are not blocky
+        const fx = x / CELL - 0.5, fy = y / CELL - 0.5, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+        const t00 = GT(ix, iy), t10 = GT(ix + 1, iy), t01 = GT(ix, iy + 1), t11 = GT(ix + 1, iy + 1);
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+        let gt = t00, bw = 0;
+        for (const t of [t00, t10, t01, t11]) { const ww = (t === t00 ? w00 : 0) + (t === t10 ? w10 : 0) + (t === t01 ? w01 : 0) + (t === t11 ? w11 : 0); if (ww > bw + 1e-6) { bw = ww; gt = t; } }
+        const wetW = (wetT(t00) ? w00 : 0) + (wetT(t10) ? w10 : 0) + (wetT(t01) ? w01 : 0) + (wetT(t11) ? w11 : 0);
         const z = H(x, y), lv = Math.floor(z / STEP);
-        const gt = G(x, y);
-        const c = base[gt];
-        // felt fibre noise
+        let c = base[gt] || base[0];
         let n = ((px * 73856093) ^ (py * 19349663)) >>> 0; n = (n % 1000) / 1000;
         let k = 1 + lv * 0.055 + (n - 0.5) * 0.07;
+        let r = c[0], gg = c[1], b = c[2];
+        if (gt === D.G_FIELD) {
+          // crops in rows; each field its own colour
+          const fb = hash2(Math.floor(x / 34), Math.floor(y / 26), 3), stripe = ((y * 1.25 + fb * 9) % 2) < 1;
+          const pal = fb < 0.35 ? [176, 158, 82] : fb < 0.65 ? [118, 140, 66] : [150, 128, 76];
+          r = pal[0]; gg = pal[1]; b = pal[2]; k *= stripe ? 1.05 : 0.9;
+        } else if (gt === D.G_WATER) {
+          const wv = Math.sin(x * 1.3 + Math.sin(y * 0.7) * 2) * 0.5 + 0.5; k = 1 + (wv - 0.5) * 0.08 + (n - 0.5) * 0.03;
+          if (wetW < 0.85) k *= 0.82;                                     // the bank's shadow on the water
+        } else if (gt === D.G_WALL) {
+          const row = Math.floor(y / 0.7), jt = ((x + (row % 2) * 0.55) % 1.1) < 0.08 || (y % 0.7) < 0.08;
+          k = (jt ? 0.7 : 1.02) + (n - 0.5) * 0.12;
+        } else if (gt === D.G_TRENCH) {
+          const edge = t00 !== D.G_TRENCH || t10 !== D.G_TRENCH || t01 !== D.G_TRENCH || t11 !== D.G_TRENCH;
+          if (edge) { r = 160; gg = 142; b = 100; k = 0.95 + (n - 0.5) * 0.2; } else k = 0.85 + (n - 0.5) * 0.1;
+        } else if (gt === D.G_BRIDGE) {
+          k = ((x * 1.6) % 1 < 0.12 ? 0.72 : 1) + (n - 0.5) * 0.08;
+        } else if (gt === D.G_ROCK) {
+          const cr = Math.sin(x * 0.9 + y * 0.4) * Math.sin(y * 1.1 - x * 0.3); k = 1 + lv * 0.05 + (cr > 0.85 ? -0.25 : 0) + (n - 0.5) * 0.18;
+        } else if (gt === D.G_SAND) {
+          k = 1 + Math.sin(x * 0.8 + y * 0.35) * 0.03 + (n - 0.5) * 0.06 + lv * 0.03;
+        } else if (gt === D.G_ASH) {
+          if (n > 0.985) { r = 190; gg = 90; b = 40; }
+          k = 1 + (n - 0.5) * 0.2;
+        } else if (gt === D.G_TOWN) {
+          k = 1 + (n - 0.5) * 0.12;
+        } else if (wetW > 0.12 && gt !== D.G_FORD && gt !== D.G_BRIDGE) { r = r * 0.8 + 70 * 0.2; gg = gg * 0.8 + 62 * 0.2; b = b * 0.8 + 44 * 0.2; }  // wet mud at the water's edge
         // stepped foam terrain: shadowed lower edge, lit upper edge
         const lvSE = Math.floor(H(x + 0.5, y + 0.5) / STEP), lvNW = Math.floor(H(x - 0.5, y - 0.5) / STEP);
         if (lvSE < lv) k *= 1.16; else if (lvNW > lv) k *= 0.68;
-        const o = (py * w + px) * 4;
-        d[o] = Math.min(255, c[0] * k); d[o + 1] = Math.min(255, c[1] * k); d[o + 2] = Math.min(255, c[2] * k); d[o + 3] = 255;
+        const o = ((py - py0) * w + (px - px0)) * 4;
+        d[o] = Math.min(255, r * k); d[o + 1] = Math.min(255, gg * k); d[o + 2] = Math.min(255, b * k); d[o + 3] = 255;
       }
     }
-    g.putImageData(img, 0, 0);
-    g.scale(TPX, TPX);
+    g.putImageData(img, px0, py0);
+    // details, clipped to the rectangle
+    const X0 = px0 / TPX, Y0 = py0 / TPX, X1 = px1 / TPX, Y1 = py1 / TPX;
+    g.save(); g.setTransform(TPX, 0, 0, TPX, 0, 0); g.beginPath(); g.rect(X0, Y0, X1 - X0, Y1 - Y0); g.clip();
     g.lineCap = 'round'; g.lineJoin = 'round';
-    const rnd = mulberry(st.seed ^ 0xabc);
-    // roads
-    for (const r of T.roads) {
-      path(g, r); g.strokeStyle = 'rgba(90,70,40,0.5)'; g.lineWidth = 5.6; g.stroke();
-      path(g, r); g.strokeStyle = '#b49a68'; g.lineWidth = 4.6; g.stroke();
-      path(g, r); g.strokeStyle = 'rgba(120,96,60,0.35)'; g.lineWidth = 0.25; g.setLineDash([2, 3]); g.stroke(); g.setLineDash([]);
-    }
-    // rivers: painted resin
-    for (const r of T.rivers) {
-      path(g, r); g.strokeStyle = '#5e4a30'; g.lineWidth = T.riverW + 2.4; g.stroke();
-      path(g, r); g.strokeStyle = '#2c5a6e'; g.lineWidth = T.riverW; g.stroke();
-      path(g, r); g.strokeStyle = '#3f7790'; g.lineWidth = T.riverW * 0.62; g.stroke();
-      path(g, r); g.strokeStyle = 'rgba(190,225,235,0.35)'; g.lineWidth = 0.35; g.setLineDash([3, 7]); g.stroke(); g.setLineDash([]);
-    }
-    for (const f of T.fords) {
-      g.fillStyle = 'rgba(176,164,124,0.85)'; g.beginPath(); g.ellipse(f.x, f.y, f.r, f.r * 0.8, 0, 0, 7); g.fill();
-      g.fillStyle = 'rgba(70,120,140,0.45)'; g.beginPath(); g.ellipse(f.x, f.y, f.r * 0.9, f.r * 0.7, 0, 0, 7); g.fill();
-      for (let k = 0; k < 40; k++) { const a = rnd() * 6.28, rr = Math.sqrt(rnd()) * f.r * 0.85; stone(g, f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr * 0.8, 0.25 + rnd() * 0.35); }
-    }
-    // broken ground, marsh, forest floor details
-    for (let cy = 0; cy < GH; cy++) for (let cx = 0; cx < GW; cx++) {
+    const cx0 = Math.max(0, Math.floor(X0 / CELL) - 1), cx1 = Math.min(GW, Math.ceil(X1 / CELL) + 1);
+    const cy0 = Math.max(0, Math.floor(Y0 / CELL) - 1), cy1 = Math.min(GH, Math.ceil(Y1 / CELL) + 1);
+    for (let cy = cy0; cy < cy1; cy++) for (let cx = cx0; cx < cx1; cx++) {
       const gt = T.g[cy * GW + cx], x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL;
+      const rnd = mulberry((cx * 7919 + cy * 104729) ^ st.seed);
       if (gt === D.G_ROUGH && rnd() < 0.55) stone(g, x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.25 + rnd() * 0.5);
       if (gt === D.G_ROUGH && rnd() < 0.25) tuft(g, x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, rnd);
+      if (gt === D.G_ROCK && rnd() < 0.4) stone(g, x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.4 + rnd() * 0.8);
+      if (gt === D.G_FORD && rnd() < 0.5) stone(g, x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.2 + rnd() * 0.3);
       if (gt === D.G_MARSH) {
         if (rnd() < 0.3) { g.fillStyle = 'rgba(70,110,120,0.55)'; g.beginPath(); g.ellipse(x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.6 + rnd(), 0.4 + rnd() * 0.5, rnd() * 3, 0, 7); g.fill(); }
-        if (rnd() < 0.5) { g.strokeStyle = '#3f5a2a'; g.lineWidth = 0.12; g.beginPath(); for (let k = 0; k < 3; k++) { const rx = x + (rnd() - 0.5) * 2, ry = y + (rnd() - 0.5) * 2; g.moveTo(rx, ry); g.lineTo(rx + (rnd() - 0.5) * 0.4, ry - 0.7); } g.stroke(); }
+        if (rnd() < 0.5) { g.strokeStyle = '#3f5a2a'; g.lineWidth = 0.12; g.beginPath(); for (let q = 0; q < 3; q++) { const rx = x + (rnd() - 0.5) * 2, ry = y + (rnd() - 0.5) * 2; g.moveTo(rx, ry); g.lineTo(rx + (rnd() - 0.5) * 0.4, ry - 0.7); } g.stroke(); }
       }
       if (gt === D.G_FOREST && rnd() < 0.4) { g.fillStyle = rnd() < 0.5 ? 'rgba(120,90,40,0.35)' : 'rgba(40,60,30,0.5)'; g.beginPath(); g.arc(x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.3, 0, 7); g.fill(); }
+      if (gt === D.G_TRENCH && rnd() < 0.35) { g.fillStyle = 'rgba(190,170,120,0.8)'; g.beginPath(); g.ellipse(x + (rnd() - 0.5) * 1.6, y + (rnd() - 0.5) * 1.6, 0.45, 0.28, rnd() * 3, 0, 7); g.fill(); }   // sandbags
+      if (gt === D.G_ASH && rnd() < 0.2) { g.fillStyle = 'rgba(30,26,22,0.8)'; g.beginPath(); g.arc(x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, 0.15 + rnd() * 0.2, 0, 7); g.fill(); }
     }
-    // board edge bevel
+    // houses: every 6 m block that is mostly town gets a roof
+    const bx0 = Math.floor(X0 / 6) - 1, bx1 = Math.ceil(X1 / 6) + 1, by0 = Math.floor(Y0 / 6) - 1, by1 = Math.ceil(Y1 / 6) + 1;
+    for (let by = by0; by < by1; by++) for (let bx = bx0; bx < bx1; bx++) {
+      let c = 0;
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const qx = bx * 3 + i, qy = by * 3 + j; if (qx >= 0 && qy >= 0 && qx < GW && qy < GH && T.g[qy * GW + qx] === D.G_TOWN) c++; }
+      if (c < 6) continue;
+      const hr = hash2(bx, by, 11), x = bx * 6 + 0.6, y = by * 6 + 0.6, wd = 4.8, ht = 4.8, horiz = hr < 0.5;
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + 0.5, y + 0.6, wd, ht);
+      g.fillStyle = hr < 0.3 ? '#9a4a34' : hr < 0.6 ? '#b0623e' : hr < 0.8 ? '#6c6a70' : '#8a7a5c'; g.fillRect(x, y, wd, ht);
+      g.fillStyle = 'rgba(255,240,220,0.18)'; if (horiz) g.fillRect(x, y, wd, ht / 2); else g.fillRect(x, y, wd / 2, ht);
+      g.strokeStyle = 'rgba(40,20,10,0.55)'; g.lineWidth = 0.18; g.beginPath(); if (horiz) { g.moveTo(x, y + ht / 2); g.lineTo(x + wd, y + ht / 2); } else { g.moveTo(x + wd / 2, y); g.lineTo(x + wd / 2, y + ht); } g.stroke();
+      g.strokeRect(x, y, wd, ht);
+    }
+    // the edge of the board
     g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2; g.strokeRect(0.6, 0.6, MAP_W - 1.2, MAP_H - 1.2);
-    this.terrainCv = cv;
+    g.restore();
 
     // model trees on their own layer, drawn above the troops
-    const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
-    const c2 = cc.getContext('2d')!; c2.scale(TPX, TPX);
-    const trees: { x: number; y: number; r: number }[] = [];
-    for (let y = 2; y < MAP_H; y += 4.2) for (let x = 2; x < MAP_W; x += 4.2) {
-      const tx = x + (rnd() - 0.5) * 3, ty = y + (rnd() - 0.5) * 3;
-      if (G(tx, ty) === D.G_FOREST && rnd() < 0.8) trees.push({ x: tx, y: ty, r: 1.8 + rnd() * 1.4 });
-      else if (G(tx, ty) === D.G_GRASS && rnd() < 0.0035) trees.push({ x: tx, y: ty, r: 1.6 + rnd() * 1.2 });
+    const c2 = cc.getContext('2d')!;
+    c2.save(); c2.setTransform(TPX, 0, 0, TPX, 0, 0); c2.clearRect(X0, Y0, X1 - X0, Y1 - Y0);
+    c2.beginPath(); c2.rect(X0, Y0, X1 - X0, Y1 - Y0); c2.clip();
+    const G = (x: number, y: number) => T.g[Math.min(GH - 1, Math.max(0, Math.floor(y / CELL))) * GW + Math.min(GW - 1, Math.max(0, Math.floor(x / CELL)))];
+    const trees: { x: number; y: number; r: number; hue: number; palm: boolean }[] = [];
+    const S = 4.2, gx0 = Math.floor((X0 - 4) / S), gx1 = Math.ceil((X1 + 4) / S), gy0 = Math.floor((Y0 - 4) / S), gy1 = Math.ceil((Y1 + 4) / S);
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const tx = 2 + gx * S + (hash2(gx, gy, 1) - 0.5) * 3, ty = 2 + gy * S + (hash2(gx, gy, 2) - 0.5) * 3;
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) continue;
+      const gtt = G(tx, ty), hr = hash2(gx, gy, 5);
+      if (gtt === D.G_FOREST && hr < 0.8) trees.push({ x: tx, y: ty, r: 1.8 + hash2(gx, gy, 6) * 1.4, hue: hash2(gx, gy, 7), palm: G(tx + 6, ty) === D.G_SAND || G(tx - 6, ty) === D.G_SAND || G(tx, ty + 6) === D.G_SAND });
+      else if ((gtt === D.G_GRASS || gtt === D.G_FIELD) && hr < 0.0035) trees.push({ x: tx, y: ty, r: 1.6 + hash2(gx, gy, 6) * 1.2, hue: hash2(gx, gy, 7), palm: false });
     }
     for (const t of trees) { c2.fillStyle = 'rgba(0,0,0,0.28)'; c2.beginPath(); c2.arc(t.x + 0.9, t.y + 1.1, t.r, 0, 7); c2.fill(); }
     for (const t of trees) {
+      if (t.palm) {
+        c2.strokeStyle = '#4f7a2e'; c2.lineWidth = 0.5;
+        for (let q = 0; q < 6; q++) { const a = q * 1.05 + t.hue; c2.beginPath(); c2.moveTo(t.x, t.y); c2.quadraticCurveTo(t.x + Math.cos(a) * t.r * 0.6, t.y + Math.sin(a) * t.r * 0.6 - 0.4, t.x + Math.cos(a) * t.r, t.y + Math.sin(a) * t.r); c2.stroke(); }
+        c2.fillStyle = '#6b4a28'; c2.beginPath(); c2.arc(t.x, t.y, 0.35, 0, 7); c2.fill();
+        continue;
+      }
       const gr = c2.createRadialGradient(t.x - t.r * 0.35, t.y - t.r * 0.4, t.r * 0.1, t.x, t.y, t.r);
-      const hue = rnd();
-      gr.addColorStop(0, hue < 0.5 ? '#7c9a4e' : '#6f8f48'); gr.addColorStop(1, hue < 0.5 ? '#2f4a24' : '#26401f');
+      gr.addColorStop(0, t.hue < 0.5 ? '#7c9a4e' : '#6f8f48'); gr.addColorStop(1, t.hue < 0.5 ? '#2f4a24' : '#26401f');
       c2.fillStyle = gr; c2.beginPath(); c2.arc(t.x, t.y, t.r, 0, 7); c2.fill();
       c2.fillStyle = 'rgba(170,200,110,0.25)';
-      for (let k = 0; k < 3; k++) { c2.beginPath(); c2.arc(t.x - t.r * 0.3 + rnd() * t.r * 0.5, t.y - t.r * 0.3 + rnd() * t.r * 0.5, t.r * 0.28, 0, 7); c2.fill(); }
+      for (let q = 0; q < 3; q++) { c2.beginPath(); c2.arc(t.x - t.r * 0.3 + hash2(t.x | 0, q, 9) * t.r * 0.5, t.y - t.r * 0.3 + hash2(q, t.y | 0, 9) * t.r * 0.5, t.r * 0.28, 0, 7); c2.fill(); }
     }
-    this.canopyCv = cc;
+    c2.restore();
   }
 
   // ---------------- frame ----------------
@@ -229,12 +338,17 @@ export class Renderer {
       if (x1 > x0 && y1 > y0) g.fillRect(x0, y0, x1 - x0, y1 - y0);
       g.globalAlpha = 1;
     }
+    // snow lying on the ground, ice on the rivers
+    const wxNow = cur ? cur.weather : 'clear';
+    if (cur && (wxNow === 'snow' || cur.frozen) && this.snowCv) { g.imageSmoothingEnabled = true; g.globalAlpha = wxNow === 'snow' ? 0.85 : 0.45; g.drawImage(this.snowCv, 0, 0, MAP_W, MAP_H); g.globalAlpha = 1; }
+    if (cur && cur.frozen && this.iceCv) { g.drawImage(this.iceCv, 0, 0, MAP_W, MAP_H); }
+    if (this.extraDraw && !cur) this.extraDraw(g, z);
     if (this.deployZone) {
       const d = this.deployZone;
       g.fillStyle = 'rgba(240,230,190,0.08)'; g.fillRect(d.x0 - 60, d.y0, d.x1 - d.x0 + 120, d.y1 - d.y0);
       g.strokeStyle = 'rgba(240,230,190,0.6)'; g.lineWidth = 0.6; g.setLineDash([3, 3]); g.strokeRect(d.x0 - 60, d.y0, d.x1 - d.x0 + 120, d.y1 - d.y0); g.setLineDash([]);
     }
-    if (!cur) return;
+    if (!cur) { this.drawCursorBits(g, z); return; }
     if (this.opts.threat && cur.thr) this.drawThreat(cur.thr);
 
     const prev = this.prev && this.prev.ag.length === cur.ag.length ? this.prev : cur;
@@ -268,6 +382,7 @@ export class Renderer {
     // selected / hovered formation footprints and plans
     if (this.opts.plans) this.drawPlans(cur, unitVis);
     for (const uid of [this.hoverUnit, this.selUnit]) if (uid >= 0) this.drawFootprint(cur, uid, uid === this.selUnit);
+    for (const uid of this.multiSel) if (uid !== this.selUnit && uid < st.units.length) this.drawFootprint(cur, uid, true);
     if (this.targetHint >= 0) this.drawFootprint(cur, this.targetHint, false, '#f0d070');
 
     // guns under their crews
@@ -380,6 +495,8 @@ export class Renderer {
 
     // trees above the troops
     if (this.canopyCv) { g.globalAlpha = 0.82; g.drawImage(this.canopyCv, 0, 0, MAP_W, MAP_H); g.globalAlpha = 1; }
+    // fires
+    if (this.fireCells.length) this.drawFire(g, dtF, now);
     // the bank of powder smoke over everything
     if (this.smokeOn && this.smokeCv) { g.imageSmoothingEnabled = true; g.drawImage(this.smokeCv, 0, 0, MAP_W, MAP_H); }
 
@@ -398,12 +515,95 @@ export class Renderer {
       } else { g.fillStyle = '#f3e9cc'; g.strokeStyle = '#3a2a18'; g.lineWidth = 1 / z; g.beginPath(); g.arc(x, y, 3 / z, 0, 7); g.fill(); g.stroke(); }
     }
 
+    // night falls over the table; fires and gun flashes still light it
+    if (cur.light < 0.98) this.drawNight(g, cur.light);
+    if (this.extraDraw) this.extraDraw(g, z);
     // ghosts: where a general believes unseen enemy units to be
     if (view >= 0 && cur.bel[view]) this.drawGhosts(cur, view);
     if (this.opts.labels) this.drawLabels(cur, unitVis);
     if (this.dragFace) {
       const d = this.dragFace; g.strokeStyle = '#f3e9cc'; g.lineWidth = 2 / z * 1.2;
       g.beginPath(); g.moveTo(d.x0, d.y0); g.lineTo(d.x1, d.y1); g.stroke(); arrowHead(g, d.x0, d.y0, d.x1, d.y1, 10 / z);
+    }
+    this.drawCursorBits(g, z);
+    this.drawWeather(cur.weather, cur.wind, dtF, now);
+  }
+
+  private drawCursorBits(g: CanvasRenderingContext2D, z: number) {
+    if (this.brushHint) {
+      const b = this.brushHint; g.strokeStyle = b.col; g.lineWidth = 1.6 / z; g.setLineDash([4 / z, 3 / z]);
+      g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.stroke(); g.setLineDash([]);
+    }
+    if (this.boxSel) {
+      const b = this.boxSel; g.fillStyle = 'rgba(255,233,160,0.12)'; g.strokeStyle = '#ffe9a0'; g.lineWidth = 1.2 / z;
+      g.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      g.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+    }
+  }
+
+  // flames licking up from each burning block, embers and thick smoke downwind
+  private drawFire(g: CanvasRenderingContext2D, dtF: number, now: number) {
+    const wind = this.cur ? this.cur.wind : { x: 0, y: 0 };
+    for (const c of this.fireCells) {
+      const fl = 0.75 + 0.25 * Math.sin(now / 90 + c.x * 0.7 + c.y);
+      const r = 5.5 * c.f * fl + 1.5;
+      const gr = g.createRadialGradient(c.x, c.y, 0.2, c.x, c.y, r);
+      gr.addColorStop(0, `rgba(255,240,160,${0.95 * c.f})`); gr.addColorStop(0.45, `rgba(255,140,40,${0.75 * c.f})`); gr.addColorStop(1, 'rgba(160,30,10,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.fill();
+      if (this.parts.length < 1600 && Math.random() < 0.5 * c.f * dtF * 30) this.parts.push({ x: c.x + (Math.random() - 0.5) * 7, y: c.y + (Math.random() - 0.5) * 7, vx: wind.x * 2 + (Math.random() - 0.5), vy: wind.y * 2 + (Math.random() - 0.5), life: 0, max: 5 + Math.random() * 3, kind: 6 });
+    }
+  }
+
+  // darkness, with pools of light around fires and recent gun flashes
+  private drawNight(g: CanvasRenderingContext2D, light: number) {
+    const dark = (1 - light) * 0.66;
+    g.fillStyle = `rgba(8,12,34,${dark})`; g.fillRect(-10, -10, MAP_W + 20, MAP_H + 20);
+    g.globalCompositeOperation = 'lighter';
+    for (const c of this.fireCells) {
+      const r = 22 * c.f + 6, gr = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+      gr.addColorStop(0, `rgba(255,150,60,${0.35 * dark * c.f + 0.05})`); gr.addColorStop(1, 'rgba(255,120,40,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.fill();
+    }
+    for (const p of this.parts) if ((p.kind === 3 || p.kind === 5) && p.life < p.max) {
+      const r = p.kind === 5 ? 16 : 5, gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      gr.addColorStop(0, `rgba(255,200,120,${0.5 * dark})`); gr.addColorStop(1, 'rgba(255,180,100,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  // rain, snow, fog and lightning, drawn over the whole view
+  private drawWeather(wx: string, wind: { x: number; y: number }, dtF: number, now: number) {
+    const g = this.g;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const W = this.W, H = this.H;
+    if (wx === 'fog') {
+      const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.15, W / 2, H / 2, Math.max(W, H) * 0.75);
+      gr.addColorStop(0, 'rgba(222,226,228,0.32)'); gr.addColorStop(1, 'rgba(222,226,228,0.78)');
+      g.fillStyle = gr; g.fillRect(0, 0, W, H);
+      return;
+    }
+    if (wx === 'heat') { g.fillStyle = 'rgba(255,190,110,0.07)'; g.fillRect(0, 0, W, H); return; }
+    if (wx === 'overcast') { g.fillStyle = 'rgba(70,78,90,0.12)'; g.fillRect(0, 0, W, H); return; }
+    const rain = wx === 'rain' || wx === 'storm', snow = wx === 'snow';
+    if (!rain && !snow) { this.drops = []; return; }
+    const want = Math.round((W * H) / (rain ? (wx === 'storm' ? 2400 : 4200) : 3600));
+    while (this.drops.length < want) this.drops.push({ x: Math.random() * W, y: Math.random() * H, z: 0.5 + Math.random() * 0.5 });
+    if (this.drops.length > want) this.drops.length = want;
+    g.fillStyle = rain ? 'rgba(40,50,64,0.18)' : 'rgba(220,226,236,0.1)'; g.fillRect(0, 0, W, H);
+    const wx2 = wind.x * (rain ? 90 : 40), vy = rain ? 620 : 46;
+    g.strokeStyle = 'rgba(205,220,235,0.42)'; g.lineWidth = 1; g.fillStyle = 'rgba(255,255,255,0.85)';
+    if (rain) g.beginPath();
+    for (const d of this.drops) {
+      d.x += (wx2 * d.z) * dtF + (snow ? Math.sin(now / 700 + d.y * 0.05) * 12 * dtF : 0); d.y += vy * d.z * dtF;
+      if (d.y > H) { d.y -= H + 10; d.x = Math.random() * W; } if (d.x > W) d.x -= W; if (d.x < 0) d.x += W;
+      if (rain) { g.moveTo(d.x, d.y); g.lineTo(d.x - wx2 * 0.02 * d.z, d.y - 14 * d.z); }
+      else { g.beginPath(); g.arc(d.x, d.y, 1.2 * d.z + 0.4, 0, 7); g.fill(); }
+    }
+    if (rain) g.stroke();
+    if (wx === 'storm') {
+      if (now > this.nextBolt) { this.flash = 1; this.nextBolt = now + 5000 + Math.random() * 9000; if (this.onThunder) setTimeout(this.onThunder, 400 + Math.random() * 1200); }
+      if (this.flash > 0) { g.fillStyle = `rgba(235,240,255,${0.45 * this.flash})`; g.fillRect(0, 0, W, H); this.flash -= dtF * 3.5; }
     }
   }
 
@@ -686,4 +886,5 @@ function makePuff(): HTMLCanvasElement {
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
   return c;
 }
+function hash2(x: number, y: number, k: number) { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(k, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function mulberry(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }

@@ -2,15 +2,52 @@
 // Everything here is plain data so the simulation stays deterministic and testable.
 
 export const DT = 0.1;              // simulation step, seconds (10 Hz)
-export const MAP_W = 480;           // metres
-export const MAP_H = 320;
+// The battlefield size can change from battle to battle (the editor and the campaign make bigger
+// tables), so these are live bindings: setMapSize() updates them for every module that imports them.
 export const CELL = 2;              // terrain cell size, metres
-export const GW = MAP_W / CELL;
-export const GH = MAP_H / CELL;
+export let MAP_W = 480;             // metres
+export let MAP_H = 320;
+export let GW = MAP_W / CELL;
+export let GH = MAP_H / CELL;
+export function setMapSize(w: number, h: number) { MAP_W = w; MAP_H = h; GW = w / CELL; GH = h / CELL; }
+export const MAP_SIZES = [
+  { key: 's', name: 'Field, 480 × 320 m', w: 480, h: 320 },
+  { key: 'm', name: 'Large, 800 × 560 m', w: 800, h: 560 },
+  { key: 'l', name: 'Huge, 1200 × 800 m', w: 1200, h: 800 },
+];
 
 // Ground types
-export const G_GRASS = 0, G_FOREST = 1, G_ROUGH = 2, G_WATER = 3, G_FORD = 4, G_ROAD = 5, G_MARSH = 6;
-export const GROUND_NAMES = ['Open grass', 'Forest', 'Broken ground', 'River', 'Ford', 'Road', 'Marsh'];
+export const G_GRASS = 0, G_FOREST = 1, G_ROUGH = 2, G_WATER = 3, G_FORD = 4, G_ROAD = 5, G_MARSH = 6,
+  G_SAND = 7, G_TOWN = 8, G_WALL = 9, G_TRENCH = 10, G_BRIDGE = 11, G_ROCK = 12, G_FIELD = 13, G_ASH = 14;
+export const GROUND_NAMES = ['Open grass', 'Forest', 'Broken ground', 'Deep water', 'Ford', 'Road', 'Marsh',
+  'Sand', 'Town', 'Stone wall', 'Trench', 'Bridge', 'Cliff and rock', 'Farmland', 'Burnt ground'];
+// ground that nothing on foot or horse can cross (water only while it is not frozen)
+export const blocksMove = (g: number) => g === G_WATER || g === G_WALL || g === G_ROCK;
+// ground that burns
+export const FUEL = (g: number) => g === G_FOREST ? 1 : g === G_TOWN ? 0.9 : g === G_FIELD ? 0.45 : g === G_MARSH ? 0.1 : g === G_GRASS ? 0.12 : 0;
+
+// Weather and light. Sight is how far a scout can make out troops; the rest scale musketry,
+// archery and marching. Night comes from the battle clock, not from this table.
+export interface Weather { key: string; name: string; sight: number; powder: number; misfire: number; bow: number; move: number; fatigue: number; wind: number; fire: number; snow: boolean }
+export const WEATHER: Weather[] = [
+  { key: 'clear', name: 'Clear', sight: 420, powder: 1, misfire: 0, bow: 1, move: 1, fatigue: 1, wind: 1, fire: 1, snow: false },
+  { key: 'overcast', name: 'Overcast', sight: 380, powder: 1, misfire: 0, bow: 1, move: 1, fatigue: 0.95, wind: 1.1, fire: 0.9, snow: false },
+  { key: 'rain', name: 'Rain', sight: 240, powder: 0.6, misfire: 0.28, bow: 0.8, move: 0.86, fatigue: 1.15, wind: 1.3, fire: 0.25, snow: false },
+  { key: 'storm', name: 'Thunderstorm', sight: 150, powder: 0.45, misfire: 0.45, bow: 0.65, move: 0.8, fatigue: 1.3, wind: 2.2, fire: 0.1, snow: false },
+  { key: 'fog', name: 'Fog', sight: 95, powder: 0.9, misfire: 0.05, bow: 0.95, move: 0.97, fatigue: 1, wind: 0.3, fire: 0.8, snow: false },
+  { key: 'snow', name: 'Snow', sight: 200, powder: 0.8, misfire: 0.12, bow: 0.85, move: 0.74, fatigue: 1.45, wind: 1.2, fire: 0.35, snow: true },
+  { key: 'heat', name: 'Summer heat', sight: 400, powder: 1, misfire: 0, bow: 1, move: 0.92, fatigue: 1.5, wind: 0.6, fire: 1.6, snow: false },
+];
+export const WEATHER_INDEX: Record<string, number> = {};
+WEATHER.forEach((w, i) => { WEATHER_INDEX[w.key] = i; });
+// How much a man can see at this hour of the battle clock (1 at full day)
+export function daylight(hour: number): number {
+  const h = ((hour % 24) + 24) % 24;
+  if (h < 4.5 || h > 21) return 0.16;            // night: moonlight and campfires
+  if (h < 6.5) return 0.16 + 0.84 * (h - 4.5) / 2;
+  if (h > 19) return 0.16 + 0.84 * (21 - h) / 2;
+  return 1;
+}
 
 // Soldier actions (the utility AI picks one)
 export const A_FORM = 0, A_FIGHT = 1, A_SHOOT = 2, A_BRACE = 3, A_COVER = 4, A_FLEE = 5,
@@ -40,12 +77,12 @@ export const UNIT_STATE_NAMES = ['Ready', 'Moving', 'Fighting', 'Routing', 'Rall
 
 // Causes of stress, tracked per unit so battle reports can explain why a unit broke
 export const C_LOSSES = 0, C_FLANK = 1, C_MISSILES = 2, C_LEADER = 3, C_ROUT = 4, C_FATIGUE = 5,
-  C_CHARGE = 6, C_OUTNUMBERED = 7, C_PIKES = 8, C_GUNS = 9, C_MUSKETRY = 10, C_STRANGE = 11;
+  C_CHARGE = 6, C_OUTNUMBERED = 7, C_PIKES = 8, C_GUNS = 9, C_MUSKETRY = 10, C_STRANGE = 11, C_FIRE = 12, C_NIGHT = 13;
 export const CAUSE_NAMES = ['heavy losses', 'attacked in the flank or rear', 'missile fire',
   'its leader was killed', 'nearby units broke', 'exhaustion', 'a charge',
   'being outnumbered', 'a wall of pikes it could not reach', 'artillery fire', 'musketry',
-  'weapons from an age it had never seen'];
-export const N_CAUSES = 12;
+  'weapons from an age it had never seen', 'fire', 'fear of the dark'];
+export const N_CAUSES = 14;
 
 // heavy/pike/spear: close-order foot of the Classical Age. line: musket infantry that forms line,
 // column or square. light: skirmishers with muskets or rifles. art: a battery of guns and its crew.
@@ -284,8 +321,9 @@ export const ROLE_SCREEN = 0, ROLE_LINE1 = 1, ROLE_LINE2 = 2, ROLE_RESERVE = 3, 
   ROLE_WING_R = 5, ROLE_CMD = 6, ROLE_RESTING = 7, ROLE_GUNS = 8;
 export const ROLE_NAMES = ['Screen', 'First line', 'Second line', 'Reserve', 'Left wing', 'Right wing', 'Command', 'Resting', 'Artillery'];
 
-export const MAP_KINDS = ['random', 'plain', 'hills', 'riverflank', 'crossing', 'forest'];
+export const MAP_KINDS = ['random', 'plain', 'hills', 'riverflank', 'crossing', 'forest', 'pass', 'coast', 'town', 'fortress', 'trenches', 'farmland', 'desert'];
 export const MAP_KIND_NAMES: Record<string, string> = {
   random: 'Random', plain: 'Open plain', hills: 'Hills', riverflank: 'River on one flank',
-  crossing: 'River crossing', forest: 'Woodland',
+  crossing: 'River crossing', forest: 'Woodland', pass: 'Mountain pass', coast: 'Coastline', town: 'Town',
+  fortress: 'Fortress', trenches: 'Trench lines', farmland: 'Farmland and hedges', desert: 'Desert', blank: 'Empty table', custom: 'Your own battlefield',
 };
