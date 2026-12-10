@@ -2,10 +2,11 @@
 // Used inside the Web Worker, or on the main thread if workers are unavailable.
 import * as D from './data';
 import { TYPES, DT } from './data';
-import { World, Unit, orderText } from './world';
+import { World, Unit, orderText, SW, SH } from './world';
+import { openRange } from './officer';
 import { IW, IH } from './general';
 
-export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number }
+export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number; cultures: number[] }
 export type InMsg =
   | { type: 'start'; cfg: StartCfg }
   | { type: 'speed'; v: number }
@@ -42,13 +43,13 @@ export class Host {
 
   private start(c: StartCfg) {
     if (this.timer) clearTimeout(this.timer);
-    const w = new World(c.seed, c.kind, c.player);
+    const w = new World(c.seed, c.kind, c.player, c.cultures);
     w.couriersOn = c.couriers;
     this.w = w; this.speed = c.speed; this.paused = false;
     this.notesSentT = [-1, -1]; this.logT = -1; this.inspectA = -1; this.inspectU = -1;
     const t = w.terrain;
     this.post({
-      type: 'static', seed: c.seed, kind: t.kind, player: c.player,
+      type: 'static', seed: c.seed, kind: t.kind, player: c.player, cultures: w.cultures, wind: w.wind, smokeW: SW, smokeH: SH,
       terrain: { h: t.h, g: t.g, rivers: t.rivers, riverW: t.riverW, fords: t.fords, roads: t.roads },
       agents: { n: w.n, type: w.type.slice(0, w.n), unit: w.unit.slice(0, w.n), side: w.side.slice(0, w.n), rank: w.rank.slice(0, w.n), jx: w.jx.slice(0, w.n), names: w.names.slice(0, w.n) },
       units: w.units.map(u => ({ id: u.id, name: u.name, side: u.side, ti: u.ti, role: u.role, initial: u.initial, members: u.members })),
@@ -85,7 +86,7 @@ export class Host {
       ag[o] = w.x[i]; ag[o + 1] = w.y[i]; ag[o + 2] = w.face[i]; ag[o + 3] = w.pose[i]; ag[o + 4] = w.poseT[i];
       ag[o + 5] = w.act[i]; ag[o + 6] = w.slot[i] >= 0 ? (w.slot[i] / w.units[w.unit[i]].files) | 0 : 9;
     }
-    const nu = w.units.length, UN = 20;
+    const nu = w.units.length, UN = 23;
     const un = new Float32Array(nu * UN);
     w.units.forEach((u, k) => {
       const o = k * UN, ord = u.order;
@@ -96,6 +97,9 @@ export class Host {
       const last = u.path.length ? u.path[u.path.length - 1] : null;
       un[o + 13] = last ? last.x : -1; un[o + 14] = last ? last.y : -1;
       un[o + 15] = ord.target ?? -1; un[o + 16] = u.courier ? 1 : 0; un[o + 17] = u.avgStress; un[o + 18] = u.alive; un[o + 19] = u.role;
+      un[o + 20] = u.form;
+      un[o + 21] = (u.limbered ? 1 : 0) | (u.limberT > 0 ? 2 : 0) | (u.prone ? 4 : 0) | (u.charging ? 8 : 0) | (u.atWill ? 16 : 0) | (w.t - u.formT < 4 ? 32 : 0);
+      un[o + 22] = u.gunTarget;
     });
     const pr = new Float32Array(w.proj.length * 9);
     w.proj.forEach((p, k) => { const o = k * 9; pr[o] = p.x0; pr[o + 1] = p.y0; pr[o + 2] = p.x1; pr[o + 3] = p.y1; pr[o + 4] = p.t; pr[o + 5] = p.T; pr[o + 6] = p.kind; pr[o + 7] = p.side; pr[o + 8] = p.peak; });
@@ -114,15 +118,25 @@ export class Host {
     });
     const log = w.log.filter(l => l.t > this.logT);
     if (log.length) this.logT = log[log.length - 1].t + 1e-6;
-    const msg: any = { type: 'snap', t: w.t, phase: w.phase, ag, un, pr, co, ev: w.events, gen, bel, log, speed: this.speed, paused: this.paused };
+    // guns: unit, x, y, facing, seconds since it fired, working, crew
+    const ga: number[] = [];
+    for (const u of w.units) for (const gn of u.guns) ga.push(u.id, gn.x, gn.y, gn.face, Math.min(99, w.t - gn.fired), gn.ok ? 1 : 0, gn.crew);
+    const gu = new Float32Array(ga);
+    let sm: Uint8Array | null = null;
+    if (w.smokeOn || this.smokeWas) { sm = new Uint8Array(SW * SH); for (let k = 0; k < sm.length; k++) sm[k] = Math.min(255, w.smoke[k] * 80) | 0; }
+    this.smokeWas = w.smokeOn;
+    const msg: any = { type: 'snap', t: w.t, phase: w.phase, ag, un, pr, co, gu, sm, ev: w.events, gen, bel, log, speed: this.speed, paused: this.paused };
     w.events = [];
     if (this.threatSide >= 0) msg.thr = w.generals[this.threatSide].threat.slice();
     if (this.inspectA >= 0 && this.inspectA < n) msg.insA = this.inspectAgent(this.inspectA);
     if (this.inspectU >= 0 && this.inspectU < nu) msg.insU = this.inspectUnit(w.units[this.inspectU]);
-    this.post(msg, [ag.buffer, un.buffer, pr.buffer, co.buffer]);
+    const tr: Transferable[] = [ag.buffer, un.buffer, pr.buffer, co.buffer, gu.buffer];
+    if (sm) tr.push(sm.buffer);
+    this.post(msg, tr);
     void force;
   }
   private notesSentT: number[] = [-1, -1];
+  private smokeWas = false;
   private logT = -1;
 
   private inspectAgent(i: number) {
@@ -134,6 +148,7 @@ export class Host {
       fatigue: w.fatigue[i], act: w.act[i], scores: Array.from(w.scores.slice(i * 6, i * 6 + 6)),
       thoughts: w.mem[i].slice().reverse(), kills: w.kills[i], ammo: w.ammo[i], maxAmmo: T.ranged ? T.ranged.ammo : 0,
       shield: w.shieldMul[i], friends: fr, x: w.x[i], y: w.y[i],
+      reload: T.ranged && D.isGunpowder(T.ranged.kind) ? Math.max(0, w.rcd[i]) : -1, gunpowder: !!T.ranged && D.isGunpowder(T.ranged.kind),
     };
   }
 
@@ -150,6 +165,10 @@ export class Host {
       stress: u.avgStress, fatigue: u.avgFatigue, ammo: u.avgAmmo, leader: u.leader >= 0 && w.alive(u.leader) ? w.names[u.leader] : null,
       leaderless: u.leaderless > 0, role: D.ROLE_NAMES[u.role], causes, routs: u.routs, broke: u.brokeCauses,
       giving: u.givingGround, balked: u.balked, resting: u.resting,
+      form: u.t.forms ? D.FORM_NAMES[u.form] : null, prone: u.prone, limbered: u.limbered, limbering: u.limberT > 0,
+      volleys: u.volleys, atWill: u.atWill, openRange: u.t.ranged && D.isGunpowder(u.t.ranged.kind) ? Math.round(openRange(u)) : 0,
+      guns: u.t.gun ? { n: u.guns.length, ok: u.guns.filter(g => g.ok).length, crew: u.guns.reduce((a, g) => a + g.crew, 0), name: u.t.gun.name, target: u.gunTarget >= 0 ? w.units[u.gunTarget].name : null } : null,
+      exposure: w.eras[u.side] === 0 ? u.exposure : -1, culture: u.t.culture,
     };
   }
 }

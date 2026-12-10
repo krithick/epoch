@@ -1,19 +1,19 @@
 // Canvas renderer: the tabletop, the miniatures, missiles, couriers and the AI overlays.
 import * as D from '../sim/data';
 import { TYPES, MAP_W, MAP_H, CELL, GW, GH } from '../sim/data';
-import { sprite, courierSprite, PX } from './sprites';
+import { sprite, courierSprite, gunSprite, PX } from './sprites';
 
 export interface Static {
-  seed: number; kind: string; player: number;
+  seed: number; kind: string; player: number; cultures: number[]; wind: { x: number; y: number }; smokeW: number; smokeH: number;
   terrain: { h: Float32Array; g: Uint8Array; rivers: { x: number; y: number }[][]; riverW: number; fords: { x: number; y: number; r: number }[]; roads: { x: number; y: number }[][] };
   agents: { n: number; type: Uint8Array; unit: Int16Array; side: Int8Array; rank: Uint8Array; jx: Float32Array; names: string[] };
   units: { id: number; name: string; side: number; ti: number; role: number; initial: number; members: number[] }[];
 }
 export interface Snap {
-  t: number; phase: string; ag: Float32Array; un: Float32Array; pr: Float32Array; co: Float32Array;
+  t: number; phase: string; ag: Float32Array; un: Float32Array; pr: Float32Array; co: Float32Array; gu: Float32Array; sm: Uint8Array | null;
   ev: any[]; gen: any[]; bel: Float32Array[]; log: any[]; thr?: Float32Array; insA?: any; insU?: any; speed: number; paused: boolean;
 }
-export const UN = 20, AG = 7;
+export const UN = 23, AG = 7, GU = 7;
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: number }
 
@@ -32,6 +32,7 @@ export class Renderer {
   deployZone: { x0: number; x1: number; y0: number; y1: number } | null = null;
   private lastFrame = 0;
   private grain: CanvasPattern | null = null;
+  private smokeCv: HTMLCanvasElement | null = null; private smokeOn = false; private puff: HTMLCanvasElement | null = null;
 
   constructor(cv: HTMLCanvasElement) {
     this.cv = cv; this.g = cv.getContext('2d')!;
@@ -58,8 +59,11 @@ export class Renderer {
   toWorld(sx: number, sy: number) { return { x: (sx - this.W / 2) / this.cam.z + this.cam.x, y: (sy - this.H / 2) / this.cam.z + this.cam.y }; }
   toScreen(x: number, y: number) { return { x: (x - this.cam.x) * this.cam.z + this.W / 2, y: (y - this.cam.y) * this.cam.z + this.H / 2 }; }
 
+  culture(side: number) { return D.CULTURES[this.st ? this.st.cultures[side] : side]; }
+  rgb(side: number, light = true) { const h = this.culture(side)[light ? 'light' : 'color']; const n = parseInt(h.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; }
+
   setStatic(st: Static) {
-    this.st = st; this.prev = this.cur = null; this.parts = [];
+    this.st = st; this.prev = this.cur = null; this.parts = []; this.smokeOn = false;
     this.buildTerrain();
   }
 
@@ -69,13 +73,37 @@ export class Renderer {
       if (dt > 5 && dt < 1000) this.interval = this.interval * 0.8 + dt * 0.2;
     }
     this.prev = this.cur; this.cur = s; this.arrival = now;
+    const wx = this.st ? this.st.wind.x : 0, wy = this.st ? this.st.wind.y : 0;
     for (const e of s.ev) {
       if (e.k === 'hit') this.burst(e.x, e.y, e.b ? 1 : 0);
+      else if (e.k === 'fire') {
+        // a musket shot: a flash at the muzzle and a puff of white smoke that drifts downwind
+        if (this.parts.length > 1800) continue;
+        this.parts.push({ x: e.x, y: e.y, vx: Math.cos(e.f), vy: Math.sin(e.f), life: 0, max: 0.13, kind: 3 });
+        this.parts.push({ x: e.x + Math.cos(e.f) * 0.5, y: e.y + Math.sin(e.f) * 0.5, vx: Math.cos(e.f) * 1.4 + wx * 0.5, vy: Math.sin(e.f) * 1.4 + wy * 0.5, life: 0, max: 2.6 + Math.random(), kind: 4 });
+      } else if (e.k === 'boom') {
+        const n = e.c ? 3 : 4;
+        this.parts.push({ x: e.x, y: e.y, vx: Math.cos(e.f), vy: Math.sin(e.f), life: 0, max: 0.2, kind: 5 });
+        for (let k = 0; k < n; k++) this.parts.push({ x: e.x + Math.cos(e.f) * (1 + k), y: e.y + Math.sin(e.f) * (1 + k), vx: Math.cos(e.f) * (4 - k) + wx * 0.5 + (Math.random() - 0.5), vy: Math.sin(e.f) * (4 - k) + wy * 0.5 + (Math.random() - 0.5), life: 0, max: 4 + Math.random() * 2, kind: 6 });
+        if (e.c) for (let k = 0; k < 14; k++) { const a = e.f + (Math.random() - 0.5) * 0.3, sp = 40 + Math.random() * 40; this.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.35, kind: 1 }); }
+      } else if (e.k === 'graze') {
+        // round shot striking the turf throws up earth
+        for (let k = 0; k < (e.b ? 7 : 4); k++) { const a = Math.random() * 6.28, sp = 1 + Math.random() * 3; this.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + Math.random() * 0.5, kind: 7 }); }
+      }
     }
+    // the powder smoke hanging over the field, one texel per 8 m cell, smoothed when drawn
+    if (s.sm && this.st) {
+      const W = this.st.smokeW, H = this.st.smokeH;
+      if (!this.smokeCv) { this.smokeCv = document.createElement('canvas'); this.smokeCv.width = W; this.smokeCv.height = H; }
+      const c = this.smokeCv.getContext('2d')!, img = c.createImageData(W, H), d = img.data;
+      let any = false;
+      for (let k = 0; k < W * H; k++) { const v = s.sm[k]; d[k * 4] = 236; d[k * 4 + 1] = 232; d[k * 4 + 2] = 222; d[k * 4 + 3] = Math.min(200, v * 0.85); if (v > 2) any = true; }
+      c.putImageData(img, 0, 0); this.smokeOn = any;
+    } else this.smokeOn = false;
   }
 
   burst(x: number, y: number, kind: number) {
-    if (this.parts.length > 500) return;
+    if (this.parts.length > 1800) return;
     const n = kind === 1 ? 5 : 4;
     for (let k = 0; k < n; k++) {
       const a = Math.random() * 6.28, sp = (kind === 1 ? 3 : 1.6) * (0.5 + Math.random());
@@ -235,12 +263,15 @@ export class Renderer {
       if (detail) {
         const t = cur.ag[o + 4];
         this.drawMini(i, X[i], Y[i], F[i] + (t < 0.35 ? (0.35 - t) * 3 : 0), D.P_DEAD, 0, 0);
-      } else { g.fillStyle = st.agents.side[i] === 0 ? 'rgba(120,60,50,0.55)' : 'rgba(60,80,120,0.55)'; g.fillRect(X[i] - 0.4, Y[i] - 0.4, 0.8, 0.8); }
+      } else { g.fillStyle = `rgba(${this.rgb(st.agents.side[i], false)},0.5)`; g.fillRect(X[i] - 0.4, Y[i] - 0.4, 0.8, 0.8); }
     }
     // selected / hovered formation footprints and plans
     if (this.opts.plans) this.drawPlans(cur, unitVis);
     for (const uid of [this.hoverUnit, this.selUnit]) if (uid >= 0) this.drawFootprint(cur, uid, uid === this.selUnit);
     if (this.targetHint >= 0) this.drawFootprint(cur, this.targetHint, false, '#f0d070');
+
+    // guns under their crews
+    this.drawGuns(cur, unitVis);
 
     // the living
     const shafts: number[] = [], tips: number[] = [];
@@ -261,7 +292,7 @@ export class Renderer {
       if (detail) this.drawMini(i, x, y, F[i], pose, pt, act);
       else {
         g.save(); g.translate(x, y); g.rotate(F[i]);
-        g.fillStyle = act === D.A_FLEE ? '#d8d0c0' : D.CULTURES[A.side[i]].color;
+        g.fillStyle = act === D.A_FLEE ? '#d8d0c0' : this.culture(A.side[i]).color;
         if (T.mounted) g.fillRect(-1.1, -0.5, 2.2, 1.0); else g.fillRect(-0.45, -0.42, 0.9, 0.84);
         g.restore();
       }
@@ -281,8 +312,8 @@ export class Renderer {
           shafts.push(x + px * 0.1, y + py * 0.1, x + px * 0.55, y + py * 0.55);
           tips.push(x + px * 0.55, y + py * 0.55, x + px * 0.7, y + py * 0.7);
         }
-      } else if (T.cls === 'spear' || T.mounted) {
-        const L = (T.mounted ? 2.7 : 1.9) + lunge * 1.5, sx = -fy * 0.26, sy = fx * 0.26;
+      } else if (T.long) {
+        const L = T.long + lunge * 1.5, sx = -fy * 0.26, sy = fx * 0.26;
         shafts.push(x - fx * 0.7 + sx, y - fy * 0.7 + sy, x + fx * L + sx, y + fy * L + sy);
         tips.push(x + fx * L + sx, y + fy * L + sy, x + fx * (L + 0.3) + sx, y + fy * (L + 0.3) + sy);
       }
@@ -302,6 +333,7 @@ export class Renderer {
     for (let k = 0; k < pr.length; k += 9) {
       const T = pr[k + 5], fr = Math.min(1, (pr[k + 4] + a * 0.1) / T);
       const x0 = pr[k], y0 = pr[k + 1], x1 = pr[k + 2], y1 = pr[k + 3], peak = pr[k + 8], kind = pr[k + 6];
+      if (kind === D.K_BALL) { this.drawBall(x0, y0, x1, y1, fr, peak); continue; }
       const x = x0 + (x1 - x0) * fr, y = y0 + (y1 - y0) * fr, hgt = 4 * peak * fr * (1 - fr);
       const dl = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / dl, uy = (y1 - y0) / dl;
       const len = kind === D.K_ARROW ? 0.9 : 1.7;
@@ -326,12 +358,30 @@ export class Renderer {
       p.x += p.vx * dtF; p.y += p.vy * dtF;
       const f = p.life / p.max;
       if (p.kind === 2) { g.fillStyle = `rgba(180,160,120,${0.35 * (1 - f)})`; g.beginPath(); g.arc(p.x, p.y, 0.6 + f * 1.4, 0, 7); g.fill(); }
+      else if (p.kind === 3 || p.kind === 5) {
+        // muzzle flash: a short cone of orange fire
+        const big = p.kind === 5 ? 2.4 : 1, L = (0.9 + f * 0.4) * big, ux = p.vx, uy = p.vy;
+        g.fillStyle = `rgba(255,${200 - f * 80},90,${1 - f})`;
+        g.beginPath(); g.moveTo(p.x - uy * 0.12 * big, p.y + ux * 0.12 * big); g.lineTo(p.x + ux * L, p.y + uy * L); g.lineTo(p.x + uy * 0.12 * big, p.y - ux * 0.12 * big); g.fill();
+        g.fillStyle = `rgba(255,250,210,${0.9 * (1 - f)})`; g.beginPath(); g.arc(p.x, p.y, 0.18 * big, 0, 7); g.fill();
+      } else if (p.kind === 4 || p.kind === 6) {
+        // powder smoke puff: grows, slows and fades
+        p.vx *= 1 - dtF * 1.6; p.vy *= 1 - dtF * 1.6;
+        const r = (p.kind === 6 ? 2.2 + f * 6 : 0.6 + f * 2.2), al = (p.kind === 6 ? 0.85 : 0.7) * (1 - f) * Math.min(1, p.life * 8);
+        if (!this.puff) this.puff = makePuff();
+        g.globalAlpha = al; g.drawImage(this.puff, p.x - r, p.y - r, r * 2, r * 2); g.globalAlpha = 1;
+      } else if (p.kind === 7) {
+        p.vx *= 1 - dtF * 3; p.vy *= 1 - dtF * 3;
+        g.fillStyle = `rgba(92,70,44,${0.8 * (1 - f)})`; g.beginPath(); g.arc(p.x, p.y, 0.18 + f * 0.25, 0, 7); g.fill();
+      }
       else { g.strokeStyle = p.kind === 1 ? `rgba(255,236,170,${1 - f})` : `rgba(240,220,200,${0.8 * (1 - f)})`; g.lineWidth = 0.07; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx * 0.06, p.y - p.vy * 0.06); g.stroke(); }
     }
     this.parts = keep;
 
     // trees above the troops
     if (this.canopyCv) { g.globalAlpha = 0.82; g.drawImage(this.canopyCv, 0, 0, MAP_W, MAP_H); g.globalAlpha = 1; }
+    // the bank of powder smoke over everything
+    if (this.smokeOn && this.smokeCv) { g.imageSmoothingEnabled = true; g.drawImage(this.smokeCv, 0, 0, MAP_W, MAP_H); }
 
     // couriers
     const co = cur.co;
@@ -343,7 +393,7 @@ export class Renderer {
       g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
       const ang = Math.atan2(ty - y, tx - x);
       if (z >= 3) {
-        const s = courierSprite(side); const sc = 1 / PX;
+        const s = courierSprite(st.cultures[side]); const sc = 1 / PX;
         g.save(); g.translate(x, y); g.rotate(ang); g.drawImage(s, -s.width / 2 * sc, -s.height / 2 * sc, s.width * sc, s.height * sc); g.restore();
       } else { g.fillStyle = '#f3e9cc'; g.strokeStyle = '#3a2a18'; g.lineWidth = 1 / z; g.beginPath(); g.arc(x, y, 3 / z, 0, 7); g.fill(); g.stroke(); }
     }
@@ -371,6 +421,12 @@ export class Renderer {
   private footprint(cur: Snap, uid: number) {
     const o = uid * UN, T = TYPES[this.st!.units[uid].ti];
     const cx = cur.un[o], cy = cur.un[o + 1], f = cur.un[o + 2], files = cur.un[o + 8], ranks = cur.un[o + 9];
+    if (T.gun) return { cx: cx + Math.cos(f) * 2, cy: cy + Math.sin(f) * 2, f, w: (T.gun.n - 1) * T.gun.spacing + 4, dep: 7 };
+    if (cur.un[o + 20] === D.F_SQUARE) {
+      // a square: the unit's anchor is the middle of its front face
+      const H = (files / 4) / 2 * T.spacing + 0.6, side = 2 * H + 1.2;
+      return { cx: cx + Math.cos(f) * 0.6, cy: cy + Math.sin(f) * 0.6, f, w: side, dep: side };
+    }
     const w = (files - 1) * T.spacing + 2 * T.radius + 1, dep = (ranks - 1) * T.rowGap + 2 * T.radius + 1;
     return { cx, cy, f, w, dep };
   }
@@ -418,7 +474,7 @@ export class Renderer {
       else if (cur.un[o + 13] >= 0) { tx = cur.un[o + 13]; ty = cur.un[o + 14]; }
       if (tx < 0) continue;
       const d = Math.hypot(tx - mx, ty - my); if (d < 6) continue;
-      const col = u.side === 0 ? '217,106,78' : '111,155,216';
+      const col = this.rgb(u.side);
       g.strokeStyle = `rgba(${col},${selected ? 0.95 : 0.55})`; g.lineWidth = (selected ? 2.4 : 1.4) / z;
       if (kind === 2 || kind === 5) g.setLineDash([]); else g.setLineDash([6 / z, 5 / z]);
       const ex = tx - (tx - mx) / d * 4, ey = ty - (ty - my) / d * 4;
@@ -446,14 +502,16 @@ export class Renderer {
       const p = this.toScreen(cur.un[o + 6], cur.un[o + 7]);
       const yOff = Math.max(14, (cur.un[o + 9] * T.rowGap) * z * 0.5 + 12);
       const broken = state === D.U_ROUTING || state === D.U_SHATTERED;
-      const label = (broken ? (state === D.U_SHATTERED ? 'Shattered: ' : 'Routing: ') : '') + shortUnit(u.name);
+      const fm = cur.un[o + 20], fl = cur.un[o + 21];
+      const tag = broken ? '' : T.gun ? ((fl & 3) ? ' · limbered' : '') : T.forms ? (fm === D.F_SQUARE ? ' · square' : fm === D.F_COLUMN ? ' · column' : (fl & 4) ? ' · lying down' : '') : '';
+      const label = (broken ? (state === D.U_SHATTERED ? 'Shattered: ' : 'Routing: ') : '') + shortUnit(u.name) + tag;
       const tw = g.measureText(label).width;
       const w = tw + 22, h = 18, x = p.x - w / 2, y = p.y - yOff - h;
       let clash = false;
       for (let k = 0; k < placed.length; k += 4) if (x < placed[k + 2] + 3 && x + w + 3 > placed[k] && y < placed[k + 3] + 2 && y + h + 2 > placed[k + 1]) { clash = true; break; }
       if (clash && u.id !== this.selUnit && u.id !== this.hoverUnit) continue;
       placed.push(x, y, x + w, y + h);
-      g.fillStyle = broken ? 'rgba(60,56,50,0.88)' : u.side === 0 ? 'rgba(122,30,18,0.92)' : 'rgba(22,58,110,0.92)';
+      g.fillStyle = broken ? 'rgba(60,56,50,0.88)' : `rgba(${this.rgb(u.side, false)},0.92)`;
       roundRect(g, x, y, w, h, 4); g.fill();
       if (u.id === this.selUnit) { g.strokeStyle = '#ffe9a0'; g.lineWidth = 1.5; roundRect(g, x, y, w, h, 4); g.stroke(); }
       // class glyph
@@ -480,7 +538,7 @@ export class Renderer {
       const p = this.toScreen(b[k + 1], b[k + 2]);
       const age = cur.t - b[k + 4];
       const u = st.units[id];
-      g.strokeStyle = u.side === 0 ? 'rgba(217,106,78,0.8)' : 'rgba(111,155,216,0.8)'; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+      g.strokeStyle = `rgba(${this.rgb(u.side)},0.8)`; g.lineWidth = 1.5; g.setLineDash([4, 3]);
       const r = Math.max(10, 9 * z * 0.6);
       g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.stroke(); g.setLineDash([]);
       g.fillStyle = 'rgba(20,16,12,0.75)';
@@ -499,6 +557,52 @@ export class Renderer {
       const v = thr[y * 30 + x] / mx; if (v < 0.04) continue;
       g.fillStyle = `rgba(230,60,30,${Math.min(0.45, v * 0.5)})`; g.fillRect(x * 16, y * 16, 16, 16);
     }
+  }
+
+  // field guns: recoil when fired, limbered behind a team of horses, or knocked over by a ball
+  private drawGuns(cur: Snap, vis: (u: number) => boolean) {
+    const g = this.g, st = this.st!, gu = cur.gu, z = this.cam.z; if (!gu || !gu.length) return;
+    const sc = 1 / PX;
+    for (let k = 0; k < gu.length; k += GU) {
+      const uid = gu[k]; if (!vis(uid)) continue;
+      const o = uid * UN, fl = cur.un[o + 21], side = st.units[uid].side, cult = st.cultures[side];
+      if (cur.un[o + 3] === D.U_GONE) continue;
+      const x = gu[k + 1], y = gu[k + 2], since = gu[k + 4], ok = gu[k + 5] > 0;
+      const limbered = (fl & 1) > 0 && ok;
+      let f = limbered ? cur.un[o + 2] + Math.PI : gu[k + 3];
+      if (!limbered && since > 3 && cur.un[o + 22] < 0) f = cur.un[o + 2];
+      const rec = !limbered && since < 0.6 ? 0.8 * (1 - since / 0.6) : 0;
+      if (z < 2.2) { g.fillStyle = this.culture(side).dark; g.fillRect(x - 1.5, y - 1, 3, 2); continue; }
+      const s = gunSprite(cult, !ok ? 'wrecked' : limbered ? 'limbered' : 'ready');
+      g.save(); g.translate(x - Math.cos(f) * rec, y - Math.sin(f) * rec); g.rotate(f);
+      g.drawImage(s, -s.width / 2 * sc, -s.height / 2 * sc, s.width * sc, s.height * sc);
+      if (limbered) {
+        // the team: three pairs of horses ahead of the limber, with drivers on the near side
+        for (let p = 0; p < 3; p++) for (const sy of [-0.55, 0.55]) {
+          const hx = -4.6 - p * 2.3;
+          g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(hx + 0.08, sy + 0.08, 0.95, 0.32, 0, 0, 7); g.fill();
+          g.fillStyle = p % 2 ? '#5e3a22' : '#6a4426'; g.beginPath(); g.ellipse(hx, sy, 0.9, 0.3, 0, 0, 7); g.fill();
+          g.beginPath(); g.ellipse(hx - 0.95, sy, 0.3, 0.14, 0, 0, 7); g.fill();
+          if (sy < 0) { g.fillStyle = this.culture(side).color; g.beginPath(); g.arc(hx + 0.05, sy, 0.17, 0, 7); g.fill(); }
+        }
+      }
+      g.restore();
+    }
+  }
+
+  // a round shot: it flies in a low arc to its first graze, then skips along the ground
+  private drawBall(x0: number, y0: number, x1: number, y1: number, fr: number, graze: number) {
+    const g = this.g, L = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / L, uy = (y1 - y0) / L, s = fr * L;
+    let h: number;
+    if (s < graze) { const q = s / graze; h = 4 * Math.min(6, graze * 0.025) * q * (1 - q); }
+    else { const t = ((s - graze) % 26) / 26; h = 4 * 0.9 * t * (1 - t) * Math.max(0.2, 1 - (s - graze) / 150); }
+    const x = x0 + ux * s, y = y0 + uy * s;
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(x, y, 0.28, 0.2, 0, 0, 7); g.fill();
+    const hy = y - h * 0.6;
+    g.strokeStyle = 'rgba(40,36,32,0.35)'; g.lineWidth = 0.22; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x - ux * 3, hy - uy * 3); g.lineTo(x, hy); g.stroke();
+    g.fillStyle = '#1d1b1a'; g.beginPath(); g.arc(x, hy, 0.2, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(x - 0.06, hy - 0.06, 0.07, 0, 7); g.fill();
   }
 
   // ---------------- picking ----------------
@@ -553,7 +657,9 @@ function glyph(g: CanvasRenderingContext2D, cls: string, x: number, y: number) {
   if (cls === 'cav' || cls === 'cmd') { g.moveTo(x - 4, y + 3); g.lineTo(x + 4, y - 3); g.stroke(); }
   else if (cls === 'pike' || cls === 'spear') { g.moveTo(x, y - 5); g.lineTo(x, y + 5); g.moveTo(x - 2, y - 3); g.lineTo(x, y - 5); g.lineTo(x + 2, y - 3); g.stroke(); }
   else if (cls === 'archer') { g.arc(x - 1, y, 4, -1.2, 1.2); g.stroke(); }
-  else if (cls === 'skirm') { g.moveTo(x - 4, y + 2); g.lineTo(x + 4, y - 2); g.stroke(); }
+  else if (cls === 'skirm' || cls === 'light') { g.moveTo(x - 4, y + 2); g.lineTo(x + 4, y - 2); g.stroke(); }
+  else if (cls === 'line') { g.rect(x - 4, y - 3, 8, 6); g.moveTo(x - 4, y - 3); g.lineTo(x + 4, y + 3); g.moveTo(x + 4, y - 3); g.lineTo(x - 4, y + 3); g.stroke(); }
+  else if (cls === 'art') { g.rect(x - 4, y - 3, 8, 6); g.stroke(); g.beginPath(); g.arc(x, y, 1.4, 0, 7); g.fill(); }
   else { g.rect(x - 3, y - 4, 6, 8); g.stroke(); }
   g.restore();
 }
@@ -571,5 +677,13 @@ function makeGrain(g: CanvasRenderingContext2D): CanvasPattern {
   const p = g.createPattern(c, 'repeat')!;
   p.setTransform(new DOMMatrix().scale(1 / 24));
   return p;
+}
+// a soft round cloud of powder smoke, drawn once and stamped for every puff
+function makePuff(): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d')!, gr = x.createRadialGradient(28, 28, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(244,241,232,0.95)'); gr.addColorStop(0.45, 'rgba(236,232,222,0.6)'); gr.addColorStop(1, 'rgba(230,226,216,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  return c;
 }
 function mulberry(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }

@@ -164,6 +164,12 @@ kbd { font: 600 12px var(--sans); padding: 1px 6px; border-radius: 4px; border: 
 .sheet { width: min(720px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 28px; max-height: calc(100dvh - 32px); overflow-y: auto; }
 .sheet h1 { font-family: var(--display); font-weight: 700; font-size: clamp(26px, 4vw, 38px); margin: 6px 0 8px; line-height: 1.1; }
 .lede { font-size: 16px; margin: 0 0 18px; color: var(--ink); max-width: 60ch; }
+.matchups { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
+.matchups button { text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); display: flex; flex-direction: column; gap: 2px; min-height: 64px; }
+.matchups button small { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
+.matchups button b { font-family: var(--display); font-size: 14px; font-weight: 600; line-height: 1.2; }
+.matchups button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; background: var(--panel); }
+#oDrill { margin-top: 6px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .modes button { text-align: left; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); display: flex; flex-direction: column; gap: 4px; min-height: 104px; border-top: 4px solid var(--ink2); }
 .modes button.rome { border-top-color: var(--rome); } .modes button.mac { border-top-color: var(--mac); }
@@ -220,6 +226,7 @@ table.cas { width: 100%; border-collapse: collapse; font-size: 14px; font-varian
   .brow { grid-template-columns: 56px 1fr 34px; }
   #banner { top: auto; bottom: calc(var(--h) + 20px); flex-direction: column; align-items: stretch; max-width: calc(100% - 24px); width: max-content; }
   .modes { grid-template-columns: 1fr; }
+  .matchups { grid-template-columns: 1fr 1fr; }
   .modes button { min-height: 0; }
   .sheet { padding: 20px; }
   .opts input:not([type=checkbox]) { width: 150px; }

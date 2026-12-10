@@ -4,15 +4,20 @@ import * as D from './data';
 import { DT, MAP_W, MAP_H, TYPES, UType } from './data';
 import { Terrain, DEPLOY, Pt } from './terrain';
 import { Rng } from './rng';
-import { soldierName, officerTitle, standardTitle, shortName, greekCommander, ROMAN_ORD } from './names';
+import { soldierName, officerTitle, standardTitle, musicianTitle, shortName } from './names';
+import { armyFor } from './armies';
 import { General } from './general';
-import { unitTick, assignSlots, slotPos } from './officer';
+import { unitTick, layout, slotPos, slotFace, freeSlot, setForm } from './officer';
 
 export interface Order {
   kind: 'hold' | 'move' | 'attack' | 'skirmish' | 'withdraw' | 'pursue';
   x?: number; y?: number; face?: number; target?: number; run?: boolean;
   approach?: 'front' | 'flank' | 'rear'; side?: number; id?: number;
+  charge?: boolean;        // musket infantry: close with the bayonet instead of standing to fire
+  form?: number;           // formation to take for this order
 }
+
+export interface Gun { x: number; y: number; face: number; reload: number; fired: number; ok: boolean; crew: number }
 
 export class Unit {
   id: number; side: number; ti: number; t: UType; name: string; role: number;
@@ -37,19 +42,37 @@ export class Unit {
   courier = false; lastFaceThreatT = -99; brokeCauses: string[] = [];
   engagedSince = 0; backStep = false; pilaWindow = 0; fallbackT = -99; press = 1; shockT = -99; resting = false;
   pikeHits = 0; pikeBlocked = 0; givingGround = false;
+  // musket era
+  form = D.F_LINE; formPrev = D.F_LINE; formT = -99; cavClearT = 0;
+  prone = false; standT = 0; gunFireT = -99;
+  atWill = false; volleys = 0; lastVolleyT = -99; volleyShots = 0; volleyHits = 0; volleyTarget = -1; fireTargetT = -99;
+  stallT = -99; chargeShockT = -99; squareT = 0; homeX = 0; homeY = 0;
+  limbered = false; limberT = 0; guns: Gun[] = []; gunTarget = -1; gunTargetT = -99;
+  exposure = 0;            // how much gunfire a Classical unit has lived through
   constructor(id: number, side: number, ti: number, name: string, role: number) {
     this.id = id; this.side = side; this.ti = ti; this.t = TYPES[ti]; this.name = name; this.role = role;
     this.files = this.t.files; this.ranks = this.t.ranks;
-    this.grid = new Int32Array(this.files * this.ranks).fill(-1);
+    this.grid = new Int32Array(this.files * this.ranks + 24).fill(-1);
   }
-  get width() { return (this.files - 1) * this.t.spacing; }
-  get depth() { return (this.ranks - 1) * this.t.rowGap; }
+  get width() {
+    if (this.t.gun) return (this.t.gun.n - 1) * this.t.gun.spacing + 3;
+    return this.form === D.F_SQUARE ? this.side2 : (this.files - 1) * this.t.spacing;
+  }
+  get depth() {
+    if (this.t.gun) return 5;
+    return this.form === D.F_SQUARE ? this.side2 : (this.ranks - 1) * this.t.rowGap;
+  }
+  get side2() { return (this.files / 4) * this.t.spacing + 1.2; }
+  // a formed square, or a wall of points that horses will not face
+  get braced() { return (this.t.brace || (this.form === D.F_SQUARE && this.formT > -99)) && this.cohesion > 0.5; }
   get broken() { return this.state === D.U_ROUTING || this.state === D.U_SHATTERED || this.state === D.U_GONE; }
 }
 
 export interface Projectile {
   x0: number; y0: number; x1: number; y1: number; t: number; T: number; kind: number;
   side: number; dmg: number; shooter: number; peak: number;
+  // round shot: distance travelled, energy left, distance of first graze
+  s?: number; e?: number; g?: number;
 }
 export interface Courier { side: number; x: number; y: number; unit: number; order: Order; alive: boolean; reason: string }
 export interface Thought { t: number; s: string }
@@ -57,12 +80,19 @@ export interface LogEntry { t: number; side: number; s: string; key: boolean }
 export type SimEvent =
   | { k: 'snd'; s: string; x: number; y: number; n: number }
   | { k: 'die'; i: number }
-  | { k: 'hit'; x: number; y: number; b: number };
+  | { k: 'hit'; x: number; y: number; b: number }
+  | { k: 'fire'; x: number; y: number; f: number }           // musket flash
+  | { k: 'boom'; x: number; y: number; f: number; c: number } // cannon: c = 1 for canister
+  | { k: 'graze'; x: number; y: number; b: number };          // round shot striking the ground
 
 const HC = 4, HW = MAP_W / HC, HH = MAP_H / HC;
+const BALL_SPEED = 150;                // round shot, m/s (slowed from about 450 so you can follow it)
+export const SC = 8, SW = MAP_W / SC, SH = MAP_H / SC;       // smoke grid: 8 m cells
 
 export class World {
   seed: number; rng: Rng; terrain: Terrain; mapKind: string;
+  cultures: number[]; eras: number[];
+  smoke = new Float32Array(SW * SH); private smoke2 = new Float32Array(SW * SH); wind = { x: 0, y: 0 };
   t = 0; tick = 0; phase: 'deploy' | 'battle' = 'battle';
   n = 0; cap: number;
   x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; face: Float32Array;
@@ -73,7 +103,7 @@ export class World {
   cd: Float32Array; rcd: Float32Array; ammo: Uint8Array; tgt: Int32Array;
   missileT: Float32Array; calmT: Float32Array; friendA: Int32Array; friendB: Int32Array;
   kills: Uint16Array; scores: Float32Array; ceff: Float32Array; heldOnce: Uint8Array;
-  names: string[] = []; mem: Thought[][] = [];
+  names: string[] = []; bare: string[] = []; mem: Thought[][] = [];
   units: Unit[] = [];
   generals: General[] = [];
   proj: Projectile[] = [];
@@ -86,10 +116,15 @@ export class World {
   initialBySide = [0, 0];
   private sndAcc = new Map<string, { x: number; y: number; n: number }>();
 
-  constructor(seed: number, mapKind: string, player = -1, cap = 1400) {
+  constructor(seed: number, mapKind: string, player = -1, cultures: number[] = [0, 1]) {
     this.seed = seed; this.rng = new Rng(seed); this.mapKind = mapKind;
     this.terrain = new Terrain(seed, mapKind);
+    this.cultures = cultures.slice(0, 2); this.eras = this.cultures.map(c => D.CULTURES[c].era);
+    const nameRng0 = new Rng(seed ^ 0x1234567);
+    const cap = this.cultures.reduce((a, c) => a + armyFor(c, nameRng0).reduce((b, d) => b + TYPES[D.TYPE_INDEX[d.k]].files * TYPES[D.TYPE_INDEX[d.k]].ranks, 0), 0) + 8;
     this.cap = cap;
+    const wr = new Rng(seed ^ 0x77aa11), wa = wr.range(0, Math.PI * 2), ws = wr.range(0.35, 1.1);
+    this.wind = { x: Math.cos(wa) * ws, y: Math.sin(wa) * ws };
     const F = () => new Float32Array(cap);
     this.x = F(); this.y = F(); this.vx = F(); this.vy = F(); this.face = F();
     this.hp = F(); this.maxhp = F(); this.stress = F(); this.fatigue = F(); this.courage = F(); this.skill = F();
@@ -109,46 +144,20 @@ export class World {
 
   // ---------------- setup ----------------
   private deployArmies() {
-    const R = (k: string) => D.TYPE_INDEX[k];
-    // [type, lateral offset (+ = army's right), depth behind the front line, role, name]
-    const rome: [number, number, number, number, string][] = [];
-    // the manipular legion: velites in front, then hastati, principes and triarii, with gaps between maniples
-    [-44, 0, 44].forEach((l, k) => rome.push([R('velites'), l, -26, D.ROLE_SCREEN, `Velites ${ROMAN_ORD[k]}`]));
-    [-66, -22, 22, 66].forEach((l, k) => rome.push([R('hastati'), l, 0, D.ROLE_LINE1, `Hastati ${ROMAN_ORD[k]}`]));
-    [-66, -22, 22, 66].forEach((l, k) => rome.push([R('principes'), l, 32, D.ROLE_LINE2, `Principes ${ROMAN_ORD[k]}`]));
-    [-44, 0, 44].forEach((l, k) => rome.push([R('triarii'), l, 64, D.ROLE_RESERVE, `Triarii ${ROMAN_ORD[k]}`]));
-    rome.push([R('equites'), -110, 8, D.ROLE_WING_L, 'Equites, left']);
-    rome.push([R('socii'), -136, 12, D.ROLE_WING_L, 'Allied horse, left']);
-    rome.push([R('equites'), 112, 8, D.ROLE_WING_R, 'Equites, right']);
-    rome.push([R('rgeneral'), 0, 92, D.ROLE_CMD, 'The consul']);
-
     const nameRng = new Rng(this.seed ^ 0x1234567);
-    const used = new Set<string>();
-    const cmdr = () => { let n = greekCommander(nameRng); for (let k = 0; k < 9 && used.has(n); k++) n = greekCommander(nameRng); used.add(n); return n; };
-    const mac: [number, number, number, number, string][] = [];
-    [-36, -18, 0, 18].forEach(l => mac.push([R('phalangites'), l + 9, 0, D.ROLE_LINE1, `Taxis of ${cmdr()}`]));
-    mac.push([R('hypaspists'), 54, 0, D.ROLE_LINE1, 'Hypaspists, right']);
-    mac.push([R('hypaspists'), -54, 0, D.ROLE_LINE1, 'Hypaspists, left']);
-    mac.push([R('peltasts'), 62, -24, D.ROLE_SCREEN, 'Thracian peltasts, right']);
-    mac.push([R('peltasts'), -62, -24, D.ROLE_SCREEN, 'Thracian peltasts, left']);
-    mac.push([R('archers'), 22, -20, D.ROLE_SCREEN, 'Cretan archers, right']);
-    mac.push([R('archers'), -22, -20, D.ROLE_SCREEN, 'Cretan archers, left']);
-    mac.push([R('companions'), 88, 6, D.ROLE_WING_R, 'Companions, royal ile']);
-    mac.push([R('companions'), 112, 12, D.ROLE_WING_R, 'Companions, second ile']);
-    mac.push([R('thessalians'), -92, 6, D.ROLE_WING_L, 'Thessalian horse']);
-    mac.push([R('mgeneral'), 0, 58, D.ROLE_CMD, 'The strategos']);
-
-    const armies = [rome, mac];
     for (let s = 0; s < 2; s++) {
+      const army = armyFor(this.cultures[s], nameRng);
       const face = s === 0 ? -Math.PI / 2 : Math.PI / 2;
       const fx = Math.cos(face), fy = Math.sin(face), rx = -fy, ry = fx;
       const frontY = s === 0 ? MAP_H - 88 : 88;
-      for (const [ti, lat, dep, role, name] of armies[s]) {
-        const u = new Unit(this.units.length, s, ti, name, role);
-        let cx = MAP_W / 2 + rx * lat - fx * dep, cy = frontY + ry * lat - fy * dep;
+      for (const d of army) {
+        const u = new Unit(this.units.length, s, D.TYPE_INDEX[d.k], d.name, d.role);
+        if (d.form !== undefined) { u.form = d.form; u.formPrev = d.form === D.F_COLUMN ? D.F_COLUMN : D.F_LINE; }
+        [u.files, u.ranks] = layout(u, u.t.files * u.t.ranks);
+        let cx = MAP_W / 2 + rx * d.lat - fx * d.dep, cy = frontY + ry * d.lat - fy * d.dep;
         // keep the block off water
         for (let k = 0; k < 20 && !this.blockDry(cx, cy, u.width + 4); k++) cx += (cx < MAP_W / 2 ? 6 : -6);
-        u.cx = cx; u.cy = cy; u.face = face; u.goalFace = face;
+        u.cx = cx; u.cy = cy; u.face = face; u.goalFace = face; u.homeX = cx; u.homeY = cy;
         u.rallyX = cx; u.rallyY = s === 0 ? Math.min(MAP_H - 12, cy + 50) : Math.max(12, cy - 50);
         this.units.push(u);
         this.spawnUnit(u);
@@ -163,7 +172,7 @@ export class World {
 
   private spawnUnit(u: Unit) {
     const T = u.t, rng = this.rng;
-    const count = u.files * u.ranks;
+    const count = T.files * T.ranks;
     const offFile = T.cls === 'cmd' ? 1 : u.t.culture === 0 && T.cls !== 'cav' ? u.files - 1 : Math.floor(u.files / 2);
     for (let s = 0; s < count; s++) {
       const i = this.n++;
@@ -181,13 +190,17 @@ export class World {
       this.ammo[i] = T.ranged ? T.ranged.ammo : 0;
       this.think[i] = rng.range(0, 0.5);
       this.act[i] = D.A_FORM;
-      this.names[i] = soldierName(rng, T.culture);
+      this.names[i] = this.bare[i] = soldierName(rng, T.culture);
       this.mem[i] = [];
       const file = s % u.files, rk = Math.floor(s / u.files);
       if (T.cls === 'cmd' && s === 1) { this.rank[i] = D.R_GENERAL; u.leader = i; }
       else if (rk === 0 && file === offFile && T.cls !== 'cmd') { this.rank[i] = D.R_OFFICER; u.leader = i; this.courage[i] += 0.12; this.skill[i] += 0.08; }
-      else if (rk === 1 && file === Math.floor(u.files / 2) && T.cls !== 'cmd') { this.rank[i] = D.R_STANDARD; u.standard = i; this.courage[i] += 0.06; }
-      else if (rk === 1 && file === Math.floor(u.files / 2) + 1 && T.cls !== 'skirm' && T.cls !== 'cmd') this.rank[i] = D.R_MUSICIAN;
+      else if (rk === Math.min(1, u.ranks - 1) && file === Math.floor(u.files / 2) + (u.ranks === 1 ? 2 : 0) && T.cls !== 'cmd' && T.cls !== 'art' && T.cls !== 'light') { this.rank[i] = D.R_STANDARD; u.standard = i; this.courage[i] += 0.06; }
+      else if (rk === Math.min(1, u.ranks - 1) && file === Math.floor(u.files / 2) + 1 && T.cls !== 'skirm' && T.cls !== 'cmd' && T.cls !== 'art') this.rank[i] = D.R_MUSICIAN;
+    }
+    if (T.gun) {
+      for (let g = 0; g < T.gun.n; g++) u.guns.push({ x: 0, y: 0, face: u.face, reload: rng.range(0, 6), fired: -99, ok: true, crew: T.gun.crew });
+      this.placeGuns(u);
     }
     // friends: the man beside you and a tent-mate from your unit
     const m = u.members;
@@ -201,10 +214,23 @@ export class World {
     this.initialBySide[u.side] += u.t.cls === 'cmd' ? 0 : count;
     if (u.leader >= 0) {
       const ti = officerTitle(T.culture, T.cls);
-      if (this.rank[u.leader] !== D.R_GENERAL) this.names[u.leader] = ti + ' ' + this.names[u.leader];
-      else this.names[u.leader] = (T.culture === 0 ? 'Consul ' : 'Strategos ') + this.names[u.leader];
+      this.names[u.leader] = (this.rank[u.leader] === D.R_GENERAL ? officerTitle(T.culture, 'cmd') : ti) + ' ' + this.names[u.leader];
     }
-    if (u.standard >= 0) this.names[u.standard] = standardTitle(T.culture) + ' ' + this.names[u.standard];
+    if (u.standard >= 0) this.names[u.standard] = standardTitle(T.culture, T.cls) + ' ' + this.names[u.standard];
+    const mt = musicianTitle(T.culture, T.cls);
+    if (mt) for (const i of u.members) if (this.rank[i] === D.R_MUSICIAN) this.names[i] = mt + ' ' + this.names[i];
+  }
+
+  // Guns sit in a line across the battery's front, unless the crew has run and left them.
+  placeGuns(u: Unit) {
+    const G = u.t.gun; if (!G || u.broken) return;
+    const fx = Math.cos(u.face), fy = Math.sin(u.face);
+    for (let g = 0; g < u.guns.length; g++) {
+      const lat = (g - (G.n - 1) / 2) * G.spacing;
+      const gn = u.guns[g];
+      gn.x = u.cx - fy * lat + fx * (u.limbered ? -1 : 0); gn.y = u.cy + fx * lat + fy * (u.limbered ? -1 : 0);
+      gn.face = u.face;
+    }
   }
 
   // ---------------- helpers ----------------
@@ -281,7 +307,8 @@ export class World {
     u.path = []; u.pathI = 0; u.pathT = 0; u.balked = false; u.recoilT = 0; u.pursueT = 0;
     if (o.kind === 'attack' || o.kind === 'skirmish' || o.kind === 'pursue') u.targetUnit = o.target ?? -1;
     else u.targetUnit = -1;
-    if (u.leader >= 0 && this.alive(u.leader)) this.think_(u.leader, orderText(this, o));
+    if (o.form !== undefined && u.t.forms) { if (u.form === D.F_SQUARE) u.formPrev = o.form; else setForm(this, u, o.form); }
+    if (u.leader >= 0 && this.alive(u.leader)) this.think_(u.leader, orderText(this, o, u));
   }
 
   deployUnit(uid: number, x: number, y: number, face?: number) {
@@ -311,7 +338,9 @@ export class World {
     for (const g of this.generals) g.update();
     for (const u of this.units) unitTick(this, u);
     this.stepAgents();
+    this.stepGuns();
     this.stepProjectiles();
+    this.stepSmoke();
     this.flushSounds();
     if (this.tick % 10 === 0) this.checkEnd();
   }
@@ -365,13 +394,16 @@ export class World {
         if (e.side === u.side || e.state === D.U_GONE || e.alive === 0) continue;
         const d = Math.hypot(e.mx - ox, e.my - oy);
         if (d > 420) continue;
-        let vis = this.terrain.los(ox, oy, eye, e.mx, e.my, e.t.mounted ? 2.4 : 1.6);
+        const th = e.t.mounted ? 2.4 : e.prone ? 0.5 : 1.6;
+        let vis = this.terrain.los(ox, oy, eye, e.mx, e.my, th);
         if (!vis && d < 160) {
           // try the closest soldier of that unit too
           let best = -1, bd = 1e9;
           for (const j of e.members) if (this.alive(j)) { const dd = (this.x[j] - ox) ** 2 + (this.y[j] - oy) ** 2; if (dd < bd) { bd = dd; best = j; } }
-          if (best >= 0) vis = this.terrain.los(ox, oy, eye, this.x[best], this.y[best], 1.6);
+          if (best >= 0) vis = this.terrain.los(ox, oy, eye, this.x[best], this.y[best], th);
         }
+        // a bank of powder smoke hides what is behind it, except close up
+        if (vis && d > 35 && this.smokeSum(ox, oy, e.mx, e.my) > 2.6) vis = false;
         if (vis) { e.seen[u.side] = this.t; g.observe(e); }
       }
     }
@@ -385,7 +417,10 @@ export class World {
       const a = this.act[i];
       if (a >= D.A_DEAD) continue;
       const u = this.units[this.unit[i]], T = T0[this.type[i]];
-      this.cd[i] -= DT; this.rcd[i] -= DT; this.poseT[i] += DT; this.think[i] -= DT; this.calmT[i] += DT;
+      // a musket is reloaded standing in the ranks, not while running or fighting hand to hand
+      const gp = T.ranged && D.isGunpowder(T.ranged.kind);
+      this.cd[i] -= DT; this.poseT[i] += DT; this.think[i] -= DT; this.calmT[i] += DT;
+      if (!gp || (a !== D.A_FLEE && a !== D.A_FIGHT && a !== D.A_RALLY)) this.rcd[i] -= DT;
       if (this.think[i] <= 0) { this.think[i] = 0.45 + this.rng.next() * 0.15; this.decide(i, u, T); }
       this.actAndMove(i, u, T);
     }
@@ -416,12 +451,12 @@ export class World {
       if (d < near) { near = d; nearJ = j; }
       if (d < 6 && !(T.mounted && TYPES[this.type[j]].mounted)) {
         // flank and rear are judged against the formation's front, not the man's own facing
-        const rf = this.slot[i] >= 0 ? u.face : f;
+        const rf = this.slot[i] >= 0 ? slotFace(u, this.slot[i]) : f;
         const dot = (dx * Math.cos(rf) + dy * Math.sin(rf)) / (d || 1);
         if (dot > 0.2 || d > 4) eFront++; else eSide++;
       }
       if (d < reach) inReach = true;
-      if (TYPES[this.type[j]].mounted && d < 32 && T.brace) {
+      if (TYPES[this.type[j]].mounted && d < 32 && (T.brace || u.form === D.F_SQUARE)) {
         const sp = Math.hypot(this.vx[j], this.vy[j]);
         if (sp > 3 && (this.vx[j] * -dx + this.vy[j] * -dy) / (d * sp) > 0.6 && (dx * fx + dy * fy) / d > 0.3) cavThreat = true;
       }
@@ -498,7 +533,16 @@ export class World {
     let sFight = 0;
     if (inReach) sFight = 0.72 + 0.15 * (1 - T.discipline) - 0.22 * stressN + (engaged ? 0.15 : 0);
     else if (near < 4.5 && (engaged || T.cls === 'skirm' || T.cls === 'archer')) sFight = 0.5;
-    const canShoot = !!T.ranged && this.ammo[i] > 0 && u.fireOk && u.targetUnit >= 0 && near > 4;
+    const gp = !!T.ranged && D.isGunpowder(T.ranged.kind);
+    const rankOk = !gp || this.slot[i] < 0 || ((this.slot[i] / u.files) | 0) < (T.ranged!.fireRanks ?? 2);
+    let faceOk = true;
+    if (u.form === D.F_SQUARE && u.targetUnit >= 0 && this.slot[i] >= 0) {
+      const tu = this.units[u.targetUnit];
+      let df = Math.atan2(tu.my - y, tu.mx - x) - slotFace(u, this.slot[i]);
+      while (df > Math.PI) df -= 2 * Math.PI; while (df < -Math.PI) df += 2 * Math.PI;
+      faceOk = Math.abs(df) < 1.05;               // each face of a square fires to its own front
+    }
+    const canShoot = !!T.ranged && this.ammo[i] > 0 && u.fireOk && u.targetUnit >= 0 && near > (gp ? 2.5 : 4) && rankOk && faceOk && !u.prone;
     const sShoot = canShoot ? 0.66 + 0.2 * T.discipline : 0;
     const sBrace = cavThreat ? 0.95 : 0;
     const sCover = (this.t - this.missileT[i] < 2.5) && T.shield * this.shieldMul[i] >= 0.3 && near > 5 && !u.charging && !T.ranged && !T.mounted
@@ -511,10 +555,10 @@ export class World {
     if (sCover > bv) { best = D.A_COVER; bv = sCover; }
     if (best !== a) {
       this.act[i] = best;
-      if (best === D.A_BRACE) this.think_(i, 'Horses coming at us. Plant the butt, points up.');
+      if (best === D.A_BRACE) this.think_(i, u.form === D.F_SQUARE ? 'Horses! Kneel, bayonets out, hold the square.' : 'Horses coming at us. Plant the butt, points up.');
       else if (best === D.A_COVER) this.think_(i, 'Missiles falling. Shield up.');
       else if (best === D.A_FIGHT && nearJ >= 0) this.think_(i, `Engaging ${shortName(this.names[nearJ])}, a ${TYPES[this.type[nearJ]].name.toLowerCase()}.`);
-      else if (best === D.A_SHOOT) this.think_(i, T.ranged!.kind === D.K_ARROW ? 'Nocking. Waiting for the call to loose.' : 'In range. Throwing.');
+      else if (best === D.A_SHOOT) this.think_(i, T.ranged!.kind === D.K_ARROW ? 'Nocking. Waiting for the call to loose.' : gp ? (u.atWill ? 'Firing as fast as I can load.' : 'Musket at the shoulder. Waiting for the word.') : 'In range. Throwing.');
     }
     this.tgt[i] = nearJ;
   }
@@ -564,9 +608,9 @@ export class World {
           }
         }
       }
-      // horses will not run onto a braced wall of points
-      if (T.mounted && Tj.brace && uj.cohesion > 0.5 && this.fighting(j) && d < 3.2 && this.act[j] !== D.A_FLEE) {
-        const ufx = Math.cos(uj.face), ufy = Math.sin(uj.face);
+      // horses will not run onto a braced wall of points, or into the bayonets of a square
+      if (T.mounted && uj.braced && this.fighting(j) && d < 3.2 && this.act[j] !== D.A_FLEE) {
+        const jf = slotFace(uj, this.slot[j]), ufx = Math.cos(jf), ufy = Math.sin(jf);
         if ((-dx * ufx - dy * ufy) / d > 0.45) { const push = (3.2 - d) / 3.2; sepX -= dx / d * push * 1.6; sepY -= dy / d * push * 1.6; }
       }
       if (d < reach + Tj.radius) {
@@ -603,7 +647,7 @@ export class World {
           if (d < leash && ed > reach * 0.7) { dvx = ex / ed; dvy = ey / ed; sp = T.walk * 1.1; wantFace = Math.atan2(ey, ex); }
           else if (d > 0.2) { dvx = dx / d; dvy = dy / d; wantFace = Math.atan2(ey, ex); }
         } else if (d > 0.15) { dvx = dx / d; dvy = dy / d; }
-        if (!(a === D.A_FIGHT)) wantFace = (a === D.A_SHOOT && u.targetUnit >= 0) ? Math.atan2(this.units[u.targetUnit].my - y, this.units[u.targetUnit].mx - x) : (d > 4 && !u.halt ? Math.atan2(dy, dx) : u.face);
+        if (!(a === D.A_FIGHT)) wantFace = (a === D.A_SHOOT && u.targetUnit >= 0) ? Math.atan2(this.units[u.targetUnit].my - y, this.units[u.targetUnit].mx - x) : (d > 4 && !u.halt ? Math.atan2(dy, dx) : slotFace(u, this.slot[i]));
         if (a === D.A_COVER) sp *= 0.5;
         if (a === D.A_BRACE) sp *= 0.2;
         if (u.charging && d < 6) sp = Math.max(sp, u.pace);
@@ -635,8 +679,7 @@ export class World {
       sp = T.walk * 1.3; wantFace = d > 3 ? Math.atan2(dy, dx) : u.face;
       // rejoin a unit that is in good order
       if (d < 10 && !u.broken && u.state !== D.U_RALLYING) {
-        let free = -1;
-        for (let k = u.grid.length - 1; k >= 0; k--) if (u.grid[k] < 0) { free = k; break; }
+        const free = freeSlot(u);
         if (free >= 0) { u.grid[free] = i; this.slot[i] = free; this.act[i] = D.A_FORM; this.stress[i] *= 0.8; this.think_(i, 'Back in the ranks.'); }
       }
     } else if (a === D.A_SURRENDER) { sp = 0; }
@@ -680,11 +723,19 @@ export class World {
     const transient = (p === D.P_ATTACK && this.poseT[i] < 0.45) || ((p === D.P_SHOOT || p === D.P_THROW) && this.poseT[i] < 0.7) || (p === D.P_HIT && this.poseT[i] < 0.3);
     if (!transient) {
       let np = D.P_IDLE;
+      const gp = T.ranged && D.isGunpowder(T.ranged.kind);
       if (a === D.A_FLEE) np = D.P_FLEE;
       else if (a === D.A_SURRENDER) np = D.P_SURRENDER;
       else if (a === D.A_BRACE) np = D.P_BRACE;
       else if (a === D.A_COVER) np = D.P_COVER;
       else if (T.mounted && speed > T.run * 0.75) np = D.P_CHARGE;
+      else if (gp && u.charging && speed > T.walk * 1.4) np = D.P_CHARGE;
+      else if (u.prone && a === D.A_FORM && speed < 0.5) np = D.P_PRONE;
+      else if (gp && a === D.A_SHOOT && this.rcd[i] > 0) np = D.P_RELOAD;
+      else if (T.gun && this.slot[i] >= 0 && a === D.A_FORM) {
+        const gn = u.guns[(this.slot[i] / T.gun.crew) | 0], since = this.t - (gn ? gn.fired : -99), c = this.slot[i] % T.gun.crew;
+        if (since < 7 && c < 2) np = D.P_RELOAD; else if (speed > 0.35) np = D.P_WALK;
+      }
       else if (speed > 0.35) np = D.P_WALK;
       if (np !== p) { this.pose[i] = np; this.poseT[i] = 0; }
     }
@@ -698,7 +749,7 @@ export class World {
     const ax = this.x[i] - this.x[j], ay = this.y[i] - this.y[j], ad = Math.hypot(ax, ay) || 1;
     const tf = this.face[j], dot = (ax * Math.cos(tf) + ay * Math.sin(tf)) / ad;
     const ufd = (ax * Math.cos(uj.face) + ay * Math.sin(uj.face)) / ad;
-    const flank = ufd < 0.35;
+    const flank = uj.form !== D.F_SQUARE && !uj.t.gun && ufd < 0.35;          // a square has no flank
     // record the contact for both units
     u.contactUnits.set(uj.id, (u.contactUnits.get(uj.id) || 0) + 1);
     uj.contactUnits.set(u.id, (uj.contactUnits.get(u.id) || 0) + 1);
@@ -715,6 +766,7 @@ export class World {
     if (T.cls === 'pike' && d < 1.8) p *= 0.45;                     // a sarissa is useless at arm's length
     if (T.cls === 'pike') { const rk = this.slot[i] >= 0 ? Math.floor(this.slot[i] / u.files) : 0; if (rk > 0) p *= 0.42; }
     if (Tj.mounted && (T.cls === 'spear' || T.cls === 'pike')) p *= 1.45;
+    else if (Tj.mounted && u.form === D.F_SQUARE) p *= 1.3;
     if (T.mounted && !Tj.mounted) p *= 1.1;
     let dmg = T.meleeDmg * this.rng.range(0.7, 1.3);
     // charge impact
@@ -723,7 +775,7 @@ export class World {
       p = Math.min(0.95, p * (Tj.mounted ? Math.min(1.4, T.chargeMult) : T.chargeMult));
       dmg *= T.mounted ? (Tj.mounted ? 1.05 : 1.4) : 1.15;
       // the shock of a cavalry charge hits the whole block once, not with every lance
-      if (T.mounted && !Tj.brace && this.t - uj.shockT > 8) {
+      if (T.mounted && !uj.braced && this.t - uj.shockT > 8) {
         uj.shockT = this.t;
         const shock = Tj.mounted ? 0.05 : 0.12;
         const near = this.query(this.x[j], this.y[j], 10);
@@ -744,6 +796,7 @@ export class World {
 
   private shoot(i: number, u: Unit, T: UType) {
     const R = T.ranged!;
+    if (D.isGunpowder(R.kind)) { this.fireMusket(i, u, T); return; }
     if (R.volley && u.volleyNow <= 0 && u.leaderless <= 0) return;     // wait for the order to loose
     const tu = this.units[u.targetUnit];
     if (!tu || tu.alive === 0) return;
@@ -774,9 +827,237 @@ export class World {
     if (this.ammo[i] === 0) this.think_(i, R.kind === D.K_ARROW ? 'Quiver empty.' : 'Out of javelins.');
   }
 
+  // A musket or rifle shot, resolved at once: the ball is too fast to see. The chance to hit falls
+  // with distance, smoke, fear and fatigue. A deep column, a square or a horse is hard to miss.
+  private fireMusket(i: number, u: Unit, T: UType) {
+    const R = T.ranged!;
+    if (!u.atWill && u.volleyNow <= 0 && u.leaderless <= 0) return;      // wait for the word of command
+    const tu = this.units[u.targetUnit];
+    if (!tu || tu.alive === 0) return;
+    let best = -1, bd = 1e9;
+    for (let k = 0; k < 4; k++) {
+      const j = tu.members[this.rng.int(tu.members.length)];
+      if (!this.alive(j) || this.act[j] === D.A_SURRENDER) continue;
+      const d = (this.x[j] - this.x[i]) ** 2 + (this.y[j] - this.y[i]) ** 2;
+      if (d < bd) { bd = d; best = j; }
+    }
+    if (best < 0) return;
+    const d = Math.sqrt(bd);
+    if (d > R.range) return;
+    const x = this.x[i], y = this.y[i], tx = this.x[best], ty = this.y[best];
+    const Tt = TYPES[this.type[best]];
+    const stressN = Math.min(1.2, this.stress[i] / Math.max(0.1, this.ceff[i]));
+    const smoke = this.smokeLine(x, y, tx, ty);
+    let p = R.acc! * Math.exp(-d / R.falloff!) * (0.55 + 0.8 * this.skill[i]) * (1 - 0.45 * Math.min(1, stressN)) * (1 - 0.3 * this.fatigue[i]) * (1 - 0.5 * Math.min(1, smoke));
+    if (tu.form === D.F_SQUARE || tu.form === D.F_COLUMN || Tt.cls === 'pike') p *= 1.35;
+    else if (Tt.mounted) p *= 1.25;
+    else if (D.lightTroops(Tt.cls)) p *= 0.55;
+    if (tu.prone && this.act[best] === D.A_FORM) p *= 0.35;
+    if (this.terrain.ground(tx, ty) === D.G_FOREST) p *= 0.6;
+    if (Tt.shield > 0 && this.act[best] !== D.A_FLEE) {
+      const dot = ((x - tx) * Math.cos(this.face[best]) + (y - ty) * Math.sin(this.face[best])) / (d || 1);
+      if (dot > 0.3) p *= 1 - 0.3 * Tt.shield * this.shieldMul[best];
+    }
+    this.ammo[i]--;
+    this.rcd[i] = R.interval * this.rng.range(0.85, 1.2) * (1 + 0.35 * this.fatigue[i]) * (1 + 0.35 * Math.min(1, stressN));
+    this.pose[i] = D.P_SHOOT; this.poseT[i] = 0;
+    this.face[i] = Math.atan2(ty - y, tx - x);
+    const fx = Math.cos(this.face[i]), fy = Math.sin(this.face[i]);
+    if (this.events.length < 1500) this.events.push({ k: 'fire', x: x + fx * 1.1, y: y + fy * 1.1, f: this.face[i] });
+    this.addSmoke(x + fx * 3, y + fy * 3, 0.035);
+    this.sound(R.kind === D.K_RIFLE ? 'rifle' : 'musket', x, y);
+    if (u.volleyNow > 0) u.volleyShots++;
+    this.missileT[best] = this.t;
+    this.addStress(best, 0.004, D.C_MUSKETRY);
+    this.strange(best, 0.03);
+    if (this.rng.next() < p) {
+      if (u.volleyNow > 0) u.volleyHits++;
+      this.hurt(best, R.dmg * this.rng.range(0.75, 1.25) * (1 - Tt.armor * 0.5), i, 'ball');
+    }
+    if (this.ammo[i] === 0) this.think_(i, 'Cartridge box empty.');
+  }
+
+  // Classical soldiers have never heard a gun. The first volleys are terrifying; men get used to it.
+  strange(j: number, v: number) {
+    if (this.eras[this.side[j]] !== 0) return;
+    const u = this.units[this.unit[j]];
+    if (u.exposure === 0) {
+      this.addLog(u.side, `${u.name} has never seen firearms. Thunder, smoke and men falling with no arrow in them: the ranks are terrified.`, true);
+      if (u.leader >= 0 && this.alive(u.leader)) this.think_(u.leader, 'Thunder from their line and my men fall dead. What sorcery is this?');
+    }
+    u.exposure += v * 10;
+    this.addStress(j, v / (1 + u.exposure * 0.04) * (TYPES[this.type[j]].mounted ? 1.6 : 1), D.C_STRANGE);
+  }
+
+  // ---------------- artillery ----------------
+  private stepGuns() {
+    for (const u of this.units) {
+      const G = u.t.gun; if (!G || u.state === D.U_GONE) continue;
+      this.placeGuns(u);
+      // count the crew still serving each gun
+      for (const gn of u.guns) gn.crew = 0;
+      for (const i of u.members) {
+        if (this.slot[i] < 0 || !this.fighting(i) || this.act[i] === D.A_FIGHT) continue;
+        const gn = u.guns[(this.slot[i] / G.crew) | 0];
+        if (gn && Math.hypot(this.x[i] - gn.x, this.y[i] - gn.y) < 7) gn.crew++;
+      }
+      if (u.broken || u.limbered || u.limberT > 0) continue;
+      const tgt = u.gunTarget >= 0 ? this.units[u.gunTarget] : null;
+      for (const gn of u.guns) {
+        if (!gn.ok || gn.crew < 2) continue;
+        if (gn.reload > 0) { gn.reload -= DT * Math.pow(gn.crew / G.crew, 0.8); continue; }
+        if (!tgt || tgt.alive === 0 || tgt.state === D.U_GONE) continue;
+        this.fireGun(u, gn, tgt);
+        gn.reload = G.reload * this.rng.range(0.9, 1.15);
+      }
+    }
+  }
+
+  private fireGun(u: Unit, gn: Gun, e: Unit) {
+    const G = u.t.gun!;
+    let ax = e.mx, ay = e.my;
+    for (let k = 0; k < 3; k++) { const j = e.members[this.rng.int(e.members.length)]; if (this.alive(j) && this.act[j] !== D.A_SURRENDER) { ax = this.x[j]; ay = this.y[j]; break; } }
+    const D0 = Math.hypot(ax - gn.x, ay - gn.y) || 1, ang = Math.atan2(ay - gn.y, ax - gn.x);
+    gn.face = ang; gn.fired = this.t;
+    const canister = D0 < G.canister;
+    const fx = Math.cos(ang), fy = Math.sin(ang);
+    this.events.push({ k: 'boom', x: gn.x + fx * 2.2, y: gn.y + fy * 2.2, f: ang, c: canister ? 1 : 0 });
+    this.addSmoke(gn.x + fx * 6, gn.y + fy * 6, 0.45);
+    this.sound(canister ? 'canister' : 'cannon', gn.x, gn.y);
+    const shooter = u.leader >= 0 && this.alive(u.leader) ? u.leader : -1;
+    if (canister) { this.fireCanister(u, gn, ang, G.canister, shooter); return; }
+    // round shot: the first graze lands short or long of the aim point, then the ball bounds on
+    const sk = 1.4 - u.t.skill;
+    const along = this.rng.gauss() * (0.05 * D0 + 3) * sk, across = this.rng.gauss() * (0.012 * D0 + 0.6) * sk;
+    const gx = ax + fx * along - fy * across, gy = ay + fy * along + fx * across;
+    const dir = Math.atan2(gy - gn.y, gx - gn.x), dx = Math.cos(dir), dy = Math.sin(dir);
+    const graze = Math.hypot(gx - gn.x, gy - gn.y) - 2;
+    const L = graze + 50 + this.rng.next() * 70;
+    this.proj.push({ x0: gn.x + dx * 2, y0: gn.y + dy * 2, x1: gn.x + dx * (L + 2), y1: gn.y + dy * (L + 2), t: 0, T: L / BALL_SPEED, kind: D.K_BALL,
+      side: u.side, dmg: G.dmg, shooter, peak: graze, s: 0, e: 1, g: graze });
+    if (shooter >= 0 && this.rng.chance(0.2)) this.think_(shooter, `Round shot at ${e.name}, ${Math.round(D0)} m. ${along < -9 ? 'Short! Add elevation.' : along > 9 ? 'Over. Down a turn of the screw.' : 'Good line, right into them.'}`);
+  }
+
+  // Canister: a tin of musket balls that bursts at the muzzle. Each ball stops in the first man it meets.
+  private fireCanister(u: Unit, gn: Gun, ang: number, reach: number, shooter: number) {
+    const range = reach * 1.3, cand: number[] = [];
+    for (const e of this.units) {
+      if (e.side === u.side || e.state === D.U_GONE || e.alive === 0) continue;
+      if (Math.hypot(e.mx - gn.x, e.my - gn.y) > range + 30) continue;
+      for (const j of e.members) if (this.alive(j) && this.act[j] !== D.A_SURRENDER) cand.push(j);
+    }
+    for (let b = 0; b < 22; b++) {
+      const a = ang + this.rng.gauss() * 0.075, bx = Math.cos(a), by = Math.sin(a);
+      let hit = -1, ht = range;
+      for (const j of cand) {
+        const rx = this.x[j] - gn.x, ry = this.y[j] - gn.y, t = rx * bx + ry * by;
+        if (t < 3 || t >= ht) continue;
+        if (Math.abs(rx * by - ry * bx) < TYPES[this.type[j]].radius + 0.25) { ht = t; hit = j; }
+      }
+      if (hit >= 0 && this.alive(hit) && this.rng.next() < 0.6 * Math.exp(-ht / 85)) this.hurt(hit, 120 * this.rng.range(0.7, 1.2), shooter, 'canister');
+    }
+    const fx = Math.cos(ang), fy = Math.sin(ang);
+    for (const j of cand) {
+      if (!this.alive(j)) continue;
+      const rx = this.x[j] - gn.x, ry = this.y[j] - gn.y, t = rx * fx + ry * fy;
+      if (t < 3 || t > range || Math.abs(rx * fy - ry * fx) > 4 + t * 0.15) continue;
+      this.addStress(j, 0.03, D.C_GUNS); this.strange(j, 0.08);
+      this.missileT[j] = this.t; this.units[this.unit[j]].gunFireT = this.t;
+    }
+  }
+
+  // A cannonball rolls through everything in its path: each man it strikes slows it a little.
+  private stepBall(p: Projectile): boolean {
+    const L = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), ux = (p.x1 - p.x0) / L, uy = (p.y1 - p.y0) / L;
+    const s0 = p.s!, s1 = Math.min(L, s0 + BALL_SPEED * DT), g = p.g!;
+    p.t += DT;
+    const mx = p.x0 + ux * (s0 + s1) / 2, my = p.y0 + uy * (s0 + s1) / 2;
+    const n = this.query(mx, my, (s1 - s0) / 2 + 5);
+    for (let k = 0; k < n && p.e! > 0.12; k++) {
+      const j = this.qb[k];
+      const rx = this.x[j] - p.x0, ry = this.y[j] - p.y0, t = rx * ux + ry * uy;
+      if (t < s0 || t >= s1 || !this.alive(j)) continue;
+      const perp = Math.abs(rx * uy - ry * ux), Tj = TYPES[this.type[j]];
+      if (perp < 5) {
+        this.addStress(j, 0.012, D.C_GUNS); this.strange(j, 0.06);
+        this.missileT[j] = this.t; this.units[this.unit[j]].gunFireT = this.t;
+      }
+      if (perp < Tj.radius + 0.3 && t > 6 && this.act[j] !== D.A_SURRENDER) {
+        const uj = this.units[this.unit[j]];
+        let ph = t < g ? 0.92 : 0.6;                       // after the graze it may bound over a man
+        if (uj.prone && this.act[j] === D.A_FORM) ph *= t < g ? 0.2 : 0.6;
+        if (this.rng.next() < ph) {
+          this.hurt(j, p.dmg * p.e! * this.rng.range(0.8, 1.2), p.shooter, 'shot');
+          p.e! -= Tj.mounted ? 0.32 : 0.2;
+          if (this.rng.chance(0.3)) this.spark(this.x[j], this.y[j], 0);
+        }
+      }
+    }
+    // a ball passing through a battery can smash a gun carriage
+    if (this.tick % 2 === 0) for (const u of this.units) {
+      if (!u.t.gun || u.side === p.side) continue;
+      for (const gn of u.guns) {
+        if (!gn.ok) continue;
+        const rx = gn.x - p.x0, ry = gn.y - p.y0, t = rx * ux + ry * uy;
+        if (t > s0 - BALL_SPEED * DT && t < s1 && Math.abs(rx * uy - ry * ux) < 1.3 && this.rng.chance(0.12)) {
+          gn.ok = false;
+          this.addLog(u.side, `A round shot smashes a gun of ${u.name}.`);
+          if (u.leader >= 0 && this.alive(u.leader)) this.think_(u.leader, 'A ball hit the carriage. That gun is out of the fight.');
+        }
+      }
+    }
+    if (s0 < g && s1 >= g) this.events.push({ k: 'graze', x: p.x0 + ux * g, y: p.y0 + uy * g, b: 1 });
+    else if (s1 > g && Math.floor((s0 - g) / 26) !== Math.floor((s1 - g) / 26)) this.events.push({ k: 'graze', x: p.x0 + ux * s1, y: p.y0 + uy * s1, b: 0 });
+    if (s1 > g) p.e! *= Math.exp(-(s1 - Math.max(s0, g)) / 75);
+    p.s = s1;
+    return s1 < L && p.e! > 0.12 && p.x0 + ux * s1 > -5 && p.x0 + ux * s1 < MAP_W + 5 && p.y0 + uy * s1 > -5 && p.y0 + uy * s1 < MAP_H + 5;
+  }
+
+  // ---------------- powder smoke ----------------
+  smokeOn = false;
+  addSmoke(x: number, y: number, v: number) {
+    const cx = (x / SC) | 0, cy = (y / SC) | 0;
+    if (cx < 0 || cy < 0 || cx >= SW || cy >= SH) return;
+    const k = cy * SW + cx; this.smoke[k] = Math.min(4, this.smoke[k] + v); this.smokeOn = true;
+  }
+  smokeAt(x: number, y: number): number {
+    const cx = (x / SC) | 0, cy = (y / SC) | 0;
+    return cx < 0 || cy < 0 || cx >= SW || cy >= SH ? 0 : this.smoke[cy * SW + cx];
+  }
+  // average density along a line of fire, skipping the shooter's own cell
+  smokeLine(x0: number, y0: number, x1: number, y1: number): number {
+    if (!this.smokeOn) return 0;
+    return (this.smokeAt(x0 + (x1 - x0) * 0.3, y0 + (y1 - y0) * 0.3) + this.smokeAt(x0 + (x1 - x0) * 0.55, y0 + (y1 - y0) * 0.55) + this.smokeAt(x0 + (x1 - x0) * 0.8, y0 + (y1 - y0) * 0.8)) / 3;
+  }
+  // total smoke a line of sight passes through, in cell-widths of density
+  smokeSum(x0: number, y0: number, x1: number, y1: number): number {
+    if (!this.smokeOn) return 0;
+    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(L / SC);
+    let sum = 0;
+    for (let k = 1; k < n; k++) sum += this.smokeAt(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n);
+    return sum;
+  }
+  // Smoke hangs for half a minute, drifts with the wind and spreads out
+  private stepSmoke() {
+    if (!this.smokeOn || this.tick % 5) return;
+    const a = this.smoke, b = this.smoke2, ox = this.wind.x * 0.5 / SC, oy = this.wind.y * 0.5 / SC;
+    const at = (cx: number, cy: number) => cx < 0 || cy < 0 || cx >= SW || cy >= SH ? 0 : a[cy * SW + cx];
+    let tot = 0;
+    for (let cy = 0; cy < SH; cy++) for (let cx = 0; cx < SW; cx++) {
+      const sx = cx - ox, sy = cy - oy, ix = Math.floor(sx), iy = Math.floor(sy), tx = sx - ix, ty = sy - iy;
+      const v = at(ix, iy) * (1 - tx) * (1 - ty) + at(ix + 1, iy) * tx * (1 - ty) + at(ix, iy + 1) * (1 - tx) * ty + at(ix + 1, iy + 1) * tx * ty;
+      const nb = at(cx - 1, cy) + at(cx + 1, cy) + at(cx, cy - 1) + at(cx, cy + 1);
+      const r = (v * 0.9 + nb * 0.025) * 0.976;
+      b[cy * SW + cx] = r < 0.004 ? 0 : r; tot += r;
+    }
+    this.smoke.set(b);
+    if (tot < 0.05) { this.smoke.fill(0); this.smokeOn = false; }
+  }
+
   private stepProjectiles() {
     const keep: Projectile[] = [];
     for (const p of this.proj) {
+      if (p.kind === D.K_BALL) { if (this.stepBall(p)) keep.push(p); continue; }
       p.t += DT;
       if (p.t < p.T) { keep.push(p); continue; }
       // impact
@@ -813,16 +1094,17 @@ export class World {
     this.proj = keep;
   }
 
-  hurt(j: number, dmg: number, by: number) {
+  hurt(j: number, dmg: number, by: number, how = '') {
     if (!this.alive(j)) return;
     this.hp[j] -= dmg;
-    if (this.hp[j] <= 0) { this.die(j, by); return; }
+    if (this.hp[j] <= 0) { this.die(j, by, how); return; }
     this.pose[j] = D.P_HIT; this.poseT[j] = 0;
     this.addStress(j, this.hp[j] < this.maxhp[j] * 0.4 ? 0.16 : 0.08, D.C_LOSSES);
-    this.think_(j, this.hp[j] < this.maxhp[j] * 0.4 ? 'Badly wounded. Everything is going grey.' : by >= 0 ? `Wounded by ${shortName(this.names[by])}.` : 'Wounded.');
+    this.think_(j, this.hp[j] < this.maxhp[j] * 0.4 ? 'Badly wounded. Everything is going grey.' : how === 'ball' ? 'A musket ball hit me. Still on my feet.'
+      : how === 'shot' || how === 'canister' ? 'Something tore past and knocked me down. I am hurt.' : by >= 0 ? `Wounded by ${shortName(this.names[by])}.` : 'Wounded.');
   }
 
-  die(j: number, by: number) {
+  die(j: number, by: number, how = '') {
     const u = this.units[this.unit[j]];
     this.act[j] = D.A_DEAD; this.pose[j] = D.P_DEAD; this.poseT[j] = 0; this.hp[j] = 0;
     this.vx[j] = this.vy[j] = 0;
@@ -830,7 +1112,8 @@ export class World {
     this.events.push({ k: 'die', i: j });
     if (by >= 0) {
       this.kills[by]++;
-      if (this.alive(by)) this.think_(by, this.kills[by] === 1 ? `Killed ${shortName(this.names[j])}. My first.` : `Cut down ${shortName(this.names[j])}.`);
+      if (this.alive(by) && !how) this.think_(by, this.kills[by] === 1 ? `Killed ${shortName(this.names[j])}. My first.` : `Cut down ${shortName(this.names[j])}.`);
+      else if (this.alive(by) && how === 'ball' && this.rng.chance(0.5)) this.think_(by, `Fired into ${u.name}. A man dropped.`);
     }
     // those who saw it
     const n = this.query(this.x[j], this.y[j], 7);
@@ -842,7 +1125,7 @@ export class World {
       const q = u.members[k];
       if ((this.friendA[q] === j || this.friendB[q] === j) && this.alive(q) && Math.hypot(this.x[q] - this.x[j], this.y[q] - this.y[j]) < 22) {
         this.addStress(q, 0.1, D.C_LOSSES);
-        this.think_(q, `Saw ${shortName(this.names[j].replace(/^(Centurion|Signifer|Standard-bearer|Taxiarch|Lochagos|Decurion|Ilarch|Leader) /, ''))} go down. We shared a tent.`);
+        this.think_(q, how === 'shot' ? `A cannonball took ${shortName(this.bare[j])} beside me. We shared a tent.` : `Saw ${shortName(this.bare[j])} go down. We shared a tent.`);
       }
     }
     if (this.rank[j] === D.R_GENERAL) {
@@ -854,10 +1137,11 @@ export class World {
     } else if (j === u.leader) {
       u.leader = -1; u.leaderless = 8;
       this.addLog(u.side, `${this.names[j]} of ${u.name} is down.`);
-      for (const q of u.members) if (this.alive(q)) { this.addStress(q, 0.12, D.C_LEADER); this.think_(q, `${shortName(this.names[j].split(' ').slice(1).join(' '))} is down! Who commands?`); }
+      for (const q of u.members) if (this.alive(q)) { this.addStress(q, 0.12, D.C_LEADER); this.think_(q, `${shortName(this.bare[j])} is down! Who commands?`); }
     } else if (j === u.standard) {
       u.standard = -1;
       for (const q of u.members) if (this.alive(q)) { this.addStress(q, 0.07, D.C_LEADER); }
+      if (this.eras[u.side] === 1 && u.t.cls === 'line') this.addLog(u.side, `${this.names[j]} of ${u.name} falls. Someone catches the ${D.CULTURES[u.t.culture].key === 'france' ? 'eagle' : 'colours'}.`);
     }
   }
 
@@ -872,10 +1156,12 @@ export class World {
     const g = this.generals;
     let w = -1, why = '';
     if (e0 < 0.12 && e1 < 0.12) { w = e0 > e1 ? 0 : 1; why = 'Both armies have collapsed.'; }
-    else if (e0 < 0.12) { w = 1; why = 'The Roman army is broken.'; }
-    else if (e1 < 0.12) { w = 0; why = 'The Macedonian army is broken.'; }
-    else if (g[0].withdrawing && e0 < e1 && this.t - g[0].withdrawT > 40) { w = 1; why = 'Rome has withdrawn from the field.'; }
-    else if (g[1].withdrawing && e1 < e0 && this.t - g[1].withdrawT > 40) { w = 0; why = 'Macedon has withdrawn from the field.'; }
+    const c0 = D.CULTURES[this.cultures[0]], c1 = D.CULTURES[this.cultures[1]];
+    if (e0 < 0.12 && e1 < 0.12) { /* handled above */ }
+    else if (e0 < 0.12) { w = 1; why = `The ${c0.adj} army is broken.`; }
+    else if (e1 < 0.12) { w = 0; why = `The ${c1.adj} army is broken.`; }
+    else if (g[0].withdrawing && e0 < e1 && this.t - g[0].withdrawT > 40) { w = 1; why = `${c0.name} has withdrawn from the field.`; }
+    else if (g[1].withdrawing && e1 < e0 && this.t - g[1].withdrawT > 40) { w = 0; why = `${c1.name} has withdrawn from the field.`; }
     else if (this.t > 20 * 60) { w = e0 >= e1 ? 0 : 1; why = 'Night falls on an undecided field.'; }
     if (w >= 0) {
       this.ended = true; this.winner = w; this.endReason = why;
@@ -899,15 +1185,18 @@ export class World {
       winner: this.winner, reason: this.endReason, t: this.t, sides,
       key: this.log.filter(l => l.key).map(l => ({ t: l.t, side: l.side, s: l.s })),
       hero: topKiller >= 0 && this.kills[topKiller] > 0 ? { name: this.names[topKiller], unit: this.units[this.unit[topKiller]].name, kills: this.kills[topKiller], alive: this.alive(topKiller) } : null,
-      seed: this.seed, map: this.terrain.kind,
+      seed: this.seed, map: this.terrain.kind, cultures: this.cultures,
     };
   }
 }
 
-export function orderText(w: World, o: Order): string {
+export function orderText(w: World, o: Order, u?: Unit): string {
   const tn = o.target !== undefined && w.units[o.target] ? w.units[o.target].name : 'the enemy';
   switch (o.kind) {
-    case 'attack': return `Orders: attack ${tn}${o.approach === 'flank' ? ' in the flank' : o.approach === 'rear' ? ' from behind' : ''}.`;
+    case 'attack':
+      if (u && u.t.gun) return `Orders: bombard ${tn}.`;
+      if (u && u.t.cls === 'line' && !o.charge) return `Orders: engage ${tn} with musketry.`;
+      return `Orders: ${o.charge && u && u.t.cls === 'line' ? 'charge' : 'attack'} ${tn}${o.approach === 'flank' ? ' in the flank' : o.approach === 'rear' ? ' from behind' : ''}${o.charge && u && u.t.cls === 'line' ? ' with the bayonet' : ''}.`;
     case 'skirmish': return `Orders: harass ${tn} with missiles.`;
     case 'move': return o.run ? 'Orders: double time to a new position.' : 'Orders: march to a new position.';
     case 'withdraw': return 'Orders: fall back.';

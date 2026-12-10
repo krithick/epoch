@@ -22,7 +22,8 @@ function fearWord(r: number) {
 
 const RANK_NAMES = ['Soldier', 'Officer', 'Standard-bearer', 'Musician', 'General'];
 
-export function emptyInspector(play: boolean) {
+export function emptyInspector(play: boolean, cultures: number[] = [0, 1]) {
+  const musket = cultures.some(c => CULTURES[c].era === 1), classical = cultures.some(c => CULTURES[c].era === 0);
   return `<div class="intro">
     <h3>Mind Inspector</h3>
     <p>Every soldier on the table is his own agent: he sees, remembers, gets tired and gets scared. Click any miniature to read his mind, or click a formation to see how its officer reads the fight.</p>
@@ -38,7 +39,11 @@ export function emptyInspector(play: boolean) {
     <ul class="watch">
       <li>Officers carry orders on horseback. Watch the riders cross the field; a dead courier is a lost order.</li>
       <li>Fear spreads. When one unit runs, its neighbours feel it.</li>
-      <li>Pikes win head-on. Rough ground, flanks and tired men undo them.</li>
+      ${musket ? `<li>Muskets take about 20 seconds to reload. Officers hold fire, then give one volley at close range. Powder smoke blinds both sides.</li>
+      <li>Infantry forms square when it sees cavalry coming. Horses will not ride into bayonets, but a square is a perfect target for the guns.</li>
+      <li>Round shot bounces through the ranks. British battalions lie down behind the crest to let it pass.</li>` : ''}
+      ${musket && classical ? `<li>Ancient soldiers have never seen gunpowder. Watch the "weapons from an age it had never seen" fear, and watch it fade as they get used to it.</li>` : ''}
+      ${!musket ? `<li>Pikes win head-on. Rough ground, flanks and tired men undo them.</li>` : ''}
       <li>Switch <b>View</b> to see only what one general knows. Ghost markers show where he last saw the enemy.</li>
     </ul>
   </div>`;
@@ -56,7 +61,8 @@ export function agentHTML(a: any, t: number, following: boolean) {
   const dead = a.act >= D.A_DEAD;
   const thoughts = (a.thoughts as { t: number; s: string }[]).map(th => `<li><span>${esc(ago(t - th.t))}</span>${esc(th.s)}</li>`).join('') || '<li class="muted">Nothing on his mind yet.</li>';
   const friends = (a.friends as { name: string; alive: boolean }[]).map(f => `<span class="chip${f.alive ? '' : ' dead'}">${esc(f.name)}${f.alive ? '' : ' (fallen)'}</span>`).join('') || '<span class="muted">None in this unit</span>';
-  const ammo = a.maxAmmo > 0 ? `<div class="kv"><span>Missiles left</span><b>${Math.max(0, Math.round(a.ammo))} of ${a.maxAmmo}</b></div>` : '';
+  const ammo = a.maxAmmo > 0 ? `<div class="kv"><span>${a.gunpowder ? 'Cartridges' : 'Missiles left'}</span><b>${Math.max(0, Math.round(a.ammo))} of ${a.maxAmmo}</b></div>` : '';
+  const loaded = a.gunpowder ? `<div class="kv"><span>Musket</span><b>${a.reload > 0.05 ? `reloading, ${Math.ceil(a.reload)} s` : 'loaded'}</b></div>` : '';
   const shield = T && T.shield > 0 ? `<div class="kv"><span>Shield</span><b>${a.shield < 0.6 ? 'ruined by a pilum' : 'sound'}</b></div>` : '';
   return `<section class="card ${sideCls(a.side)}">
     <div class="hd"><div><div class="eyebrow">${esc(RANK_NAMES[a.rank] || 'Soldier')} · ${esc(a.type)}</div><h3>${esc(a.name)}</h3><div class="sub">${esc(a.unit)}</div></div>
@@ -74,7 +80,7 @@ export function agentHTML(a: any, t: number, following: boolean) {
       <div class="kv"><span>Kills</span><b>${a.kills}</b></div>
       <div class="kv"><span>Courage</span><b>${pct(a.courage)}</b></div>
       <div class="kv"><span>Skill</span><b>${pct(a.skill)}</b></div>
-      ${ammo}${shield}
+      ${ammo}${loaded}${shield}
     </div>
     <h4>Friends in the ranks</h4>
     <div class="chips">${friends}</div>
@@ -87,12 +93,18 @@ export function unitHTML(u: any, play: boolean, own: boolean, courierEta: string
   const flags: string[] = [];
   if (u.leaderless) flags.push('Leaderless: the officer is down');
   if (u.giving) flags.push('Giving ground before the pikes');
-  if (u.balked) flags.push('Horses refuse to close with levelled spears');
+  if (u.balked) flags.push('The horses refuse to close with a hedge of points');
+  if (u.prone) flags.push('Lying down behind the crest to let the round shot pass over');
+  if (u.limbering) flags.push(u.limbered ? 'Unlimbering the guns' : 'Limbering up to move');
+  else if (u.limbered) flags.push('Limbered: the guns are hitched to their teams and cannot fire');
+  if (u.atWill) flags.push('Firing at will: every man loads and fires as fast as he can');
+  else if (u.openRange) flags.push(`Holding fire until the enemy is within ${u.openRange} m${u.volleys ? `, ${u.volleys} volley${u.volleys > 1 ? 's' : ''} fired` : ''}`);
+  if (u.exposure >= 0 && u.exposure > 0) flags.push(u.exposure > 40 ? 'Hardened to gunfire now' : u.exposure > 12 ? 'Starting to get used to the thunder of the guns' : 'Terrified by weapons they have never seen');
   if (u.resting) flags.push('Resting the horses');
   if (u.routs > 0) flags.push(`Has broken ${u.routs} time${u.routs > 1 ? 's' : ''}`);
   const broke = (u.broke as string[]).length ? `<p class="broke">Broke because of ${esc((u.broke as string[]).join(', '))}.</p>` : '';
   return `<section class="card unit ${sideCls(u.side)}">
-    <div class="hd"><div><div class="eyebrow">${esc(CULTURES[u.side].name)} · ${esc(u.role)}</div><h3>${esc(u.name)}</h3><div class="sub">${esc(T.desc)}</div></div></div>
+    <div class="hd"><div><div class="eyebrow">${esc(CULTURES[u.culture ?? u.side].name)} · ${esc(u.role)}${u.form ? ` · ${esc(u.form)}` : ''}</div><h3>${esc(u.name)}</h3><div class="sub">${esc(T.desc)}</div></div></div>
     <div class="now"><span>${esc(D.UNIT_STATE_NAMES[u.state])}</span><b>${esc(u.order.replace('Orders: ', ''))}</b></div>
     ${u.courier ? `<p class="courier">A courier is riding with new orders, ${Math.round(u.courier.dist)} m away: <i>${esc(u.courier.order.replace('Orders: ', ''))}</i></p>` : ''}
     ${play && own && courierEta ? `<p class="hint">${esc(courierEta)}</p>` : ''}
@@ -100,7 +112,8 @@ export function unitHTML(u: any, play: boolean, own: boolean, courierEta: string
     ${bar('Cohesion', u.cohesion, { cls: 'coh' })}
     ${bar('Average fear', u.stress, { cls: 'fear' })}
     ${bar('Fatigue', u.fatigue, { cls: 'fat' })}
-    ${T.ranged ? bar('Missiles', u.ammo / T.ranged.ammo, { cls: 'ammo' }) : ''}
+    ${T.ranged ? bar(D.isGunpowder(T.ranged.kind) ? 'Cartridges' : 'Missiles', u.ammo / T.ranged.ammo, { cls: 'ammo' }) : ''}
+    ${u.guns ? `<div class="grid2"><div class="kv"><span>Guns</span><b>${u.guns.ok} of ${u.guns.n} ${esc(u.guns.name)}s</b></div><div class="kv"><span>Crew at the guns</span><b>${u.guns.crew}</b></div><div class="kv wide"><span>Target</span><b>${esc(u.guns.target || 'none')}</b></div></div>` : ''}
     <div class="grid2">
       <div class="kv"><span>In formation</span><b>${u.inForm}</b></div>
       <div class="kv"><span>Fleeing</span><b>${u.fleeing}</b></div>
@@ -114,9 +127,9 @@ export function unitHTML(u: any, play: boolean, own: boolean, courierEta: string
 
 export interface GenState { phase: string; intent: string; dead: boolean; active: boolean; notes: { t: number; s: string }[] }
 
-export function generalsHTML(gens: GenState[], t: number, player: number, reveal: boolean) {
+export function generalsHTML(gens: GenState[], t: number, player: number, reveal: boolean, cultures: number[] = [0, 1]) {
   return gens.map((g, s) => {
-    const title = s === 0 ? 'The consul' : 'The strategos';
+    const C = CULTURES[cultures[s]], title = C.general;
     const hidden = player >= 0 && s !== player && !reveal;
     const you = player === s;
     let body: string;
@@ -125,7 +138,7 @@ export function generalsHTML(gens: GenState[], t: number, player: number, reveal
     else body = `<p class="intent">${esc(g.intent)}</p>
       <ul class="notes">${g.notes.slice().reverse().slice(0, 30).map(n => `<li><span>${clock(n.t)}</span>${esc(n.s)}</li>`).join('') || '<li class="muted">Still reading the field.</li>'}</ul>`;
     return `<section class="card gen ${sideCls(s)}">
-      <div class="hd"><div><div class="eyebrow">${esc(CULTURES[s].army)}</div><h3>${title}</h3></div><span class="pill">${esc(g.dead ? 'Fallen' : hidden ? 'Unknown' : you ? 'You' : g.phase)}</span></div>
+      <div class="hd"><div><div class="eyebrow">${esc(C.army)}</div><h3>${title}</h3></div><span class="pill">${esc(g.dead ? 'Fallen' : hidden ? 'Unknown' : you ? 'You' : g.phase)}</span></div>
       ${body}
     </section>`;
   }).join('') + `<p class="foot muted">Generals plan only from what their own men have seen. They never read the true state of the battle.</p>`;
@@ -138,7 +151,7 @@ export function logHTML(log: { t: number; side: number; s: string; key: boolean 
 }
 
 export function reportHTML(r: any, player: number) {
-  const names = ['Rome', 'Macedon'];
+  const names = (r.cultures as number[] || [0, 1]).map(c => CULTURES[c].name);
   const title = r.winner < 0 ? 'A drawn battle' : player >= 0 ? (r.winner === player ? 'Victory' : 'Defeat') : `${names[r.winner]} wins`;
   const sub = r.winner >= 0 && player >= 0 ? `${names[r.winner]} holds the field. ` : '';
   const rows = r.sides.map((s: any, k: number) => `<tr class="${sideCls(k)}"><th>${names[k]}</th><td>${s.total}</td><td>${s.killed}</td><td>${s.fled}</td><td>${s.surrendered}</td><td>${s.standing}</td></tr>`).join('');

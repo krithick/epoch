@@ -195,6 +195,8 @@ export class Terrain {
   // How badly this ground breaks up a formation of this class (1 = not at all)
   disorder(x: number, y: number, cls: Cls): number {
     const gt = this.ground(x, y);
+    if (cls === 'line') cls = 'heavy'; else if (cls === 'light') cls = 'skirm';
+    else if (cls === 'art') return gt === G_FOREST ? 0.4 : gt === G_ROUGH ? 0.7 : gt === G_MARSH ? 0.5 : gt === G_FORD || gt === G_WATER ? 0.5 : 1;
     if (gt === G_FOREST) return cls === 'skirm' ? 0.95 : cls === 'archer' ? 0.9 : cls === 'pike' ? 0.3 : cls === 'heavy' ? 0.62 : cls === 'spear' ? 0.55 : 0.45;
     if (gt === G_ROUGH) return cls === 'skirm' ? 1 : cls === 'archer' ? 0.95 : cls === 'pike' ? 0.42 : cls === 'heavy' ? 0.86 : cls === 'spear' ? 0.72 : 0.7;
     if (gt === G_FORD || gt === G_WATER) return cls === 'skirm' ? 0.8 : 0.5;
@@ -311,6 +313,8 @@ export class Terrain {
 }
 
 function groundCost(gt: number, cls: Cls): number {
+  if (cls === 'line') cls = 'heavy'; else if (cls === 'light') cls = 'skirm';
+  if (cls === 'art') return gt === G_FOREST ? 8 : gt === G_ROUGH ? 3 : gt === G_MARSH ? 6 : gt === G_ROAD ? 0.7 : 1;
   switch (gt) {
     case G_FOREST: return cls === 'pike' ? 7 : cls === 'skirm' ? 1.3 : cls === 'archer' ? 1.5 : cls === 'heavy' ? 2.6 : cls === 'spear' ? 3 : 3.6;
     case G_ROUGH: return cls === 'pike' ? 4.5 : cls === 'skirm' ? 1 : cls === 'archer' ? 1.1 : cls === 'heavy' ? 1.3 : cls === 'spear' ? 1.6 : 1.7;

@@ -7,7 +7,8 @@ type Dest = AudioNode;
 interface NzOpt { type?: BiquadFilterType; f?: number; f2?: number; q?: number; dur: number; g: number; at?: number }
 interface OsOpt { type?: OscillatorType; f: number; f2?: number; glide?: number; dur: number; g: number; at?: number; hold?: number; lp?: number; vib?: number; vd?: number }
 
-const LIMIT: Record<string, number> = { clash: 0.09, shield: 0.12, bow: 0.18, throw: 0.2, volley: 0.9, roar: 3.5, gallop: 1.6, horn: 3, place: 0.05 };
+const LIMIT: Record<string, number> = { clash: 0.09, shield: 0.12, bow: 0.18, throw: 0.2, volley: 0.9, roar: 3.5, gallop: 1.6, horn: 3, place: 0.05,
+  musket: 0.08, rifle: 0.15, cannon: 0.22, canister: 0.22, drum: 2.6, bugle: 3 };
 
 export class BattleAudio {
   on = false;
@@ -63,6 +64,8 @@ export class BattleAudio {
   /** A sound from the simulation at world position (x, y). */
   event(s: string, x: number, y: number, n: number, cam: { x: number; y: number; z: number }, viewW: number) {
     if (s === 'clash' || s === 'shield') this.intensity += n;
+    else if (s === 'musket' || s === 'rifle') this.intensity += n * 0.6;
+    else if (s === 'cannon' || s === 'canister') this.intensity += 6;
     if (!this.on || !this.ac || this.ac.state !== 'running') return;
     const now = this.ac.currentTime;
     if (now - (this.lastAt[s] || 0) < (LIMIT[s] ?? 0.2)) return;
@@ -71,13 +74,15 @@ export class BattleAudio {
     const height = 30 + 900 / Math.max(0.5, cam.z);
     const dx = x - cam.x, dy = y - cam.y;
     const dist = Math.hypot(dx, dy, height);
-    let vol = Math.min(1, 60 / dist) * Math.min(2.2, 0.6 + Math.log2(1 + n) * 0.5);
+    // guns are heard much further away than swords
+    const loud = s === 'cannon' || s === 'canister' ? 4 : s === 'musket' || s === 'rifle' ? 1.6 : 1;
+    let vol = Math.min(1, 60 * loud / dist) * Math.min(2.2, 0.6 + Math.log2(1 + n) * 0.5) / Math.sqrt(loud);
     if (vol < 0.04) return;
     this.lastAt[s] = now;
     const pan = Math.max(-0.9, Math.min(0.9, dx * cam.z / (viewW * 0.6)));
     const delay = Math.min(1.2, Math.hypot(dx, dy) / 343);
     const cutoff = Math.max(700, 16000 * Math.min(1, 50 / dist));
-    this.play(s, vol, pan, delay, cutoff);
+    this.play(s, vol, pan, delay, cutoff, n);
   }
 
   /** Sounds that do not come from a place on the field (UI and signals). */
@@ -89,7 +94,7 @@ export class BattleAudio {
     this.play(s, vol, 0, 0, 18000);
   }
 
-  private play(s: string, vol: number, pan: number, delay: number, cutoff: number) {
+  private play(s: string, vol: number, pan: number, delay: number, cutoff: number, n = 1) {
     const a = this.ac!; const t = a.currentTime + 0.02 + delay;
     const g = a.createGain(); g.gain.value = vol;
     const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff;
@@ -144,6 +149,48 @@ export class BattleAudio {
         this.nz(g, t, { type: 'bandpass', f: 1400, q: 1.5, dur: 0.06, g: 0.35, at: 0.002 });
         this.os(g, t, { f: 260, f2: 180, dur: 0.07, g: 0.25, at: 0.002 });
         len = 0.15; break;
+      case 'musket': {
+        // one crack per shot, up to a dozen: a single shot, a ragged fire, or a volley that tears the air
+        const k = Math.min(12, Math.max(1, Math.round(n))), spread = k > 6 ? 0.18 : 0.45;
+        for (let i = 0; i < k; i++) {
+          const d = R() * spread;
+          this.nz(g, t + d, { f: 2400, f2: 260, dur: 0.4, g: 0.42 / Math.sqrt(k * 0.5), at: 0.002 });
+          this.os(g, t + d, { f: 95, f2: 42, dur: 0.22, g: 0.35 / Math.sqrt(k * 0.5) });
+        }
+        if (k > 4) this.nz(g, t + 0.15, { f: 500, dur: 1.8, g: 0.08, at: 0.25 });       // the roll echoing off the hills
+        len = 2; break;
+      }
+      case 'rifle':
+        this.nz(g, t, { type: 'highpass', f: 1800, dur: 0.12, g: 0.4, at: 0.001 });
+        this.nz(g, t, { f: 3000, f2: 400, dur: 0.5, g: 0.35, at: 0.002 });
+        this.os(g, t, { f: 120, f2: 50, dur: 0.18, g: 0.3 });
+        len = 0.7; break;
+      case 'cannon':
+        this.os(g, t, { f: 68, f2: 26, dur: 1.6, g: 0.85, at: 0.004 });
+        this.nz(g, t, { f: 900, f2: 110, dur: 2.4, g: 0.75, at: 0.003 });
+        this.nz(g, t + 0.38, { f: 300, dur: 1.8, g: 0.22, at: 0.05 });
+        this.nz(g, t + 0.95, { f: 190, dur: 1.6, g: 0.1, at: 0.1 });
+        len = 3; break;
+      case 'canister':
+        // the same boom, and the hiss of a tin of musket balls tearing through the air
+        this.os(g, t, { f: 72, f2: 30, dur: 1.2, g: 0.8, at: 0.004 });
+        this.nz(g, t, { f: 1100, f2: 140, dur: 1.8, g: 0.7, at: 0.003 });
+        this.nz(g, t + 0.03, { type: 'bandpass', f: 4200, f2: 1600, q: 0.8, dur: 0.45, g: 0.3, at: 0.01 });
+        for (let i = 0; i < 6; i++) this.nz(g, t + 0.12 + R() * 0.3, { type: 'highpass', f: 2500, dur: 0.04, g: 0.15 });
+        len = 2.2; break;
+      case 'drum':
+        // the pas de charge: "rum-dum, rum-dum, rummadum-dum-dum"
+        [0, 0.2, 0.5, 0.7, 1.0, 1.1, 1.2, 1.4, 1.6].forEach((d, i) => {
+          const acc = i === 0 || i === 2 || i === 4;
+          this.os(g, t + d, { f: acc ? 210 : 185, f2: 120, dur: 0.12, g: acc ? 0.3 : 0.2, at: 0.002 });
+          this.nz(g, t + d, { type: 'bandpass', f: 2600, q: 0.9, dur: 0.1, g: acc ? 0.35 : 0.24, at: 0.002 });
+        });
+        len = 2; break;
+      case 'bugle': {
+        let tt = t;
+        [[3, 0.22], [4, 0.22], [5, 0.22], [6, 0.55], [5, 0.22], [6, 0.8]].forEach(q => { this.os(g, tt, { type: 'sawtooth', f: 116.5 * q[0], dur: q[1], hold: q[1] * 0.6, g: 0.1, at: 0.03, lp: 2200, vib: 5, vd: 3 }); tt += q[1] + 0.04; });
+        len = 2.6; break;
+      }
       case 'tick':
         this.os(g, t, { type: 'triangle', f: 880, dur: 0.05, g: 0.12, at: 0.002 });
         len = 0.1; break;

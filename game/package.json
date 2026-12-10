@@ -2,7 +2,7 @@
   "name": "epoch-prototype",
   "version": "0.1.0",
   "private": true,
-  "description": "Epoch 2D prototype: Classical era tabletop battle simulator with layered AI",
+  "description": "Epoch 2D prototype: tabletop battle simulator with layered AI, Classical Age and Musket and Line",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

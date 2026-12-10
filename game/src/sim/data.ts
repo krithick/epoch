@@ -1,4 +1,4 @@
-// Shared constants and unit data for the Classical-era prototype.
+// Shared constants and unit data for every era: Classical Age and Musket and Line.
 // Everything here is plain data so the simulation stays deterministic and testable.
 
 export const DT = 0.1;              // simulation step, seconds (10 Hz)
@@ -21,13 +21,18 @@ export const SCORE_LABELS = ['Keep formation', 'Fight', 'Shoot', 'Brace', 'Shiel
 
 // Poses for the renderer
 export const P_IDLE = 0, P_WALK = 1, P_ATTACK = 2, P_SHOOT = 3, P_THROW = 4, P_BRACE = 5,
-  P_COVER = 6, P_FLEE = 7, P_DEAD = 8, P_SURRENDER = 9, P_HIT = 10, P_CHARGE = 11;
+  P_COVER = 6, P_FLEE = 7, P_DEAD = 8, P_SURRENDER = 9, P_HIT = 10, P_CHARGE = 11, P_RELOAD = 12, P_PRONE = 13;
 
 // Soldier ranks
 export const R_SOLDIER = 0, R_OFFICER = 1, R_STANDARD = 2, R_MUSICIAN = 3, R_GENERAL = 4;
 
 // Projectile kinds
-export const K_ARROW = 0, K_JAVELIN = 1, K_PILUM = 2;
+export const K_ARROW = 0, K_JAVELIN = 1, K_PILUM = 2, K_MUSKET = 3, K_RIFLE = 4, K_BALL = 5;
+export const isGunpowder = (k: number) => k === K_MUSKET || k === K_RIFLE;
+
+// Formations for units that can change them (musket-era infantry)
+export const F_LINE = 0, F_COLUMN = 1, F_SQUARE = 2;
+export const FORM_NAMES = ['Line', 'Column', 'Square'];
 
 // Unit states
 export const U_READY = 0, U_MOVING = 1, U_ENGAGED = 2, U_ROUTING = 3, U_RALLYING = 4, U_SHATTERED = 5, U_GONE = 6;
@@ -35,19 +40,28 @@ export const UNIT_STATE_NAMES = ['Ready', 'Moving', 'Fighting', 'Routing', 'Rall
 
 // Causes of stress, tracked per unit so battle reports can explain why a unit broke
 export const C_LOSSES = 0, C_FLANK = 1, C_MISSILES = 2, C_LEADER = 3, C_ROUT = 4, C_FATIGUE = 5,
-  C_CHARGE = 6, C_OUTNUMBERED = 7, C_PIKES = 8;
+  C_CHARGE = 6, C_OUTNUMBERED = 7, C_PIKES = 8, C_GUNS = 9, C_MUSKETRY = 10, C_STRANGE = 11;
 export const CAUSE_NAMES = ['heavy losses', 'attacked in the flank or rear', 'missile fire',
-  'its leader was killed', 'nearby units broke', 'exhaustion', 'a cavalry charge',
-  'being outnumbered', 'a wall of pikes it could not reach'];
-export const N_CAUSES = 9;
+  'its leader was killed', 'nearby units broke', 'exhaustion', 'a charge',
+  'being outnumbered', 'a wall of pikes it could not reach', 'artillery fire', 'musketry',
+  'weapons from an age it had never seen'];
+export const N_CAUSES = 12;
 
-export type Cls = 'heavy' | 'pike' | 'spear' | 'skirm' | 'archer' | 'cav' | 'cmd';
-export const lightTroops = (c: string) => c === 'skirm' || c === 'archer';
+// heavy/pike/spear: close-order foot of the Classical Age. line: musket infantry that forms line,
+// column or square. light: skirmishers with muskets or rifles. art: a battery of guns and its crew.
+export type Cls = 'heavy' | 'pike' | 'spear' | 'skirm' | 'archer' | 'cav' | 'cmd' | 'line' | 'light' | 'art';
+export const lightTroops = (c: string) => c === 'skirm' || c === 'archer' || c === 'light';
+export const mainFoot = (c: string) => c === 'heavy' || c === 'pike' || c === 'spear' || c === 'line';
 
 export interface Ranged {
   kind: number; range: number; minRange: number; interval: number; ammo: number;
   speed: number; dmg: number; spread: number; volley: boolean;
+  // gunpowder weapons are resolved as hit-or-miss shots: chance = acc * exp(-distance / falloff)
+  acc?: number; falloff?: number; fireRanks?: number;
 }
+
+// A battery: n guns, each served by a crew. Round shot out to range, canister inside canister range.
+export interface GunSpec { n: number; crew: number; spacing: number; range: number; canister: number; reload: number; dmg: number; name: string }
 
 export interface UType {
   key: string; name: string; plural: string; culture: number; cls: Cls; mounted: boolean;
@@ -58,17 +72,49 @@ export interface UType {
   spacing: number; rowGap: number; files: number; ranks: number; jitter: number;
   courage: number; discipline: number; skill: number; mass: number; radius: number;
   brace: boolean; ranged?: Ranged;
+  long?: number;          // length of a long weapon the renderer draws (pike, spear, lance), metres
+  forms?: boolean;        // can change between line, column and square
+  gun?: GunSpec;
   sprite: number; desc: string;
 }
 
-export const CULTURES = [
-  { key: 'rome', name: 'Rome', army: 'Roman legion', color: '#9c2a1c', light: '#d86a4e', dark: '#5c1209' },
-  { key: 'macedon', name: 'Macedon', army: 'Macedonian army', color: '#23508f', light: '#6f9bd8', dark: '#102a52' },
+export interface Culture {
+  key: string; name: string; adj: string; army: string; era: number; color: string; light: string; dark: string;
+  general: string; pitch: string;
+}
+export const CULTURES: Culture[] = [
+  { key: 'rome', name: 'Rome', adj: 'Roman', army: 'Roman legion', era: 0, color: '#9c2a1c', light: '#d86a4e', dark: '#5c1209',
+    general: 'The consul', pitch: 'Three flexible lines, pila and the triarii in reserve. Weak in cavalry.' },
+  { key: 'macedon', name: 'Macedon', adj: 'Macedonian', army: 'Macedonian army', era: 0, color: '#23508f', light: '#6f9bd8', dark: '#102a52',
+    general: 'The strategos', pitch: 'The phalanx is unbreakable from the front. Companion cavalry is the hammer.' },
+  { key: 'britain', name: 'Britain', adj: 'British', army: 'British army', era: 1, color: '#a3201a', light: '#e0674e', dark: '#5e0f0a',
+    general: 'The general', pitch: 'A thin red line that holds its fire, volleys at close range, then charges. Forms square against cavalry.' },
+  { key: 'france', name: 'France', adj: 'French', army: 'French army', era: 1, color: '#1f3f8f', light: '#7095dd', dark: '#0e2152',
+    general: 'The marshal', pitch: 'A grand battery, a cloud of skirmishers, columns with drums beating, cuirassiers and the Old Guard.' },
+];
+
+export const ERAS = [
+  { key: 'classical', name: 'Classical Age', years: 'c. 200 BC' },
+  { key: 'musket', name: 'Musket and Line', years: '1808 to 1815' },
+];
+
+// Which armies meet. Side 0 deploys at the south edge, side 1 at the north.
+export const MATCHUPS = [
+  { key: 'musket', cultures: [2, 3], title: 'Line against column', era: 'Musket and Line',
+    lede: 'Redcoats against Napoleon\'s army. Muskets that take 20 seconds to reload, smoke that hides the field, round shot that ploughs through ranks, and squares against cavalry.' },
+  { key: 'classical', cultures: [0, 1], title: 'Legion against phalanx', era: 'Classical Age',
+    lede: 'A Roman legion against a Macedonian phalanx: pila, sarissas, line relief and cavalry on the wings.' },
+  { key: 'clash-rf', cultures: [0, 3], title: 'Legion against muskets', era: 'Clash of eras',
+    lede: 'Rome meets the Grande Armée. The legionaries have never heard a musket: watch them learn what it means.' },
+  { key: 'clash-bm', cultures: [2, 1], title: 'Redcoats against the phalanx', era: 'Clash of eras',
+    lede: 'A British line against a wall of six-metre pikes, with Companion cavalry riding at squares.' },
 ];
 
 const base = {
   chargeMult: 1.2, jitter: 0.1, brace: false, mounted: false, radius: 0.38, chargeSpd: 0,
 };
+const musket = (o: Partial<Ranged>): Ranged => ({ kind: K_MUSKET, range: 110, minRange: 0, interval: 20, ammo: 40, speed: 0, dmg: 115, spread: 0,
+  volley: true, acc: 0.3, falloff: 42, fireRanks: 2, ...o });
 
 export const TYPES: UType[] = [
   { ...base, key: 'velites', name: 'Veles', plural: 'Velites', culture: 0, cls: 'skirm',
@@ -89,33 +135,33 @@ export const TYPES: UType[] = [
     courage: 0.8, discipline: 0.84, skill: 0.65, mass: 1.0,
     ranged: { kind: K_PILUM, range: 17, minRange: 4, interval: 3, ammo: 1, speed: 17, dmg: 70, spread: 0.045, volley: true },
     sprite: 2, desc: 'The second line: experienced men in their prime. They relieve the hastati when the first line tires.' },
-  { ...base, key: 'triarii', name: 'Triarius', plural: 'Triarii', culture: 0, cls: 'spear',
+  { ...base, key: 'triarii', long: 1.9, name: 'Triarius', plural: 'Triarii', culture: 0, cls: 'spear',
     hp: 110, armor: 0.42, shield: 0.6, reach: 2.6, ranksStrike: 2, meleeInterval: 1.5, meleeHit: 0.23, meleeDmg: 36,
     walk: 1.2, run: 3.1, spacing: 1.25, rowGap: 1.4, files: 8, ranks: 3,
     courage: 0.92, discipline: 0.92, skill: 0.72, mass: 1.1, brace: true,
     sprite: 3, desc: 'Veteran spearmen, the last reserve. "It has come to the triarii" meant the battle hung by a thread.' },
-  { ...base, key: 'equites', name: 'Eques', plural: 'Equites', culture: 0, cls: 'cav', mounted: true,
+  { ...base, key: 'equites', long: 2.7, name: 'Eques', plural: 'Equites', culture: 0, cls: 'cav', mounted: true,
     hp: 120, armor: 0.25, shield: 0.35, reach: 2.4, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.27, meleeDmg: 40,
     chargeMult: 1.8, walk: 2.4, run: 5.5, chargeSpd: 8.5, spacing: 2.5, rowGap: 3.4, files: 8, ranks: 3, jitter: 0.25,
     courage: 0.62, discipline: 0.6, skill: 0.55, mass: 2.5, radius: 0.8,
     sprite: 4, desc: 'Roman citizen cavalry. Brave but few; they win by catching an enemy in the flank or rear.' },
-  { ...base, key: 'socii', name: 'Allied horseman', plural: 'Allied horse', culture: 0, cls: 'cav', mounted: true,
+  { ...base, key: 'socii', long: 2.7, name: 'Allied horseman', plural: 'Allied horse', culture: 0, cls: 'cav', mounted: true,
     hp: 120, armor: 0.22, shield: 0.35, reach: 2.4, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.27, meleeDmg: 40,
     chargeMult: 1.7, walk: 2.4, run: 5.6, chargeSpd: 8.6, spacing: 2.5, rowGap: 3.4, files: 8, ranks: 3, jitter: 0.25,
     courage: 0.64, discipline: 0.58, skill: 0.56, mass: 2.5, radius: 0.8,
     sprite: 4, desc: 'Cavalry raised from Rome\'s Italian allies, the socii. Most of a consular army\'s horse came from them.' },
-  { ...base, key: 'rgeneral', name: 'Consul', plural: 'Consul and lictors', culture: 0, cls: 'cmd', mounted: true,
+  { ...base, key: 'rgeneral', long: 2.7, name: 'Consul', plural: 'Consul and lictors', culture: 0, cls: 'cmd', mounted: true,
     hp: 140, armor: 0.45, shield: 0.4, reach: 2.2, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.3, meleeDmg: 40,
     chargeMult: 1.5, walk: 2.4, run: 5.5, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
     courage: 0.95, discipline: 0.95, skill: 0.75, mass: 2.5, radius: 0.8,
     sprite: 5, desc: 'The consul and his mounted guard. Orders leave here by courier.' },
 
-  { ...base, key: 'phalangites', name: 'Phalangite', plural: 'Phalangites', culture: 1, cls: 'pike',
+  { ...base, key: 'phalangites', long: 4.6, name: 'Phalangite', plural: 'Phalangites', culture: 1, cls: 'pike',
     hp: 100, armor: 0.25, shield: 0.35, reach: 5.6, ranksStrike: 4, meleeInterval: 1.5, meleeHit: 0.2, meleeDmg: 34,
     walk: 1.15, run: 2.8, spacing: 1.0, rowGap: 1.1, files: 16, ranks: 5, jitter: 0.05,
     courage: 0.7, discipline: 0.72, skill: 0.5, mass: 1.0, radius: 0.36, brace: true,
     sprite: 6, desc: 'Pikemen with the six-metre sarissa. Five ranks of points make the front almost unbreakable, but the block is slow to turn and falls apart on broken ground.' },
-  { ...base, key: 'hypaspists', name: 'Hypaspist', plural: 'Hypaspists', culture: 1, cls: 'spear',
+  { ...base, key: 'hypaspists', long: 1.9, name: 'Hypaspist', plural: 'Hypaspists', culture: 1, cls: 'spear',
     hp: 105, armor: 0.35, shield: 0.62, reach: 2.6, ranksStrike: 2, meleeInterval: 1.35, meleeHit: 0.25, meleeDmg: 36,
     walk: 1.3, run: 3.3, spacing: 1.05, rowGap: 1.15, files: 10, ranks: 4,
     courage: 0.86, discipline: 0.86, skill: 0.7, mass: 1.1, brace: true,
@@ -132,21 +178,102 @@ export const TYPES: UType[] = [
     courage: 0.48, discipline: 0.6, skill: 0.6, mass: 0.6, radius: 0.34,
     ranged: { kind: K_ARROW, range: 150, minRange: 10, interval: 5.5, ammo: 22, speed: 44, dmg: 46, spread: 0.035, volley: true },
     sprite: 9, desc: 'Hired Cretan bowmen. They shoot in volleys on command and run from anything that reaches them.' },
-  { ...base, key: 'companions', name: 'Companion', plural: 'Companion cavalry', culture: 1, cls: 'cav', mounted: true,
+  { ...base, key: 'companions', long: 2.7, name: 'Companion', plural: 'Companion cavalry', culture: 1, cls: 'cav', mounted: true,
     hp: 130, armor: 0.38, shield: 0.0, reach: 3.0, ranksStrike: 1, meleeInterval: 1.25, meleeHit: 0.3, meleeDmg: 44,
     chargeMult: 2.0, walk: 2.4, run: 5.6, chargeSpd: 9, spacing: 2.5, rowGap: 3.4, files: 8, ranks: 3, jitter: 0.25,
     courage: 0.8, discipline: 0.7, skill: 0.7, mass: 2.8, radius: 0.8,
     sprite: 10, desc: 'The king\'s heavy shock cavalry with the xyston lance. The hammer of the Macedonian army.' },
-  { ...base, key: 'thessalians', name: 'Thessalian', plural: 'Thessalian horse', culture: 1, cls: 'cav', mounted: true,
+  { ...base, key: 'thessalians', long: 2.7, name: 'Thessalian', plural: 'Thessalian horse', culture: 1, cls: 'cav', mounted: true,
     hp: 120, armor: 0.28, shield: 0.0, reach: 2.6, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.27, meleeDmg: 40,
     chargeMult: 1.7, walk: 2.4, run: 5.6, chargeSpd: 8.8, spacing: 2.5, rowGap: 3.4, files: 8, ranks: 3, jitter: 0.25,
     courage: 0.68, discipline: 0.62, skill: 0.6, mass: 2.6, radius: 0.8,
     sprite: 11, desc: 'Allied cavalry from the Thessalian plain, posted to hold the left wing.' },
-  { ...base, key: 'mgeneral', name: 'Strategos', plural: 'Strategos and guard', culture: 1, cls: 'cmd', mounted: true,
+  { ...base, key: 'mgeneral', long: 2.7, name: 'Strategos', plural: 'Strategos and guard', culture: 1, cls: 'cmd', mounted: true,
     hp: 140, armor: 0.45, shield: 0.0, reach: 2.6, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.3, meleeDmg: 42,
     chargeMult: 1.5, walk: 2.4, run: 5.6, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
     courage: 0.95, discipline: 0.95, skill: 0.75, mass: 2.6, radius: 0.8,
     sprite: 12, desc: 'The strategos and his guard. Orders leave here by courier.' },
+  // ---------- Musket and Line: Britain ----------
+  { ...base, key: 'redcoats', name: 'Redcoat', plural: 'Line infantry', culture: 2, cls: 'line', forms: true,
+    hp: 100, armor: 0, shield: 0, reach: 1.9, ranksStrike: 1, meleeInterval: 1.6, meleeHit: 0.2, meleeDmg: 40,
+    walk: 1.2, run: 3.0, spacing: 0.95, rowGap: 1.15, files: 32, ranks: 2, jitter: 0.06,
+    courage: 0.74, discipline: 0.86, skill: 0.58, mass: 1.0,
+    ranged: musket({ acc: 0.3, interval: 20 }),
+    sprite: 14, desc: 'Redcoats of a line battalion, two ranks deep so that every musket can fire. Drilled to hold their fire, deliver a volley at close range, then go in with the bayonet.' },
+  { ...base, key: 'guards', name: 'Guardsman', plural: 'Foot Guards', culture: 2, cls: 'line', forms: true,
+    hp: 105, armor: 0, shield: 0, reach: 1.9, ranksStrike: 1, meleeInterval: 1.5, meleeHit: 0.23, meleeDmg: 42,
+    walk: 1.2, run: 3.0, spacing: 0.95, rowGap: 1.15, files: 32, ranks: 2, jitter: 0.05,
+    courage: 0.88, discipline: 0.93, skill: 0.66, mass: 1.0,
+    ranged: musket({ acc: 0.32, interval: 19 }),
+    sprite: 15, desc: 'The Foot Guards: the steadiest battalion in the army, kept back for the moment the line is in danger.' },
+  { ...base, key: 'rifles', name: 'Rifleman', plural: 'Riflemen', culture: 2, cls: 'light',
+    hp: 95, armor: 0, shield: 0, reach: 1.6, ranksStrike: 1, meleeInterval: 1.7, meleeHit: 0.18, meleeDmg: 34,
+    walk: 1.4, run: 3.6, spacing: 3.2, rowGap: 3.2, files: 12, ranks: 2, jitter: 0.55,
+    courage: 0.66, discipline: 0.75, skill: 0.78, mass: 0.8, radius: 0.36,
+    ranged: { kind: K_RIFLE, range: 200, minRange: 0, interval: 30, ammo: 50, speed: 0, dmg: 115, spread: 0, volley: false, acc: 0.3, falloff: 95, fireRanks: 2 },
+    sprite: 16, desc: 'Green-jacketed riflemen in open order. The Baker rifle is slow to load but hits at nearly twice musket range. They hunt officers and gunners.' },
+  { ...base, key: 'hdragoons', name: 'Dragoon', plural: 'Heavy dragoons', culture: 2, cls: 'cav', mounted: true,
+    hp: 125, armor: 0.05, shield: 0, reach: 2.2, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.28, meleeDmg: 46,
+    chargeMult: 1.9, walk: 2.2, run: 5.4, chargeSpd: 9, spacing: 1.8, rowGap: 3.4, files: 12, ranks: 2, jitter: 0.2,
+    courage: 0.74, discipline: 0.5, skill: 0.6, mass: 2.9, radius: 0.8,
+    sprite: 17, desc: 'Big men on big horses with heavy sabres. Their charge is terrible, but British cavalry is famous for galloping on after a victory until it is cut to pieces.' },
+  { ...base, key: 'ldragoons', name: 'Light dragoon', plural: 'Light dragoons', culture: 2, cls: 'cav', mounted: true,
+    hp: 115, armor: 0, shield: 0, reach: 2.2, ranksStrike: 1, meleeInterval: 1.25, meleeHit: 0.27, meleeDmg: 40,
+    chargeMult: 1.6, walk: 2.4, run: 5.8, chargeSpd: 9.4, spacing: 1.8, rowGap: 3.4, files: 12, ranks: 2, jitter: 0.2,
+    courage: 0.66, discipline: 0.62, skill: 0.6, mass: 2.4, radius: 0.8,
+    sprite: 18, desc: 'Light cavalry for scouting, screening and chasing. Quick, but no match for cuirassiers head-on.' },
+  { ...base, key: 'rartillery', name: 'Gunner', plural: 'Foot artillery', culture: 2, cls: 'art',
+    hp: 95, armor: 0, shield: 0, reach: 1.2, ranksStrike: 1, meleeInterval: 1.7, meleeHit: 0.14, meleeDmg: 26,
+    walk: 1.6, run: 3.4, spacing: 2, rowGap: 1.4, files: 18, ranks: 1, jitter: 0.08,
+    courage: 0.68, discipline: 0.8, skill: 0.65, mass: 1.0,
+    gun: { n: 3, crew: 6, spacing: 14, range: 330, canister: 95, reload: 18, dmg: 170, name: '9-pounder' },
+    sprite: 19, desc: 'A battery of three 9-pounders. Round shot ploughs through formations at long range. Close in, the guns fire canister: a tin of musket balls that turns each gun into a giant shotgun.' },
+  { ...base, key: 'bgeneral', name: 'General', plural: 'General and staff', culture: 2, cls: 'cmd', mounted: true,
+    hp: 140, armor: 0, shield: 0, reach: 2.2, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.28, meleeDmg: 40,
+    chargeMult: 1.4, walk: 2.4, run: 5.5, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
+    courage: 0.95, discipline: 0.95, skill: 0.75, mass: 2.6, radius: 0.8,
+    sprite: 20, desc: 'The general and his staff. Orders leave here with galloping aides-de-camp.' },
+
+  // ---------- Musket and Line: France ----------
+  { ...base, key: 'ligne', name: 'Fusilier', plural: 'Line infantry', culture: 3, cls: 'line', forms: true,
+    hp: 100, armor: 0, shield: 0, reach: 1.9, ranksStrike: 1, meleeInterval: 1.6, meleeHit: 0.21, meleeDmg: 40,
+    walk: 1.3, run: 3.1, spacing: 0.95, rowGap: 1.1, files: 22, ranks: 3, jitter: 0.06,
+    courage: 0.73, discipline: 0.74, skill: 0.52, mass: 1.0,
+    ranged: musket({ acc: 0.27, interval: 21, falloff: 40 }),
+    sprite: 21, desc: 'French line infantry, three ranks deep. They attack in column to the drums of the pas de charge, trusting speed and dash over firepower.' },
+  { ...base, key: 'oldguard', name: 'Grenadier', plural: 'Old Guard', culture: 3, cls: 'line', forms: true,
+    hp: 108, armor: 0, shield: 0, reach: 1.9, ranksStrike: 1, meleeInterval: 1.45, meleeHit: 0.25, meleeDmg: 44,
+    walk: 1.3, run: 3.1, spacing: 0.95, rowGap: 1.1, files: 20, ranks: 3, jitter: 0.04,
+    courage: 0.95, discipline: 0.95, skill: 0.72, mass: 1.05,
+    ranged: musket({ acc: 0.3, interval: 19 }),
+    sprite: 22, desc: 'Grenadiers of the Old Guard in tall bearskins, veterans of twenty battles. They go in only when the battle hangs in the balance.' },
+  { ...base, key: 'voltigeurs', name: 'Voltigeur', plural: 'Voltigeurs', culture: 3, cls: 'light',
+    hp: 95, armor: 0, shield: 0, reach: 1.8, ranksStrike: 1, meleeInterval: 1.6, meleeHit: 0.19, meleeDmg: 36,
+    walk: 1.45, run: 3.7, spacing: 3.0, rowGap: 3.0, files: 12, ranks: 2, jitter: 0.55,
+    courage: 0.66, discipline: 0.66, skill: 0.62, mass: 0.8, radius: 0.36,
+    ranged: musket({ acc: 0.28, falloff: 48, range: 120, volley: false, ammo: 50 }),
+    sprite: 23, desc: 'Light infantry who swarm ahead of the columns in a loose screen, sniping at officers and gunners.' },
+  { ...base, key: 'cuirassiers', name: 'Cuirassier', plural: 'Cuirassiers', culture: 3, cls: 'cav', mounted: true,
+    hp: 130, armor: 0.32, shield: 0, reach: 2.3, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.29, meleeDmg: 47,
+    chargeMult: 2.0, walk: 2.2, run: 5.2, chargeSpd: 8.7, spacing: 1.8, rowGap: 3.4, files: 12, ranks: 2, jitter: 0.18,
+    courage: 0.84, discipline: 0.76, skill: 0.66, mass: 3.1, radius: 0.8,
+    sprite: 24, desc: 'Heavy cavalry in steel breastplates and helmets. Nothing on the field hits harder, but no horse will ride into a steady square.' },
+  { ...base, key: 'lancers', name: 'Lancer', plural: 'Lancers', culture: 3, cls: 'cav', mounted: true, long: 2.9,
+    hp: 118, armor: 0, shield: 0, reach: 3.0, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.28, meleeDmg: 44,
+    chargeMult: 2.1, walk: 2.4, run: 5.7, chargeSpd: 9.2, spacing: 1.8, rowGap: 3.4, files: 12, ranks: 2, jitter: 0.2,
+    courage: 0.78, discipline: 0.7, skill: 0.65, mass: 2.6, radius: 0.8,
+    sprite: 25, desc: 'Lancers with a three-metre lance: deadly against infantry caught out of square, and against men who run.' },
+  { ...base, key: 'fartillery', name: 'Gunner', plural: 'Foot artillery', culture: 3, cls: 'art',
+    hp: 95, armor: 0, shield: 0, reach: 1.2, ranksStrike: 1, meleeInterval: 1.7, meleeHit: 0.14, meleeDmg: 26,
+    walk: 1.6, run: 3.4, spacing: 2, rowGap: 1.4, files: 24, ranks: 1, jitter: 0.08,
+    courage: 0.7, discipline: 0.8, skill: 0.66, mass: 1.0,
+    gun: { n: 4, crew: 6, spacing: 12, range: 340, canister: 100, reload: 19, dmg: 190, name: '12-pounder' },
+    sprite: 26, desc: 'A battery of four 12-pounders, the emperor\'s "beautiful daughters". Massed into a grand battery, they are meant to smash a hole in the enemy line.' },
+  { ...base, key: 'fgeneral', name: 'Marshal', plural: 'Marshal and staff', culture: 3, cls: 'cmd', mounted: true,
+    hp: 140, armor: 0, shield: 0, reach: 2.2, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.28, meleeDmg: 40,
+    chargeMult: 1.4, walk: 2.4, run: 5.5, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
+    courage: 0.95, discipline: 0.95, skill: 0.75, mass: 2.6, radius: 0.8,
+    sprite: 27, desc: 'The marshal and his staff. Orders leave here with galloping aides-de-camp.' },
 ];
 
 export const TYPE_INDEX: Record<string, number> = {};
@@ -154,8 +281,8 @@ TYPES.forEach((t, i) => { TYPE_INDEX[t.key] = i; });
 
 // Roles the general assigns at deployment
 export const ROLE_SCREEN = 0, ROLE_LINE1 = 1, ROLE_LINE2 = 2, ROLE_RESERVE = 3, ROLE_WING_L = 4,
-  ROLE_WING_R = 5, ROLE_CMD = 6, ROLE_RESTING = 7;
-export const ROLE_NAMES = ['Screen', 'First line', 'Second line', 'Reserve', 'Left wing', 'Right wing', 'Command', 'Resting'];
+  ROLE_WING_R = 5, ROLE_CMD = 6, ROLE_RESTING = 7, ROLE_GUNS = 8;
+export const ROLE_NAMES = ['Screen', 'First line', 'Second line', 'Reserve', 'Left wing', 'Right wing', 'Command', 'Resting', 'Artillery'];
 
 export const MAP_KINDS = ['random', 'plain', 'hills', 'riverflank', 'crossing', 'forest'];
 export const MAP_KIND_NAMES: Record<string, string> = {

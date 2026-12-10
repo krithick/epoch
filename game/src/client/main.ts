@@ -45,14 +45,15 @@ const R = new Renderer(cv);
 const audio = new BattleAudio();
 let st: Static | null = null;
 let cur: Snap | null = null;
-let cfg: StartCfg = { seed: 1, kind: 'plain', player: -1, couriers: true, speed: 1 };
+let match = D.MATCHUPS[0];
+let cfg: StartCfg = { seed: 1, kind: 'plain', player: -1, couriers: true, speed: 1, cultures: match.cultures };
 let seedText = '';
 let player = -1;
 let phase = 'battle';
 let ended = false;
 let speed = 1, paused = false;
 let follow = false;
-let orderMode: '' | 'move' | 'attack' = '';
+let orderMode: '' | 'move' | 'attack' | 'charge' = '';
 let gens: UI.GenState[] = [];
 let log: { t: number; side: number; s: string; key: boolean }[] = [];
 let tab = 'inspect';
@@ -74,6 +75,7 @@ function onMsg(m: any) {
     $<HTMLSelectElement>('view').disabled = player >= 0;
     R.deployZone = null;
     dirtyPanel = true;
+    sideLabels();
     updateHeader();
   } else if (m.type === 'snap') {
     const s = m as Snap;
@@ -117,10 +119,18 @@ function start(c: StartCfg) {
 }
 
 // ---------------- header, balance, orders ----------------
+const cultureOf = (side: number) => D.CULTURES[(st ? st.cultures : cfg.cultures)[side]];
 function updateHeader() {
   const kind = st ? MAP_KIND_NAMES[st.kind] || st.kind : '';
-  const mode = player < 0 ? 'Watching the AI' : player === 0 ? 'You command Rome' : 'You command Macedon';
-  $('sub').textContent = `${mode} · ${kind} · seed ${seedText || cfg.seed}`;
+  const mode = player < 0 ? 'Watching the AI' : `You command ${cultureOf(player).name}`;
+  $('sub').textContent = `${cultureOf(0).name} against ${cultureOf(1).name} · ${mode} · ${kind} · seed ${seedText || cfg.seed}`;
+}
+// names in the header controls follow the armies on the table
+function sideLabels() {
+  for (let s = 0; s < 2; s++) {
+    const c = cultureOf(s);
+    $(`bn${s}`).textContent = c.name; $(`v${s}`).textContent = `What ${c.name} knows`; $(`o${s}`).textContent = `${c.adj} threat map`;
+  }
 }
 
 function updateBalance() {
@@ -147,7 +157,12 @@ function updateOrders() {
   $('orders').hidden = !show;
   if (!show) { setOrderMode(''); return; }
   const T = TYPES[st!.units[R.selUnit].ti];
-  $('oAttack').textContent = T.ranged && T.ranged.range > 20 ? 'Shoot at…' : 'Attack…';
+  $('oAttack').textContent = T.gun ? 'Target…' : T.cls === 'line' ? 'Fire on…' : T.mounted ? 'Charge…' : T.ranged && T.ranged.range > 20 ? 'Shoot at…' : 'Attack…';
+  $('oDrill').hidden = !T.forms;
+  if (T.forms && cur) {
+    const f = cur.un[R.selUnit * UN + 20];
+    for (const id of ['oLine', 'oColumn', 'oSquare']) $(id).setAttribute('aria-pressed', String(+$(id).dataset.form! === f));
+  }
   $('oEta').textContent = courierEta(R.selUnit);
 }
 
@@ -168,12 +183,13 @@ function courierEta(uid: number) {
   return `A courier needs about ${Math.round(d / 9.5)} s to reach them.`;
 }
 
-function setOrderMode(m: '' | 'move' | 'attack') {
+function setOrderMode(m: '' | 'move' | 'attack' | 'charge') {
   orderMode = m;
   $('oMove').setAttribute('aria-pressed', String(m === 'move'));
   $('oAttack').setAttribute('aria-pressed', String(m === 'attack'));
+  $('oCharge').setAttribute('aria-pressed', String(m === 'charge'));
   cv.style.cursor = m ? 'crosshair' : '';
-  $('hint').textContent = m === 'move' ? 'Click the table where they should go.' : m === 'attack' ? 'Click the enemy unit to attack.' : '';
+  $('hint').textContent = m === 'move' ? 'Click the table where they should go.' : m === 'attack' ? 'Click the enemy unit to attack.' : m === 'charge' ? 'Click the enemy unit to charge with the bayonet.' : '';
   $('hint').hidden = !m;
 }
 
@@ -189,9 +205,10 @@ function moveOrder(x: number, y: number, face?: number) {
   if (face === undefined) face = player === 0 ? -Math.PI / 2 : Math.PI / 2;
   issue({ kind: 'move', x: clamp(x, 6, MAP_W - 6), y: clamp(y, 6, MAP_H - 6), face });
 }
-function attackOrder(target: number) {
+function attackOrder(target: number, charge = false) {
   const T = TYPES[st!.units[R.selUnit].ti];
-  issue({ kind: T.ranged && T.ranged.range > 20 && T.cls !== 'heavy' ? 'skirmish' : 'attack', target });
+  const skirm = T.ranged && T.ranged.range > 20 && T.cls !== 'heavy' && T.cls !== 'line' && !T.gun;
+  issue({ kind: skirm ? 'skirmish' : 'attack', target, charge: charge || undefined });
 }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -220,10 +237,10 @@ function renderPanel() {
     const own = st && R.selUnit >= 0 ? st.units[R.selUnit].side === player : false;
     if (R.selAgent >= 0 && cur.insA) html += UI.agentHTML(cur.insA, cur.t, follow);
     if (R.selUnit >= 0 && cur.insU) html += UI.unitHTML(cur.insU, player >= 0, own, courierEta(R.selUnit));
-    if (!html) html = UI.emptyInspector(player >= 0);
+    if (!html) html = UI.emptyInspector(player >= 0, st ? st.cultures : cfg.cultures);
     $('tab-inspect').innerHTML = html;
   } else if (tab === 'generals') {
-    $('tab-generals').innerHTML = UI.generalsHTML(gens, cur.t, player, ended);
+    $('tab-generals').innerHTML = UI.generalsHTML(gens, cur.t, player, ended, st ? st.cultures : cfg.cultures);
   } else {
     $('tab-log').innerHTML = UI.logHTML(log, ended ? -1 : player);
   }
@@ -277,7 +294,7 @@ cv.addEventListener('pointermove', e => {
   const p = local(e);
   const P = ptrs.get(e.pointerId);
   if (!P) {
-    if (e.pointerType === 'mouse') { const h = R.pick(p.x, p.y); R.hoverUnit = h.unit; R.targetHint = orderMode === 'attack' && h.unit >= 0 && st && st.units[h.unit].side !== player ? h.unit : -1; }
+    if (e.pointerType === 'mouse') { const h = R.pick(p.x, p.y); R.hoverUnit = h.unit; R.targetHint = (orderMode === 'attack' || orderMode === 'charge') && h.unit >= 0 && st && st.units[h.unit].side !== player ? h.unit : -1; }
     return;
   }
   const dx = p.x - P.x, dy = p.y - P.y; P.x = p.x; P.y = p.y;
@@ -327,8 +344,8 @@ cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); dragUnit =
 function click(x: number, y: number) {
   const hit = R.pick(x, y);
   if (orderMode === 'move') { const w = R.toWorld(x, y); moveOrder(w.x, w.y); return; }
-  if (orderMode === 'attack') {
-    if (hit.unit >= 0 && st!.units[hit.unit].side !== player) attackOrder(hit.unit);
+  if (orderMode === 'attack' || orderMode === 'charge') {
+    if (hit.unit >= 0 && st!.units[hit.unit].side !== player) attackOrder(hit.unit, orderMode === 'charge');
     return;
   }
   if (hit.agent < 0 && hit.unit < 0) { select(-1, -1); return; }
@@ -412,6 +429,8 @@ $('tab-inspect').addEventListener('click', e => {
 $('oMove').onclick = () => setOrderMode(orderMode === 'move' ? '' : 'move');
 $('oAttack').onclick = () => setOrderMode(orderMode === 'attack' ? '' : 'attack');
 $('oHold').onclick = () => issue({ kind: 'hold' });
+$('oCharge').onclick = () => setOrderMode(orderMode === 'charge' ? '' : 'charge');
+for (const id of ['oLine', 'oColumn', 'oSquare']) $(id).onclick = () => issue({ kind: 'hold', form: +$(id).dataset.form! });
 $('oBack').onclick = () => {
   if (!cur || R.selUnit < 0) return;
   const o = R.selUnit * UN;
@@ -427,6 +446,17 @@ function openMenu() {
   ($('mStart') as HTMLButtonElement).focus();
 }
 function rollSeed() { seedText = seedWord(Math.floor(Math.random() * 24 * 12 * 97)); $<HTMLInputElement>('mSeed').value = seedText; }
+// the matchup picker: which two armies meet
+function setMatch(key: string) {
+  match = D.MATCHUPS.find(m => m.key === key) || D.MATCHUPS[0];
+  document.querySelectorAll<HTMLButtonElement>('#matchups button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === match.key)));
+  $('mEra').textContent = `Epoch · 2D prototype · ${match.era}`;
+  $('mTitle').textContent = match.title; $('mLede').textContent = match.lede;
+  for (let s = 0; s < 2; s++) { const c = D.CULTURES[match.cultures[s]]; $(`m${s}b`).textContent = `Command ${c.name}`; $(`m${s}s`).textContent = c.pitch; }
+}
+$('matchups').innerHTML = D.MATCHUPS.map(m => `<button data-key="${m.key}" aria-pressed="false"><small>${UI.esc(m.era)}</small><b>${UI.esc(m.title)}</b></button>`).join('');
+document.querySelectorAll<HTMLButtonElement>('#matchups button').forEach(b => b.onclick = () => setMatch(b.dataset.key!));
+setMatch('musket');
 document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.onclick = () => {
   menuMode = +b.dataset.mode!;
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
@@ -439,7 +469,7 @@ $('mStart').onclick = () => {
   seedText = $<HTMLInputElement>('mSeed').value.trim() || seedWord(Math.floor(Math.random() * 27000));
   inMenu = false; $('menu').hidden = true;
   if (!audio.on && $('tSound').getAttribute('aria-pressed') === 'true') audio.enable(true);
-  start({ seed: hashSeed(seedText), kind: kindSel.value, player: menuMode, couriers: $<HTMLInputElement>('mCouriers').checked, speed: 1 });
+  start({ seed: hashSeed(seedText), kind: kindSel.value, player: menuMode, couriers: $<HTMLInputElement>('mCouriers').checked, speed: 1, cultures: match.cultures });
   updateHeader();
   setTab('inspect');
 };
@@ -466,7 +496,7 @@ rollSeed();
 updateSpeedUI();
 setTab('inspect');
 // a battle plays behind the menu, so the table is alive from the first second
-start({ seed: hashSeed('laurel-ridge-7'), kind: 'plain', player: -1, couriers: true, speed: 1 });
+start({ seed: hashSeed('laurel-ridge-7'), kind: 'plain', player: -1, couriers: true, speed: 1, cultures: D.MATCHUPS[0].cultures });
 openMenu();
 requestAnimationFrame(frame);
 (window as any).__epoch = { R, get cur() { return cur; }, get st() { return st; } };   // for automated checks

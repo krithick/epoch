@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Epoch · Classical prototype</title>
-<meta name="claude:search" content="Epoch Classical Age prototype: a tabletop-style 2D battle simulator where a Roman legion fights a Macedonian phalanx. Every soldier is an AI agent with fear, fatigue and memory; officers hold formations; two AI generals plan from scouting reports and send orders by courier. Watch the AI, or command Rome or Macedon, and click any soldier to read his mind.">
+<title>Epoch · Musket and Line</title>
+<meta name="claude:search" content="Epoch prototype: a tabletop-style 2D battle simulator with two eras and clashes between them. Musket and Line: British redcoats against Napoleon's French, with volleys, powder smoke, round shot and canister, infantry squares against cavalry and the Old Guard. Classical Age: a Roman legion against a Macedonian phalanx. Clash of eras: Rome against muskets, redcoats against pikes. Every soldier is an AI agent with fear, fatigue and memory; officers run drill; two AI generals follow their own doctrine, plan from scouting reports and send orders by courier.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
@@ -15,7 +15,7 @@
   <header id="bar">
     <div class="brand">
       <span class="mark">Epoch</span>
-      <span class="sub" id="sub">Classical Age</span>
+      <span class="sub" id="sub">Musket and Line</span>
     </div>
     <div class="clock-group">
       <button id="pause" class="ic" aria-label="Pause" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" id="pauseIcon" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
@@ -28,15 +28,15 @@
       <label class="sel"><span>View</span>
         <select id="view">
           <option value="-1">Everything</option>
-          <option value="0">What Rome knows</option>
-          <option value="1">What Macedon knows</option>
+          <option value="0" id="v0">What the south knows</option>
+          <option value="1" id="v1">What the north knows</option>
         </select>
       </label>
       <label class="sel"><span>Overlay</span>
         <select id="overlay">
           <option value="-1">None</option>
-          <option value="0">Rome's threat map</option>
-          <option value="1">Macedon's threat map</option>
+          <option value="0" id="o0">South threat map</option>
+          <option value="1" id="o1">North threat map</option>
         </select>
       </label>
       <button class="tg" id="tPlans" aria-pressed="true">Plans</button>
@@ -49,8 +49,8 @@
     <div id="stage">
       <canvas id="cv" aria-label="The battlefield"></canvas>
       <div id="balance" aria-label="Army strength">
-        <div class="brow rome"><span>Rome</span><div class="bt"><i id="bal0"></i></div><b id="balv0">100%</b></div>
-        <div class="brow mac"><span>Macedon</span><div class="bt"><i id="bal1"></i></div><b id="balv1">100%</b></div>
+        <div class="brow rome"><span id="bn0">Britain</span><div class="bt"><i id="bal0"></i></div><b id="balv0">100%</b></div>
+        <div class="brow mac"><span id="bn1">France</span><div class="bt"><i id="bal1"></i></div><b id="balv1">100%</b></div>
       </div>
       <span id="pausedTag" hidden>Paused</span>
       <div id="zoom">
@@ -69,6 +69,12 @@
           <button id="oAttack" aria-pressed="false">Attack…</button>
           <button id="oHold">Hold</button>
           <button id="oBack">Fall back</button>
+        </div>
+        <div class="obtns" id="oDrill" hidden>
+          <button id="oCharge" aria-pressed="false">Bayonet charge…</button>
+          <button id="oLine" data-form="0">Line</button>
+          <button id="oColumn" data-form="1">Column</button>
+          <button id="oSquare" data-form="2">Square</button>
         </div>
         <div id="oEta"></div>
       </div>
@@ -91,13 +97,14 @@
 
 <div id="menu" class="overlay">
   <div class="sheet">
-    <div class="eyebrow">Epoch · 2D prototype, Classical Age</div>
-    <h1>Legion against phalanx</h1>
-    <p class="lede">About 1,100 soldiers, each one an AI agent with fear, fatigue and memory. Officers hold the formations together. Two AI generals plan from what their scouts have seen and send their orders by courier.</p>
+    <div class="eyebrow" id="mEra">Epoch · 2D prototype · Musket and Line</div>
+    <h1 id="mTitle">Line against column</h1>
+    <p class="lede"><span id="mLede"></span> Every soldier is an AI agent with fear, fatigue and memory. Two AI generals follow their own doctrine, plan from what their scouts have seen and send orders by courier.</p>
+    <div class="matchups" id="matchups" role="group" aria-label="Battle"></div>
     <div class="modes" id="modes">
       <button data-mode="-1" aria-pressed="true"><b>Watch the AI</b><span>Both generals are AI. Click any soldier to read his mind.</span></button>
-      <button data-mode="0" aria-pressed="false" class="rome"><b>Command Rome</b><span>Three flexible lines, pila and the triarii in reserve. Weak in cavalry.</span></button>
-      <button data-mode="1" aria-pressed="false" class="mac"><b>Command Macedon</b><span>The phalanx is unbreakable from the front. Companion cavalry is the hammer.</span></button>
+      <button data-mode="0" aria-pressed="false" class="rome"><b id="m0b">Command Britain</b><span id="m0s"></span></button>
+      <button data-mode="1" aria-pressed="false" class="mac"><b id="m1b">Command France</b><span id="m1s"></span></button>
     </div>
     <div class="opts">
       <label><span>Battlefield</span><select id="mKind"></select></label>
