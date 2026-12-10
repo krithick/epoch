@@ -386,6 +386,7 @@ export class Renderer {
     if (this.targetHint >= 0) this.drawFootprint(cur, this.targetHint, false, '#f0d070');
 
     // guns under their crews
+    this.drawStakes(cur, unitVis);
     this.drawGuns(cur, unitVis);
 
     // the living
@@ -451,12 +452,12 @@ export class Renderer {
       if (kind === D.K_BALL) { this.drawBall(x0, y0, x1, y1, fr, peak); continue; }
       const x = x0 + (x1 - x0) * fr, y = y0 + (y1 - y0) * fr, hgt = 4 * peak * fr * (1 - fr);
       const dl = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / dl, uy = (y1 - y0) / dl;
-      const len = kind === D.K_ARROW ? 0.9 : 1.7;
+      const len = kind === D.K_ARROW ? 0.9 : kind === D.K_BOLT ? 0.55 : 1.7;
       const slope = 4 * peak * (1 - 2 * fr) / dl * 0.45;
       g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 0.08;
       g.beginPath(); g.moveTo(x - ux * len / 2, y - uy * len / 2); g.lineTo(x + ux * len / 2, y + uy * len / 2); g.stroke();
       const hy = y - hgt * 0.45;
-      g.strokeStyle = kind === D.K_ARROW ? '#3a2a1a' : '#5a3e22'; g.lineWidth = kind === D.K_ARROW ? 0.07 : 0.11;
+      g.strokeStyle = D.isShaft(kind) ? '#3a2a1a' : '#5a3e22'; g.lineWidth = kind === D.K_ARROW ? 0.07 : kind === D.K_BOLT ? 0.09 : 0.11;
       g.beginPath(); g.moveTo(x - ux * len / 2, hy - uy * len / 2 + slope * len / 2); g.lineTo(x + ux * len / 2, hy + uy * len / 2 - slope * len / 2); g.stroke();
       g.strokeStyle = '#d6dadd'; g.lineWidth = 0.09; g.beginPath(); g.moveTo(x + ux * len / 2, hy + uy * len / 2 - slope * len / 2); g.lineTo(x + ux * (len / 2 + 0.2), hy + uy * (len / 2 + 0.2) - slope * (len / 2 + 0.2)); g.stroke();
     }
@@ -666,6 +667,7 @@ export class Renderer {
       if (state >= D.U_ROUTING || cur.un[o + 18] === 0) continue;
       if (!vis(u.id)) continue;
       if (this.opts.view >= 0 && u.side !== this.opts.view) continue;
+      if (this.st!.player >= 0 && u.side !== this.st!.player && this.opts.view !== -2) continue;   // you never see the enemy general's arrows
       const selected = u.id === this.selUnit || u.id === this.hoverUnit;
       const kind = cur.un[o + 12], tgt = cur.un[o + 15];
       const mx = cur.un[o + 6], my = cur.un[o + 7];
@@ -760,6 +762,27 @@ export class Renderer {
   }
 
   // field guns: recoil when fired, limbered behind a team of horses, or knocked over by a ball
+  // sharpened stakes driven in slantwise in front of longbowmen who have stood their ground
+  private drawStakes(cur: Snap, vis: (u: number) => boolean) {
+    const st = this.st!, g = this.g;
+    for (const su of st.units) {
+      const o = su.id * UN; if (o + 22 >= cur.un.length || !(cur.un[o + 21] & 64) || !vis(su.id)) continue;
+      const T = TYPES[su.ti]; if (!T.stakes) continue;
+      const cx = cur.un[o], cy = cur.un[o + 1], f = cur.un[o + 2], files = cur.un[o + 8];
+      const w = (files - 1) * T.spacing + 2, fx = Math.cos(f), fy = Math.sin(f), lx = -fy, ly = fx;
+      g.lineCap = 'round';
+      for (let k = 0, n = Math.max(4, Math.round(w / 1.1)); k < n; k++) {
+        const r = ((su.id * 7919 + k * 104729) % 1000) / 1000;
+        const along = -w / 2 + (k + 0.5) * w / n + (r - 0.5) * 0.5, out = 1.8 + (k % 2) * 0.7 + r * 0.3;
+        const x = cx + lx * along + fx * out, y = cy + ly * along + fy * out;
+        const tx = x + fx * 0.95 + lx * (r - 0.5) * 0.3, ty = y + fy * 0.95 + ly * (r - 0.5) * 0.3;
+        g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 0.16; g.beginPath(); g.moveTo(x + 0.1, y + 0.12); g.lineTo(tx + 0.25, ty + 0.3); g.stroke();
+        g.strokeStyle = '#8a6a42'; g.lineWidth = 0.13; g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
+        g.fillStyle = '#d8c49a'; g.beginPath(); g.arc(tx, ty, 0.06, 0, 7); g.fill();
+      }
+    }
+  }
+
   private drawGuns(cur: Snap, vis: (u: number) => boolean) {
     const g = this.g, st = this.st!, gu = cur.gu, z = this.cam.z; if (!gu || !gu.length) return;
     const sc = 1 / PX;

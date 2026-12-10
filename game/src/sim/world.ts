@@ -60,7 +60,8 @@ export class Unit {
   atWill = false; volleys = 0; lastVolleyT = -99; volleyShots = 0; volleyHits = 0; volleyTarget = -1; fireTargetT = -99;
   stallT = -99; chargeShockT = -99; squareT = 0; homeX = 0; homeY = 0;
   limbered = false; limberT = 0; guns: Gun[] = []; gunTarget = -1; gunTargetT = -99;
-  exposure = 0;            // how much gunfire a Classical unit has lived through
+  exposure = 0;            // how much gunfire a Classical or Medieval unit has lived through
+  stakeX = -1; stakeY = -1; stakeT = -99;   // longbowmen: where they planted their stakes, and when
   constructor(id: number, side: number, ti: number, name: string, role: number) {
     this.id = id; this.side = side; this.ti = ti; this.t = TYPES[ti]; this.name = name; this.role = role;
     this.files = this.t.files; this.ranks = this.t.ranks;
@@ -76,7 +77,9 @@ export class Unit {
   }
   get side2() { return (this.files / 4) * this.t.spacing + 1.2; }
   // a formed square, or a wall of points that horses will not face
-  get braced() { return (this.t.brace || (this.form === D.F_SQUARE && this.formT > -99)) && this.cohesion > 0.5; }
+  get braced() { return (this.t.brace || (this.form === D.F_SQUARE && this.formT > -99) || this.atStakes) && this.cohesion > 0.5; }
+  // standing behind the stakes they planted (it takes a quarter of a minute to drive them in)
+  get atStakes() { return !!this.t.stakes && this.stakeX >= 0 && Math.hypot(this.mx - this.stakeX, this.my - this.stakeY) < 11; }
   get broken() { return this.state === D.U_ROUTING || this.state === D.U_SHATTERED || this.state === D.U_GONE; }
 }
 
@@ -456,6 +459,7 @@ export class World {
     this.stepVisibility();
     for (const g of this.generals) g.update();
     for (const u of this.units) unitTick(this, u);
+    if (this.tick % 10 === 0) this.stepStakes();
     this.stepAgents();
     this.stepGuns();
     this.stepProjectiles();
@@ -464,6 +468,24 @@ export class World {
     if (this.timeScale > 0) this.stepClock();
     this.flushSounds();
     if (this.tick % 10 === 0) this.checkEnd();
+  }
+
+  // Longbowmen who stand still drive sharpened stakes into the ground in front of them. Horses will not
+  // ride onto them; a rider who is pushed onto them is hurt. Marching off leaves the stakes behind.
+  private stepStakes() {
+    for (const u of this.units) {
+      if (!u.t.stakes || u.broken || u.state === D.U_GONE) continue;
+      const still = u.state !== D.U_MOVING && Math.hypot(u.mx - u.cx, u.my - u.cy) < 4;
+      if (u.stakeX < 0 || !u.atStakes) {
+        if (!still) { u.stakeT = -99; continue; }
+        if (u.stakeT < 0) { u.stakeT = this.t; continue; }
+        if (this.t - u.stakeT > 15) {
+          u.stakeX = u.mx; u.stakeY = u.my;
+          if (this.t > 20) this.addLog(u.side, `${u.name} drive their stakes into the ground.`);
+          if (u.leader >= 0 && this.alive(u.leader)) this.think_(u.leader, 'Stakes in. Let their horse come now.');
+        }
+      }
+    }
   }
 
   // ---------------- weather, light and the battle clock ----------------
@@ -859,7 +881,7 @@ export class World {
         if (dot > 0.2 || d > 4) eFront++; else eSide++;
       }
       if (d < reach) inReach = true;
-      if (TYPES[this.type[j]].mounted && d < 32 && (T.brace || u.form === D.F_SQUARE)) {
+      if (TYPES[this.type[j]].mounted && d < 32 && (T.brace || u.form === D.F_SQUARE || u.atStakes)) {
         const sp = Math.hypot(this.vx[j], this.vy[j]);
         if (sp > 3 && (this.vx[j] * -dx + this.vy[j] * -dy) / (d * sp) > 0.6 && (dx * fx + dy * fy) / d > 0.3) cavThreat = true;
       }
@@ -961,7 +983,7 @@ export class World {
       if (best === D.A_BRACE) this.think_(i, u.form === D.F_SQUARE ? 'Horses! Kneel, bayonets out, hold the square.' : 'Horses coming at us. Plant the butt, points up.');
       else if (best === D.A_COVER) this.think_(i, 'Missiles falling. Shield up.');
       else if (best === D.A_FIGHT && nearJ >= 0) this.think_(i, `Engaging ${shortName(this.names[nearJ])}, a ${TYPES[this.type[nearJ]].name.toLowerCase()}.`);
-      else if (best === D.A_SHOOT) this.think_(i, T.ranged!.kind === D.K_ARROW ? 'Nocking. Waiting for the call to loose.' : gp ? (u.atWill ? 'Firing as fast as I can load.' : 'Musket at the shoulder. Waiting for the word.') : 'In range. Throwing.');
+      else if (best === D.A_SHOOT) this.think_(i, T.ranged!.kind === D.K_ARROW ? 'Nocking. Waiting for the call to loose.' : T.ranged!.kind === D.K_BOLT ? 'Crossbow wound and loaded. Waiting for the word.' : gp ? (u.atWill ? 'Firing as fast as I can load.' : 'Musket at the shoulder. Waiting for the word.') : 'In range. Throwing.');
     }
     this.tgt[i] = nearJ;
   }
@@ -1014,7 +1036,15 @@ export class World {
       // horses will not run onto a braced wall of points, or into the bayonets of a square
       if (T.mounted && uj.braced && this.fighting(j) && d < 3.2 && this.act[j] !== D.A_FLEE) {
         const jf = slotFace(uj, this.slot[j]), ufx = Math.cos(jf), ufy = Math.sin(jf);
-        if ((-dx * ufx - dy * ufy) / d > 0.45) { const push = (3.2 - d) / 3.2; sepX -= dx / d * push * 1.6; sepY -= dy / d * push * 1.6; }
+        if ((-dx * ufx - dy * ufy) / d > 0.45) {
+          const push = (3.2 - d) / 3.2; sepX -= dx / d * push * 1.6; sepY -= dy / d * push * 1.6;
+          // stakes: a horse driven onto them is gored
+          if (uj.atStakes && d < 2.4 && Math.hypot(this.vx[i], this.vy[i]) > 2.5 && this.rng.chance(0.06)) {
+            this.hurt(i, 34 * (1 - T.armor * 0.5), j);
+            this.addStress(i, 0.05, D.C_PIKES);
+            this.think_(i, 'My horse is on the stakes! It screams and rears.');
+          }
+        }
       }
       if (d < reach + Tj.radius) {
         const dot = (dx * fx + dy * fy) / d;
@@ -1222,13 +1252,13 @@ export class World {
     const along = this.rng.gauss() * sd * 1.4, across = this.rng.gauss() * sd;
     const tx = ax + ux * along - uy * across, ty = ay + uy * along + ux * across;
     this.proj.push({ x0: this.x[i], y0: this.y[i], x1: tx, y1: ty, t: 0, T: flight, kind: R.kind, side: this.side[i], dmg: R.dmg, shooter: i,
-      peak: R.kind === D.K_ARROW ? Math.min(28, d * 0.2) : d * 0.13 });
+      peak: R.kind === D.K_ARROW ? Math.min(28, d * 0.2) : R.kind === D.K_BOLT ? Math.min(12, d * 0.08) : d * 0.13 });
     this.ammo[i]--;
     this.rcd[i] = R.interval * this.rng.range(0.85, 1.2) * (1 + 0.3 * this.fatigue[i]);
-    this.pose[i] = R.kind === D.K_ARROW ? D.P_SHOOT : D.P_THROW; this.poseT[i] = 0;
+    this.pose[i] = D.isShaft(R.kind) ? D.P_SHOOT : D.P_THROW; this.poseT[i] = 0;
     this.face[i] = Math.atan2(ty - this.y[i], tx - this.x[i]);
-    this.sound(R.kind === D.K_ARROW ? 'bow' : 'throw', this.x[i], this.y[i]);
-    if (this.ammo[i] === 0) this.think_(i, R.kind === D.K_ARROW ? 'Quiver empty.' : 'Out of javelins.');
+    this.sound(R.kind === D.K_ARROW ? 'bow' : R.kind === D.K_BOLT ? 'xbow' : 'throw', this.x[i], this.y[i]);
+    if (this.ammo[i] === 0) this.think_(i, R.kind === D.K_ARROW ? (T.stakes ? 'Last arrow gone. Out with the mallet.' : 'Quiver empty.') : R.kind === D.K_BOLT ? 'No bolts left.' : 'Out of javelins.');
   }
 
   // A musket or rifle shot, resolved at once: the ball is too fast to see. The chance to hit falls
@@ -1291,9 +1321,9 @@ export class World {
     if (this.ammo[i] === 0) this.think_(i, 'Cartridge box empty.');
   }
 
-  // Classical soldiers have never heard a gun. The first volleys are terrifying; men get used to it.
+  // Classical and Medieval soldiers have never heard a gun. The first volleys are terrifying; men get used to it.
   strange(j: number, v: number) {
-    if (this.eras[this.side[j]] !== 0) return;
+    if (!D.preGunpowder(this.eras[this.side[j]])) return;
     const u = this.units[this.unit[j]];
     if (u.exposure === 0) {
       this.addLog(u.side, `${u.name} has never seen firearms. Thunder, smoke and men falling with no arrow in them: the ranks are terrified.`, true);
@@ -1508,6 +1538,7 @@ export class World {
         let block = 0;
         if (dot > 0.3 && this.act[hit] !== D.A_FLEE) block = Math.min(0.92, Tj.shield * this.shieldMul[hit] * (this.act[hit] === D.A_COVER ? 1.5 : 1));
         if (p.kind === D.K_ARROW) block *= 0.95;
+        else if (p.kind === D.K_BOLT) block *= 0.8;
         if (this.rng.next() < block) {
           if (p.kind === D.K_PILUM && this.shieldMul[hit] > 0.4) {
             this.shieldMul[hit] *= 0.45;
@@ -1516,7 +1547,7 @@ export class World {
           this.sound('shield', p.x1, p.y1);
           this.spark(this.x[hit], this.y[hit], 1);
         } else {
-          this.hurt(hit, p.dmg * this.rng.range(0.75, 1.25) * (1 - Tj.armor * (p.kind === D.K_ARROW ? 0.85 : 0.65)), p.shooter);
+          this.hurt(hit, p.dmg * this.rng.range(0.75, 1.25) * (1 - Tj.armor * (p.kind === D.K_ARROW ? 0.85 : p.kind === D.K_BOLT ? 0.5 : 0.65)), p.shooter);
           if (this.side[hit] === p.side) this.think_(hit, 'Hit by our own side\'s missile!');
         }
       }

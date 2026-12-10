@@ -4,6 +4,22 @@ import * as D from '../sim/data';
 import { TYPES, CULTURES } from '../sim/data';
 
 export const esc = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+// An in-page yes/no question. The page may run in a sandbox where the browser's own confirm() is
+// silently refused, so every question the game asks goes through this instead.
+export function ask(msg: string, ok = 'Yes', cancel = 'Cancel'): Promise<boolean> {
+  return new Promise(res => {
+    const o = document.createElement('div');
+    o.className = 'overlay askbox'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+    o.innerHTML = `<div class="sheet report"><p>${esc(msg)}</p><div class="ebtns"><button data-a="0">${esc(cancel)}</button><button class="primary" data-a="1">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(o);
+    const done = (v: boolean) => { o.remove(); document.removeEventListener('keydown', key, true); res(v); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); } };
+    o.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b) done(b.dataset.a === '1'); else if (e.target === o) done(false); });
+    document.addEventListener('keydown', key, true);
+    (o.querySelector('.primary') as HTMLElement).focus();
+  });
+}
+
 export const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const ago = (s: number) => s < 1 ? 'now' : s < 60 ? `${Math.round(s)}s ago` : `${Math.floor(s / 60)}m ${Math.round(s % 60)}s ago`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
@@ -23,7 +39,7 @@ function fearWord(r: number) {
 const RANK_NAMES = ['Soldier', 'Officer', 'Standard-bearer', 'Musician', 'General'];
 
 export function emptyInspector(play: boolean, cultures: number[] = [0, 1]) {
-  const musket = cultures.some(c => CULTURES[c].era === 1), classical = cultures.some(c => CULTURES[c].era === 0);
+  const musket = cultures.some(c => CULTURES[c].era === 1), classical = cultures.some(c => CULTURES[c].era === 0), medieval = cultures.some(c => CULTURES[c].era === 2);
   return `<div class="intro">
     <h3>Mind Inspector</h3>
     <p>Every soldier on the table is his own agent: he sees, remembers, gets tired and gets scared. Click any miniature to read his mind, or click a formation to see how its officer reads the fight.</p>
@@ -42,8 +58,11 @@ export function emptyInspector(play: boolean, cultures: number[] = [0, 1]) {
       ${musket ? `<li>Muskets take about 20 seconds to reload. Officers hold fire, then give one volley at close range. Powder smoke blinds both sides.</li>
       <li>Infantry forms square when it sees cavalry coming. Horses will not ride into bayonets, but a square is a perfect target for the guns.</li>
       <li>Round shot bounces through the ranks. British battalions lie down behind the crest to let it pass.</li>` : ''}
-      ${musket && classical ? `<li>Ancient soldiers have never seen gunpowder. Watch the "weapons from an age it had never seen" fear, and watch it fade as they get used to it.</li>` : ''}
-      ${!musket ? `<li>Pikes win head-on. Rough ground, flanks and tired men undo them.</li>` : ''}
+      ${medieval ? `<li>English longbowmen who stand still for a quarter of a minute drive sharpened stakes in front of them. Horses will not ride onto them.</li>
+      <li>A crossbow bolt goes through mail, but winding the crossbow takes a quarter of a minute; the pavise shield covers the man while he winds.</li>
+      <li>Plate armour turns most arrows. Men-at-arms are slow and tire fast, but very hard to kill.</li>` : ''}
+      ${musket && (classical || medieval) ? `<li>Ancient and medieval soldiers have never seen gunpowder. Watch the "weapons from an age it had never seen" fear, and watch it fade as they get used to it.</li>` : ''}
+      ${classical ? `<li>Pikes win head-on. Rough ground, flanks and tired men undo them.</li>` : ''}
       <li>Switch <b>View</b> to see only what one general knows. Ghost markers show where he last saw the enemy.</li>
     </ul>
   </div>`;

@@ -9,8 +9,10 @@ export const PX = 44;                      // sprite pixels per metre
 type Ctx = CanvasRenderingContext2D;
 interface Look {
   tunic: string; armour: string; helmet: string; crest: string; crestAlong: boolean;
-  shield: 'scutum' | 'parma' | 'aspis' | 'pelte' | 'pelta' | 'none'; shieldCol: string; shieldRim: string; emblem: string;
-  horse?: string; cloak?: string; hat?: boolean; hand: 'javelin' | 'pilum' | 'bow' | 'none';
+  shield: 'scutum' | 'parma' | 'aspis' | 'pelte' | 'pelta' | 'heater' | 'pavise' | 'none'; shieldCol: string; shieldRim: string; emblem: string;
+  horse?: string; cloak?: string; hat?: boolean; hand: 'javelin' | 'pilum' | 'bow' | 'longbow' | 'xbow' | 'none';
+  // medieval: a badge on the surcoat (St George's cross, or gold lilies on blue), a caparisoned horse, a visored helm
+  badge?: 'cross' | 'lis'; barding?: string; visor?: boolean;
 }
 
 const ROME = D.CULTURES[0], MAC = D.CULTURES[1];
@@ -29,6 +31,19 @@ const LOOK: Record<string, Look> = {
   companions: { tunic: '#e9e1c8', armour: '#d9cfa8', helmet: '#c79a42', crest: '#efe9da', crestAlong: true, shield: 'none', shieldCol: '', shieldRim: '', emblem: '', horse: '#3a2a20', cloak: '#6a2c6e', hand: 'none' },
   thessalians: { tunic: '#c9b48a', armour: '#c9b48a', helmet: '#b8a07a', crest: '#b8a07a', crestAlong: true, shield: 'none', shieldCol: '', shieldRim: '', emblem: '', horse: '#8a5a32', cloak: '#3c5f9a', hat: true, hand: 'none' },
   mgeneral: { tunic: '#e9e1c8', armour: '#d9b45a', helmet: '#e0b858', crest: '#6a2c6e', crestAlong: false, shield: 'none', shieldCol: '', shieldRim: '', emblem: '', horse: '#ece6d8', cloak: '#6a2c6e', hand: 'none' },
+  // ---- Medieval: England (white surcoats with St George's cross) ----
+  longbow: { tunic: '#d9d2bd', armour: '#9a8f72', helmet: '#7d7f80', crest: '', crestAlong: true, shield: 'none', shieldCol: '', shieldRim: '', emblem: '', hat: true, hand: 'longbow', badge: 'cross' },
+  emenatarms: { tunic: '#ece6d6', armour: '#b9bfc4', helmet: '#c3c9ce', crest: '', crestAlong: true, shield: 'heater', shieldCol: '#ece6d6', shieldRim: '#5a5a5a', emblem: '#b3261e', hand: 'none', badge: 'cross', visor: true },
+  billmen: { tunic: '#c9bfa6', armour: '#8f8c84', helmet: '#8a8d90', crest: '', crestAlong: true, shield: 'none', shieldCol: '', shieldRim: '', emblem: '', hat: true, hand: 'none', badge: 'cross' },
+  eknights: { tunic: '#ece6d6', armour: '#c3c9ce', helmet: '#cdd3d8', crest: '#b3261e', crestAlong: false, shield: 'heater', shieldCol: '#ece6d6', shieldRim: '#5a5a5a', emblem: '#b3261e', horse: '#4a3426', hand: 'none', badge: 'cross', barding: '#e9e2d0', visor: true },
+  hobilars: { tunic: '#b8a984', armour: '#8f8a7a', helmet: '#7d8084', crest: '', crestAlong: true, shield: 'heater', shieldCol: '#b3261e', shieldRim: '#e9e2d0', emblem: '', horse: '#7a5232', hand: 'none', badge: 'cross' },
+  eking: { tunic: '#b3261e', armour: '#d9b45a', helmet: '#e0b858', crest: '#f2d27a', crestAlong: false, shield: 'heater', shieldCol: '#b3261e', shieldRim: '#f2d27a', emblem: '#f2d27a', horse: '#ece6d8', hand: 'none', barding: '#b3261e', visor: true },
+  // ---- Medieval: Valois France (blue with gold lilies) ----
+  chevaliers: { tunic: '#2a4a9c', armour: '#c3c9ce', helmet: '#cdd3d8', crest: '#e0c060', crestAlong: false, shield: 'heater', shieldCol: '#2a4a9c', shieldRim: '#e0c060', emblem: '#e0c060', horse: '#d9d2c2', hand: 'none', badge: 'lis', barding: '#2a4a9c', visor: true },
+  fmenatarms: { tunic: '#34539f', armour: '#b9bfc4', helmet: '#c3c9ce', crest: '', crestAlong: true, shield: 'heater', shieldCol: '#24439a', shieldRim: '#c7c9cc', emblem: '#e0c060', hand: 'none', badge: 'lis', visor: true },
+  crossbows: { tunic: '#c8c2b0', armour: '#9a9a92', helmet: '#8d9094', crest: '', crestAlong: true, shield: 'pavise', shieldCol: '#c23a2e', shieldRim: '#e8e2d2', emblem: '#e8e2d2', hat: true, hand: 'xbow' },
+  sergeants: { tunic: '#5a6fa6', armour: '#8f8c84', helmet: '#8a8d90', crest: '', crestAlong: true, shield: 'heater', shieldCol: '#3a5aa8', shieldRim: '#d9c48a', emblem: '', hat: true, hand: 'none' },
+  fconstable: { tunic: '#24439a', armour: '#d9b45a', helmet: '#e0b858', crest: '#c2281c', crestAlong: false, shield: 'heater', shieldCol: '#24439a', shieldRim: '#f2d27a', emblem: '#f2d27a', horse: '#ece6d8', hand: 'none', badge: 'lis', barding: '#24439a', visor: true },
 };
 
 const cache = new Map<string, HTMLCanvasElement>();
@@ -59,6 +74,28 @@ export function sprite(ti: number, rank: number, pose: number): HTMLCanvasElemen
   else drawFoot(g, T, L, rank, p, rim);
   cache.set(key, c);
   return c;
+}
+
+// a picture of one figure of this type for cards and lists: a data URL, made once
+const thumbs = new Map<string, string>();
+export function thumb(ti: number, rank = 0): string {
+  const key = ti + ':' + rank;
+  let u = thumbs.get(key); if (u) return u;
+  const s = sprite(ti, rank, D.P_IDLE), c = document.createElement('canvas');
+  c.width = s.height; c.height = s.width;                 // stand the figure up: facing the top of the card
+  const g = c.getContext('2d')!; g.translate(c.width / 2, c.height / 2); g.rotate(-Math.PI / 2); g.drawImage(s, -s.width / 2, -s.height / 2);
+  // crop to the painted figure and scale it up to fill a square card picture
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  try {
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  } catch { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+  if (x1 < x0) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+  const S = 112, pad = 6, bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = (S - pad * 2) / Math.max(bw, bh);
+  const out = document.createElement('canvas'); out.width = S; out.height = S;
+  const o = out.getContext('2d')!; o.imageSmoothingQuality = 'high';
+  o.drawImage(c, x0, y0, bw, bh, (S - bw * k) / 2, (S - bh * k) / 2, bw * k, bh * k);
+  u = out.toDataURL(); thumbs.set(key, u); return u;
 }
 
 function base(g: Ctx, mounted: boolean, rim: string) {
@@ -93,9 +130,16 @@ function ell(g: Ctx, x: number, y: number, rx: number, ry: number, fill: string,
 }
 
 function helmet(g: Ctx, L: Look, x: number, y: number, rank: number, r = 0.135) {
-  if (L.hat) { ell(g, x, y, 0.24, 0.24, L.helmet); ell(g, x, y, 0.12, 0.12, '#8a7656'); return; }
+  if (L.hat) {
+    const steel = L.badge || L.hand === 'xbow' || L.hand === 'longbow';
+    ell(g, x, y, 0.24, 0.24, L.helmet); ell(g, x, y, 0.12, 0.12, steel ? shade(L.helmet, 25) : '#8a7656');
+    if (rank === D.R_OFFICER) { g.fillStyle = L.badge === 'lis' ? '#e0c060' : '#b3261e'; g.beginPath(); g.arc(x - 0.05, y, 0.05, 0, 7); g.fill(); }
+    return;
+  }
   ell(g, x, y, r, r, L.helmet);
   g.fillStyle = 'rgba(255,240,200,0.45)'; g.beginPath(); g.arc(x + 0.03, y - 0.04, r * 0.45, 0, 7); g.fill();
+  if (L.visor) { g.strokeStyle = 'rgba(20,20,24,0.8)'; g.lineWidth = 0.025; g.beginPath(); g.moveTo(x + r * 0.55, y - r * 0.6); g.lineTo(x + r * 0.55, y + r * 0.6); g.stroke(); }
+  if (!L.crest && rank !== D.R_OFFICER && rank !== D.R_GENERAL) return;
   g.strokeStyle = rank === D.R_OFFICER || rank === D.R_GENERAL ? (rank === D.R_GENERAL ? '#c2281c' : '#c2281c') : L.crest;
   const transverse = rank === D.R_OFFICER || !L.crestAlong;
   g.lineWidth = rank >= 1 ? 0.09 : 0.065;
@@ -136,8 +180,30 @@ function shieldIdle(g: Ctx, L: Look, raised: boolean, brace: boolean) {
     g.closePath(); g.fillStyle = L.shieldCol; g.fill(); g.strokeStyle = L.shieldRim; g.lineWidth = 0.035; g.stroke();
   } else if (L.shield === 'parma') {
     g.translate(fx, -0.16); ell(g, 0, 0, 0.12, 0.27, L.shieldCol, L.shieldRim, 0.04);
+  } else if (L.shield === 'heater') {
+    // a small flat-topped shield, point down, slung on the left arm
+    g.translate(fx, -0.18); g.rotate(0.15);
+    g.beginPath(); g.moveTo(-0.06, -0.2); g.lineTo(0.08, -0.2); g.quadraticCurveTo(0.09, 0.08, 0.01, 0.22); g.quadraticCurveTo(-0.07, 0.08, -0.06, -0.2); g.closePath();
+    g.fillStyle = L.shieldCol; g.fill(); g.strokeStyle = L.shieldRim; g.lineWidth = 0.03; g.stroke();
+    if (L.emblem) { g.strokeStyle = L.emblem; g.lineWidth = 0.035; g.beginPath(); g.moveTo(0.01, -0.18); g.lineTo(0.01, 0.16); g.moveTo(-0.05, -0.06); g.lineTo(0.07, -0.06); g.stroke(); }
+  } else if (L.shield === 'pavise') {
+    // the crossbowman's tall shield, propped in front of him while he winds
+    g.translate(0.34, 0); 
+    rr(g, -0.07, -0.42, 0.14, 0.84, 0.05); g.fillStyle = L.shieldCol; g.fill(); g.strokeStyle = L.shieldRim; g.lineWidth = 0.035; g.stroke();
+    g.strokeStyle = L.emblem; g.lineWidth = 0.05; g.beginPath(); g.moveTo(0, -0.3); g.lineTo(0, 0.3); g.moveTo(-0.05, 0); g.lineTo(0.05, 0); g.stroke();
   }
   g.restore();
+}
+
+// a badge on the surcoat: St George's red cross, or gold lilies on blue
+function badge(g: Ctx, L: Look) {
+  if (L.badge === 'cross') {
+    g.strokeStyle = '#b3261e'; g.lineWidth = 0.055;
+    g.beginPath(); g.moveTo(-0.13, 0); g.lineTo(0.13, 0); g.moveTo(0.01, -0.2); g.lineTo(0.01, 0.2); g.stroke();
+  } else if (L.badge === 'lis') {
+    g.fillStyle = '#e0c060';
+    for (const [x, y] of [[0.06, -0.08], [0.06, 0.08], [-0.06, 0]]) { g.beginPath(); g.arc(x, y, 0.035, 0, 7); g.fill(); }
+  }
 }
 
 function star(g: Ctx, x: number, y: number, r: number, col: string) {
@@ -174,6 +240,7 @@ function drawFoot(g: Ctx, T: D.UType, L: Look, rank: number, p: number, rim: str
   // body: armour over tunic
   ell(g, 0, 0, 0.2, 0.3, L.tunic);
   ell(g, 0.01, 0, 0.15, 0.24, L.armour, 'rgba(20,14,8,0.4)', 0.025);
+  if (L.badge) { ell(g, 0.0, 0, 0.13, 0.21, L.tunic, '', 0); badge(g, L); }
   if (rank === D.R_OFFICER && T.culture === 0) { g.fillStyle = '#e0e0e0'; for (const yy of [-0.1, 0, 0.1]) { g.beginPath(); g.arc(0.08, yy, 0.03, 0, 7); g.fill(); } }
   // weapon arm
   const armX = p === D.P_ATTACK ? 0.3 : p === D.P_THROW ? -0.22 : 0.08;
@@ -188,6 +255,27 @@ function drawFoot(g: Ctx, T: D.UType, L: Look, rank: number, p: number, rim: str
     const x0 = p === D.P_THROW ? -0.8 : -0.3, x1 = p === D.P_THROW ? 0.35 : 0.85;
     g.beginPath(); g.moveTo(x0, 0.28); g.lineTo(x1, 0.28); g.stroke();
     g.strokeStyle = '#a9aeb3'; g.lineWidth = 0.025; g.beginPath(); g.moveTo(x1, 0.28); g.lineTo(x1 + 0.3, 0.28); g.stroke();
+  } else if (L.hand === 'longbow') {
+    // a bow as tall as the man: drawn to the ear, or carried strung
+    g.strokeStyle = '#7a5a30'; g.lineWidth = 0.055;
+    if (p === D.P_SHOOT) {
+      g.beginPath(); g.arc(0.24, 0, 0.62, -0.95, 0.95); g.stroke();
+      g.strokeStyle = '#e8e0cc'; g.lineWidth = 0.015; g.beginPath(); g.moveTo(0.598, -0.505); g.lineTo(-0.12, 0.02); g.lineTo(0.598, 0.505); g.stroke();
+      g.strokeStyle = '#5a4026'; g.lineWidth = 0.025; g.beginPath(); g.moveTo(-0.12, 0.02); g.lineTo(0.88, 0.02); g.stroke();
+      g.fillStyle = '#efeae0'; g.beginPath(); g.moveTo(-0.12, 0.02); g.lineTo(-0.02, -0.03); g.lineTo(-0.02, 0.07); g.fill();
+    } else { g.beginPath(); g.arc(-0.05, -0.3, 0.6, -1.1, 1.1); g.stroke(); }
+    // arrow bag at the belt
+    rr(g, -0.3, 0.1, 0.12, 0.26, 0.04); g.fillStyle = '#6a4424'; g.fill();
+    g.strokeStyle = '#efeae0'; g.lineWidth = 0.02; for (const yy of [0.14, 0.2, 0.26]) { g.beginPath(); g.moveTo(-0.3, yy); g.lineTo(-0.4, yy); g.stroke(); }
+  } else if (L.hand === 'xbow') {
+    // the crossbow: a stock pointing forward with a short steel bow across it; winding when not shooting
+    const fwd = p === D.P_SHOOT ? 0.62 : 0.3, ang = p === D.P_SHOOT ? 0 : 0.5;
+    g.save(); g.rotate(ang);
+    g.strokeStyle = '#6a4a2a'; g.lineWidth = 0.07; g.beginPath(); g.moveTo(-0.05, 0.08); g.lineTo(fwd, 0.08); g.stroke();
+    g.strokeStyle = '#6e7276'; g.lineWidth = 0.045; g.beginPath(); g.arc(fwd - 0.45, 0.08, 0.38, -0.8, 0.8); g.stroke();
+    g.strokeStyle = '#e8e0cc'; g.lineWidth = 0.012; g.beginPath(); g.moveTo(fwd - 0.18, -0.19); g.lineTo(p === D.P_SHOOT ? fwd - 0.32 : fwd - 0.08, 0.08); g.lineTo(fwd - 0.18, 0.35); g.stroke();
+    g.restore();
+    if (p !== D.P_SHOOT) { g.strokeStyle = '#4a4a4a'; g.lineWidth = 0.03; g.beginPath(); g.arc(-0.1, 0.24, 0.07, 0, 7); g.stroke(); }
   } else if (L.hand === 'bow') {
     g.strokeStyle = '#6a4a2a'; g.lineWidth = 0.05;
     if (p === D.P_SHOOT) {
@@ -198,7 +286,7 @@ function drawFoot(g: Ctx, T: D.UType, L: Look, rank: number, p: number, rim: str
     // quiver on the back
     rr(g, -0.32, -0.06, 0.12, 0.3, 0.04); g.fillStyle = '#7a4a26'; g.fill();
   }
-  if (p === D.P_ATTACK && (T.cls === 'heavy' || T.cls === 'skirm' || T.cls === 'archer')) {
+  if (p === D.P_ATTACK && (T.cls === 'heavy' || T.cls === 'skirm' || T.cls === 'archer') && !(T.cls === 'heavy' && T.long)) {
     // short sword thrust
     g.strokeStyle = '#c9ced2'; g.lineWidth = 0.05; g.beginPath(); g.moveTo(0.3, 0.24); g.lineTo(0.78, 0.18); g.stroke();
     g.strokeStyle = 'rgba(255,255,240,0.55)'; g.lineWidth = 0.02; g.beginPath(); g.arc(0.35, 0.1, 0.5, -0.4, 0.5); g.stroke();
@@ -207,6 +295,15 @@ function drawFoot(g: Ctx, T: D.UType, L: Look, rank: number, p: number, rim: str
   if (rank === D.R_STANDARD) {
     // standard: a signum of discs for Rome, a small banner for Macedon
     if (T.culture === 0) { g.fillStyle = '#d9b450'; for (const k of [0, 1, 2]) { g.beginPath(); g.arc(-0.05 - k * 0.0, 0.32, 0.075 - k * 0.012, 0, 7); g.fill(); } ell(g, -0.05, 0.32, 0.04, 0.04, '#7a5a20', ''); ell(g, -0.12, 0, 0.16, 0.25, 'rgba(110,80,50,0.85)', ''); helmet(g, L, 0.02, 0, 0, 0.11); }
+    else if (L.badge || D.CULTURES[T.culture].era === 2) {
+      // a square heraldic banner on a pole
+      const c = D.CULTURES[T.culture];
+      g.fillStyle = '#d9b450'; g.beginPath(); g.arc(-0.05, 0.32, 0.05, 0, 7); g.fill();
+      g.fillStyle = c.key === 'england' ? '#ece6d6' : c.color; g.fillRect(-0.5, 0.26, 0.44, 0.3);
+      g.strokeStyle = '#d9b450'; g.lineWidth = 0.02; g.strokeRect(-0.5, 0.26, 0.44, 0.3);
+      if (c.key === 'england') { g.strokeStyle = '#b3261e'; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.5, 0.41); g.lineTo(-0.06, 0.41); g.moveTo(-0.28, 0.26); g.lineTo(-0.28, 0.56); g.stroke(); }
+      else { g.fillStyle = '#e0c060'; for (const [x, y] of [[-0.4, 0.34], [-0.16, 0.34], [-0.28, 0.48]]) { g.beginPath(); g.arc(x, y, 0.04, 0, 7); g.fill(); } }
+    }
     else { g.fillStyle = '#d9b450'; g.beginPath(); g.arc(-0.05, 0.32, 0.05, 0, 7); g.fill(); g.fillStyle = MAC.light; g.fillRect(-0.45, 0.28, 0.42, 0.24); g.strokeStyle = '#e6c46a'; g.lineWidth = 0.02; g.strokeRect(-0.45, 0.28, 0.42, 0.24); star(g, -0.24, 0.4, 0.07, '#e6c46a'); }
   }
   if (rank === D.R_MUSICIAN) { g.strokeStyle = '#d9b450'; g.lineWidth = 0.05; g.beginPath(); g.arc(0, 0, 0.36, -2.4, 1.3); g.stroke(); ell(g, 0.12, 0.34, 0.07, 0.07, '#d9b450', '#7a5a20', 0.02); }
@@ -229,13 +326,20 @@ function drawRider(g: Ctx, T: D.UType, L: Look, rank: number, p: number, rim: st
   ell(g, 1.0 * stretch, 0, 0.17, 0.11, shade(L.horse!, -15));
   g.strokeStyle = shade(L.horse!, -50); g.lineWidth = 0.06; g.beginPath(); g.moveTo(0.35, 0); g.lineTo(0.95 * stretch, 0); g.stroke();
   ell(g, 0.92 * stretch, 0.07, 0.04, 0.03, shade(L.horse!, -40), ''); ell(g, 0.92 * stretch, -0.07, 0.04, 0.03, shade(L.horse!, -40), '');
-  // saddle cloth in army colour
-  rr(g, -0.42, -0.33, 0.6, 0.66, 0.1); g.fillStyle = D.CULTURES[T.culture].color; g.fill();
+  // saddle cloth in army colour, or a full caparison that hangs to the knees
+  if (L.barding) {
+    ell(g, -0.12, 0, 0.84 * stretch, 0.36, L.barding, 'rgba(20,14,8,0.6)', 0.03);
+    ell(g, 0.62 * stretch, 0, 0.3, 0.17, L.barding, 'rgba(20,14,8,0.6)', 0.03);
+    if (L.badge === 'cross' || T.culture === 4) { g.strokeStyle = '#b3261e'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(-0.7, 0); g.lineTo(0.4, 0); g.stroke(); }
+    else { g.fillStyle = '#e0c060'; for (const [x, y] of [[-0.6, -0.18], [-0.6, 0.18], [0.25, -0.18], [0.25, 0.18], [-0.18, 0.26], [-0.18, -0.26]]) { g.beginPath(); g.arc(x, y, 0.045, 0, 7); g.fill(); } }
+  } else { rr(g, -0.42, -0.33, 0.6, 0.66, 0.1); g.fillStyle = D.CULTURES[T.culture].color; g.fill(); }
   // rider
   if (L.cloak) ell(g, -0.2, 0, 0.22, 0.3, L.cloak);
   if (L.shield === 'parma') { g.save(); g.translate(0.02, -0.28); ell(g, 0, 0, 0.11, 0.24, L.shieldCol, L.shieldRim, 0.035); g.restore(); }
+  if (L.shield === 'heater') { g.save(); g.translate(0.0, -0.3); g.beginPath(); g.moveTo(-0.1, -0.08); g.lineTo(0.12, -0.08); g.quadraticCurveTo(0.12, 0.06, 0.01, 0.12); g.quadraticCurveTo(-0.1, 0.06, -0.1, -0.08); g.closePath(); g.fillStyle = L.shieldCol; g.fill(); g.strokeStyle = L.shieldRim; g.lineWidth = 0.03; g.stroke(); g.restore(); }
   ell(g, -0.04, 0, 0.17, 0.26, L.tunic);
   ell(g, -0.03, 0, 0.12, 0.2, L.armour, 'rgba(20,14,8,0.4)', 0.02);
+  if (L.badge) { ell(g, -0.04, 0, 0.11, 0.18, L.tunic, '', 0); g.save(); g.translate(-0.05, 0); g.scale(0.8, 0.8); badge(g, L); g.restore(); }
   const armX = p === D.P_ATTACK ? 0.32 : 0.06;
   ell(g, armX, 0.24, 0.07, 0.07, '#c89a72');
   if (p === D.P_ATTACK) { g.strokeStyle = 'rgba(255,255,240,0.55)'; g.lineWidth = 0.025; g.beginPath(); g.arc(0.4, 0.15, 0.6, -0.5, 0.6); g.stroke(); }
@@ -285,13 +389,13 @@ export function courierSprite(culture: number): HTMLCanvasElement {
   let c = cache.get(key); if (c) return c;
   c = document.createElement('canvas'); c.width = Math.ceil(3.4 * PX); c.height = Math.ceil(2 * PX);
   const g = c.getContext('2d')!; g.translate(c.width / 2, c.height / 2); g.scale(PX, PX);
-  if (culture >= 2) {
+  if (D.CULTURES[culture].era === 1) {
     // an aide-de-camp in a cocked hat, riding hard
     const T = TYPES[D.TYPE_INDEX[culture === 2 ? 'ldragoons' : 'lancers']];
     mRider(g, T, { ...MLOOK[T.key], hat: 'bicorne', hatCol: '#141210', arm: 'none' }, 0, D.P_CHARGE, '#e8dcc0');
   } else {
-    const T = TYPES[culture === 0 ? D.TYPE_INDEX.equites : D.TYPE_INDEX.thessalians];
-    const L = { ...LOOK[T.key], cloak: '#e8dcc0' };
+    const T = TYPES[culture === 0 ? D.TYPE_INDEX.equites : culture === 1 ? D.TYPE_INDEX.thessalians : culture === 4 ? D.TYPE_INDEX.hobilars : D.TYPE_INDEX.chevaliers];
+    const L = { ...LOOK[T.key], cloak: '#e8dcc0', barding: undefined };
     drawRider(g, T, L, 0, D.P_CHARGE, '#e8dcc0');
   }
   cache.set(key, c); return c;

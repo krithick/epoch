@@ -8,8 +8,9 @@ import type { ScenUnit, Scenario } from '../sim/world';
 import { armyFor } from '../sim/armies';
 import { Rng, hashSeed, seedWord } from '../sim/rng';
 import type { Static } from './render';
-import { sprite, PX } from './sprites';
-import { esc } from './ui';
+import { sprite, PX, thumb } from './sprites';
+import { esc, ask } from './ui';
+import { unitPoints, aiArmy } from '../sim/builder';
 import type { App } from './main';
 
 interface EUnit extends ScenUnit { id: number }
@@ -44,7 +45,10 @@ export class Editor {
   cultures = [2, 3];
   units: EUnit[] = [];
   nextId = 1;
-  weather = 'clear'; hour = 9; dayCycle = true; frozen = false; couriers = true;
+  weather = 'clear'; hour = 9; dayCycle = true; frozen = false; couriers = true; fog = false;
+  budget = 0;                 // points each side may spend (0: no limit)
+  builder = false;            // opened from Quick battle to build your army: the big Fight button commands your side
+  player = 0;
   name = ''; saveId = '';
   tool: Tool = 'place';
   brush = 'forest'; radius = 10;
@@ -70,7 +74,20 @@ export class Editor {
   private sel() { return this.units.find(u => u.id === this.selected) || null; }
 
   // ---------------- opening ----------------
-  openNew(w: number, h: number, kind: string, cultures: number[]) {
+  // Quick battle's "Build my own army": the chosen ground, the enemy already raised by the AI to the
+  // same points, and your half of the table waiting for your troop cards
+  openBuilder(o: { w: number; h: number; kind: string; cultures: number[]; budget: number; weather: string; hour: number; dayCycle: boolean; couriers: boolean; fog: boolean; player: number; seed: number }) {
+    this.openNew(o.w, o.h, o.kind, o.cultures, false);
+    this.weather = o.weather; this.hour = o.hour; this.dayCycle = o.dayCycle; this.couriers = o.couriers; this.fog = o.fog;
+    this.budget = o.budget; this.builder = true; this.player = o.player < 0 ? -1 : 0;
+    this.units = [];
+    this.raise(1, o.budget > 0 ? o.budget : this.standardPoints(1), o.seed);
+    this.tool = 'place'; this.side = 0; this.placeKey = '';
+    this.render();
+    this.app.toast(`${CULTURES[this.cultures[1]].name} has raised its army. Now build yours: pick a troop card, then click the table.`);
+  }
+  openNew(w: number, h: number, kind: string, cultures: number[], enemy = true) {
+    this.builder = false; this.budget = 0; this.player = 0; this.fog = false;
     this.w = w; this.h = h;
     D.setMapSize(w, h);
     const seed = (Math.random() * 1e9) | 0;
@@ -83,8 +100,11 @@ export class Editor {
     this.tool = kind === 'blank' ? 'paint' : 'place';
     this.side = 0; this.placeKey = '';
     this.enter(true);
+    // the enemy is never missing: the far side starts with its standard army, ready to be changed
+    if (enemy) { this.fillNow(1); this.render(); }
   }
   openSaved(id: string) {
+    this.builder = false; this.budget = 0; this.player = 0;
     const s = Editor.load().find(x => x.id === id); if (!s) return;
     this.w = s.w; this.h = s.h;
     D.setMapSize(s.w, s.h);
@@ -120,7 +140,7 @@ export class Editor {
   // ---------------- the panel ----------------
   render() {
     const cu = this.cultures;
-    const types = TYPES.filter(t => t.culture === cu[this.side]);
+    const types = TYPES.filter(t => t.culture === cu[this.side] && t.cls !== 'cmd');
     if (!types.some(t => t.key === this.placeKey)) this.placeKey = (types.find(t => t.cls !== 'cmd') || types[0]).key;
     const sideCls = (s: number) => s === 0 ? 'rome' : 'mac';
     const count = (s: number) => this.units.filter(u => u.side === s).length;
@@ -135,9 +155,11 @@ export class Editor {
         <div class="prow"><label>Brush <input id="edRadius" type="range" min="2" max="60" step="1" value="${this.radius}"></label><span id="edRadiusV" class="muted">${this.radius} m</span></div>
         <p class="ptip">${esc(b.tip)} Click or drag on the table. Right-drag or drag with two fingers to move the view.</p>`;
     } else if (this.tool === 'place') {
-      tool = `<h4>Place troops</h4>
-        <div class="sidepick">${[0, 1].map(s => `<button class="pbtn ${sideCls(s)}" data-ed="side" data-v="${s}" aria-pressed="${this.side === s}">${esc(CULTURES[cu[s]].name)}</button>`).join('')}</div>
-        <div class="unitlist">${types.map(t => `<button class="pbtn" data-ed="ptype" data-v="${t.key}" aria-pressed="${this.placeKey === t.key}"><span>${esc(t.plural)}</span><small>${t.gun ? `${t.gun.n} guns` : `${t.files * t.ranks} men`}</small></button>`).join('')}</div>
+      const PT = TYPES[D.TYPE_INDEX[this.placeKey]];
+      tool = `<h4>Pick a troop, then click the table</h4>
+        <div class="sidepick">${[0, 1].map(s => `<button class="pbtn ${sideCls(s)}" data-ed="side" data-v="${s}" aria-pressed="${this.side === s}">${s === 0 ? 'Your army' : 'Enemy'}: ${esc(CULTURES[cu[s]].name)}</button>`).join('')}</div>
+        <div class="tcards">${types.map(t => `<button class="tcard" data-ed="ptype" data-v="${t.key}" aria-pressed="${this.placeKey === t.key}" title="${esc(t.desc)}"><img src="${thumb(D.TYPE_INDEX[t.key], t.cls === 'cmd' ? D.R_GENERAL : 0)}" alt=""><b>${esc(t.plural)}</b><small>${t.gun ? `${t.gun.n} guns` : `${t.files * t.ranks} men`} · ${unitPoints(t.key, this.strength, this.exp)} pts</small></button>`).join('')}</div>
+        ${PT ? `<p class="tdesc"><b>${esc(PT.plural)}.</b> ${esc(PT.desc)}</p>` : ''}
         <div class="prow"><label>Strength <input id="edStrength" type="range" min="20" max="100" step="5" value="${Math.round(this.strength * 100)}"></label><span id="edStrengthV" class="muted">${Math.round(this.strength * 100)}%</span></div>
         <div class="prow"><label>Quality <select id="edExp">${EXP.map(x => `<option value="${x.v}"${x.v === this.exp ? ' selected' : ''}>${x.name}</option>`).join('')}</select></label></div>
         <p class="ptip">Click the table to place. Drag a unit to move it; <kbd>Q</kbd>/<kbd>E</kbd> or the mouse wheel over it turns it; <kbd>Delete</kbd> removes it.</p>`;
@@ -155,15 +177,21 @@ export class Editor {
           <button class="pbtn" data-ed="del">Remove</button>
         </div></div>`;
     })() : '';
+    const pts = (s: number) => this.points(s);
+    const left = this.budget > 0 ? this.budget - pts(0) : 0;
+    const intro = this.builder ? `<div class="bintro"><b>Build your army.</b> ${this.budget > 0 ? `<span class="${left < 0 ? 'over' : ''}">${pts(0)} of ${this.budget} points spent, ${Math.max(0, left)} left.</span>` : `${pts(0)} points so far.`}
+        The enemy, ${esc(CULTURES[cu[1]].name)}, has ${pts(1)} points on the field.
+        <div class="pgrid two"><button class="pbtn primary" data-ed="fight" data-v="${this.player}">${this.player < 0 ? 'Watch the battle' : `Fight! Command ${esc(CULTURES[cu[0]].name)}`}</button><button class="pbtn" data-ed="aifill" data-v="0">Let the AI pick for me</button></div></div>` : '';
     this.el.innerHTML = `<div class="pw ed">
+      ${intro}
       <div class="pgrid">${tb('place', 'Troops')}${tb('paint', 'Ground')}${tb('select', 'Select')}</div>
       ${tool}
       ${selHtml}
       <h4>Armies</h4>
       ${[0, 1].map(s => `<div class="edarmy ${sideCls(s)}">
-        <label class="sel"><span>${s === 0 ? 'South' : 'North'}</span><select data-side="${s}" class="edNation">${CULTURES.map((c, k) => `<option value="${k}"${k === cu[s] ? ' selected' : ''}>${esc(c.name)} · ${c.era === 0 ? 'Classical Age' : 'Musket and Line'}</option>`).join('')}</select></label>
-        <div class="army-sum">${count(s) ? `${count(s)} units, ${men(s)} men` : 'No troops yet'}</div>
-        <div class="pgrid two"><button class="pbtn" data-ed="fill" data-v="${s}">Standard army</button><button class="pbtn" data-ed="clear" data-v="${s}">Clear</button></div>
+        <label class="sel"><span>${s === 0 ? 'Your army, south' : 'Enemy, north'}</span><select data-side="${s}" class="edNation">${CULTURES.map((c, k) => `<option value="${k}"${k === cu[s] ? ' selected' : ''}>${esc(c.name)} · ${D.ERAS[c.era].name}</option>`).join('')}</select></label>
+        <div class="army-sum">${count(s) ? `${count(s)} units, ${men(s)} men, ${pts(s)} points` : 'No troops yet'}</div>
+        <div class="pgrid three"><button class="pbtn" data-ed="fill" data-v="${s}">Standard army</button><button class="pbtn" data-ed="aifill" data-v="${s}">AI picks</button><button class="pbtn" data-ed="clear" data-v="${s}">Clear</button></div>
       </div>`).join('')}
       <h4>Conditions</h4>
       <div class="opts tight">
@@ -172,6 +200,7 @@ export class Editor {
         <label class="check"><input type="checkbox" id="edDays"${this.dayCycle ? ' checked' : ''}><span>Night falls; the battle can last days</span></label>
         <label class="check"><input type="checkbox" id="edFrozen"${this.frozen ? ' checked' : ''}><span>Rivers and lakes frozen solid</span></label>
         <label class="check"><input type="checkbox" id="edCouriers"${this.couriers ? ' checked' : ''}><span>Your orders travel by courier</span></label>
+        <label class="check"><input type="checkbox" id="edFog"${this.fog ? ' checked' : ''}><span>Fog of war: see only what your scouts see</span></label>
       </div>
       <h4>Fight it</h4>
       <div class="prow"><input id="edName" placeholder="Name this battle" value="${esc(this.name)}" spellcheck="false" autocomplete="off"><button class="pbtn" data-ed="save">Save</button></div>
@@ -194,8 +223,20 @@ export class Editor {
       case 'ptype': this.placeKey = v; this.tool = 'place'; break;
       case 'turn': this.turn(+v * Math.PI / 8); break;
       case 'del': this.remove(); break;
-      case 'fill': this.fill(+v); break;
-      case 'clear': if (!this.units.some(u => u.side === +v) || confirm('Remove all troops on this side?')) { this.units = this.units.filter(u => u.side !== +v); this.selected = -1; } break;
+      case 'fill': this.fill(+v); return;
+      case 'clear': {
+        const s = +v;
+        if (!this.units.some(u => u.side === s)) break;
+        ask(`Remove all of ${CULTURES[this.cultures[s]].name}'s troops?`, 'Remove them').then(ok => { if (ok) { this.units = this.units.filter(u => u.side !== s); this.selected = -1; this.render(); } });
+        return;
+      }
+      case 'aifill': {
+        const s = +v, target = this.budget > 0 ? this.budget : Math.max(this.points(1 - s), this.standardPoints(s));
+        const go = () => { this.units = this.units.filter(u => u.side !== s); this.raise(s, target, (Math.random() * 1e9) | 0); this.selected = -1; this.render(); this.app.toast(`The AI picked ${this.points(s)} points of troops for ${CULTURES[this.cultures[s]].name}.`); };
+        if (this.units.some(u => u.side === s)) ask(`Replace ${CULTURES[this.cultures[s]].name}'s troops with an army the AI picks?`, 'Replace them').then(ok => { if (ok) go(); });
+        else go();
+        return;
+      }
       case 'save': this.save(); return;
       case 'fight': this.fight(+v); return;
     }
@@ -206,12 +247,18 @@ export class Editor {
     const t = e.target as HTMLInputElement & HTMLSelectElement;
     if (t.classList.contains('edNation')) {
       const s = +t.dataset.side!, c = +t.value;
-      if (this.units.some(u => u.side === s) && !confirm('A new nation needs new troops. Remove this side\'s units?')) { t.value = String(this.cultures[s]); return; }
-      this.units = this.units.filter(u => u.side !== s); this.cultures[s] = c; this.selected = -1; this.placeKey = '';
-      this.st.cultures = this.cultures;
-      this.app.R.st = this.st;
-      document.getElementById('sub')!.textContent = `Battle editor · ${CULTURES[this.cultures[0]].name} against ${CULTURES[this.cultures[1]].name} · ${this.w} × ${this.h} m`;
-      this.render(); return;
+      const go = () => {
+        const had = this.units.some(u => u.side === s);
+        this.units = this.units.filter(u => u.side !== s); this.cultures[s] = c; this.selected = -1; this.placeKey = '';
+        this.st.cultures = this.cultures;
+        this.app.R.st = this.st;
+        if (had || s === 1) this.fillNow(s);       // the new nation comes with its standard army
+        document.getElementById('sub')!.textContent = `Battle editor · ${CULTURES[this.cultures[0]].name} against ${CULTURES[this.cultures[1]].name} · ${this.w} × ${this.h} m`;
+        this.render();
+      };
+      if (this.units.some(u => u.side === s)) { t.value = String(this.cultures[s]); ask(`Change to ${CULTURES[c].name}? A new nation brings its own troops: ${CULTURES[this.cultures[s]].name}'s are removed.`, 'Change nation').then(ok => { if (ok) { t.value = String(c); go(); } }); }
+      else go();
+      return;
     }
     switch (t.id) {
       case 'edExp': this.exp = +t.value; break;
@@ -221,13 +268,17 @@ export class Editor {
       case 'edDays': this.dayCycle = t.checked; break;
       case 'edFrozen': this.frozen = t.checked; break;
       case 'edCouriers': this.couriers = t.checked; break;
+      case 'edFog': this.fog = t.checked; break;
     }
   }
 
   // ---------------- armies ----------------
   // the nation's usual order of battle, laid out where it would stand
   fill(s: number) {
-    if (this.units.some(u => u.side === s) && !confirm('Replace this side\'s troops with its standard army?')) return;
+    if (this.units.some(u => u.side === s)) { ask(`Replace ${CULTURES[this.cultures[s]].name}'s troops with its standard army?`, 'Replace them').then(ok => { if (ok) { this.fillNow(s); this.render(); } }); return; }
+    this.fillNow(s); this.render();
+  }
+  fillNow(s: number) {
     this.units = this.units.filter(u => u.side !== s);
     const army = armyFor(this.cultures[s], new Rng((Math.random() * 1e9) | 0));
     const face = s === 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -239,12 +290,24 @@ export class Editor {
     }
     this.app.audio.ui('drum', 0.4);
   }
+  // points on the table for one side
+  points(s: number) { return this.units.filter(u => u.side === s).reduce((a, u) => a + unitPoints(u.k, u.strength ?? 1, u.exp ?? 0), 0); }
+  standardPoints(s: number) { return armyFor(this.cultures[s], new Rng(1)).reduce((a, d) => a + unitPoints(d.k), 0); }
+  // the AI raises an army for this side, worth about this many points, laid out the way its general would
+  raise(s: number, target: number, seed: number) {
+    for (const u of aiArmy(this.cultures[s], target, s, this.w, this.h, seed)) this.units.push({ ...u, id: this.nextId++ });
+  }
   private place(x: number, y: number) {
     const T = TYPES[D.TYPE_INDEX[this.placeKey]]; if (!T) return;
+    if (this.budget > 0 && this.side === 0) {
+      const cost = unitPoints(T.key, this.strength, this.exp), left = this.budget - this.points(0);
+      if (cost > left) { this.app.toast(`Not enough points: ${T.plural} cost ${cost} and you have ${left} left. Remove a unit or lower its strength.`); this.app.audio.ui('tick'); return; }
+    }
     const face = this.side === 0 ? -Math.PI / 2 : Math.PI / 2;
     const u: EUnit = { id: this.nextId++, side: this.side, k: T.key, x: clamp(x, 6, MAP_W - 6), y: clamp(y, 6, MAP_H - 6), face, strength: this.strength, exp: this.exp };
     this.units.push(u); this.selected = u.id;
     this.app.audio.ui('place');
+    this.render();
   }
   private turn(a: number) { const u = this.sel(); if (u) { u.face = (u.face ?? 0) + a; this.app.audio.ui('tick'); } }
   private remove() { if (this.selected < 0) return; this.units = this.units.filter(u => u.id !== this.selected); this.selected = -1; this.app.audio.ui('tick'); }
@@ -272,7 +335,10 @@ export class Editor {
   // ---------------- drawing ----------------
   private draw(g: CanvasRenderingContext2D, z: number) {
     const minis = z >= 4.5;
-    for (const u of this.units) {
+    const taken: number[][] = [];   // label boxes already drawn: a label that would overlap one is skipped until you zoom in
+    const sel = this.units.find(u => u.id === this.selected);
+    const order = sel ? [...this.units.filter(u => u !== sel), sel] : this.units;
+    for (const u of order) {
       const s = this.shape(u), f = u.face ?? 0, c = CULTURES[TYPES[D.TYPE_INDEX[u.k]].culture];
       const isSel = u.id === this.selected;
       g.save(); g.translate(u.x, u.y); g.rotate(f);
@@ -301,8 +367,12 @@ export class Editor {
         const fs = 11 / z;
         g.font = `600 ${fs}px "Alegreya Sans", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
         const bx = u.x - Math.cos(f) * (s.dep + 3), by = u.y - Math.sin(f) * (s.dep + 3);
-        g.fillStyle = 'rgba(20,14,8,0.65)'; const tw = g.measureText(label).width; g.fillRect(bx - tw / 2 - 2 / z, by - 1 / z, tw + 4 / z, fs + 2 / z);
-        g.fillStyle = '#f3e9cc'; g.fillText(label, bx, by);
+        const tw = g.measureText(label).width, box = [bx - tw / 2 - 3 / z, by - 2 / z, bx + tw / 2 + 3 / z, by + fs + 2 / z];
+        if (u === sel || !taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) {
+          taken.push(box);
+          g.fillStyle = 'rgba(20,14,8,0.65)'; g.fillRect(bx - tw / 2 - 2 / z, by - 1 / z, tw + 4 / z, fs + 2 / z);
+          g.fillStyle = '#f3e9cc'; g.fillText(label, bx, by);
+        }
       }
     }
     // where the next unit will land
@@ -423,13 +493,25 @@ export class Editor {
       weather: this.weather, hour: this.hour, dayCycle: this.dayCycle, frozen: this.frozen, name: this.name.trim() || 'Your battle',
     };
   }
-  private fight(player: number) {
-    for (let s = 0; s < 2; s++) if (!this.units.some(u => u.side === s && TYPES[D.TYPE_INDEX[u.k]].cls !== 'cmd')) {
-      this.app.toast(`${CULTURES[this.cultures[s]].name} has no troops. Place some, or press "Standard army".`); return;
+  private fight(player: number, sure = false) {
+    if (!sure && this.builder && player === 0) {
+      const mine = this.points(0), theirs = this.points(1);
+      if (mine > 0 && theirs > 0 && mine < theirs * 0.7) {
+        ask(`Your army is worth ${mine} points and the enemy's ${theirs}. You will be badly outnumbered. Fight anyway?`, 'Fight anyway', 'Keep building').then(ok => { if (ok) this.fight(player, true); });
+        return;
+      }
+    }
+    const empty = [0, 1].filter(s => !this.units.some(u => u.side === s && TYPES[D.TYPE_INDEX[u.k]].cls !== 'cmd'));
+    if (empty.length === 2) { this.app.toast('Both sides are empty. Pick troops from the cards, or press "Standard army" or "AI picks".'); return; }
+    if (this.budget > 0 && player === 0 && this.points(0) > this.budget) { this.app.toast(`Your army costs ${this.points(0)} points, over the ${this.budget} allowed. Remove a unit first.`); return; }
+    // an empty side is never a reason not to fight: the AI raises an army to match the other one
+    for (const s of empty) {
+      this.raise(s, this.budget > 0 ? this.budget : Math.max(200, this.points(1 - s)), (Math.random() * 1e9) | 0);
+      this.app.toast(`${CULTURES[this.cultures[s]].name} had no troops, so the AI raised ${this.points(s)} points of them.`);
     }
     const seed = hashSeed((this.name || 'battle') + this.units.length + Date.now());
     this.app.audio.ui('horn', 0.5);
-    this.app.fight({ seed, kind: 'custom', player, couriers: this.couriers, speed: 1, cultures: this.cultures.slice(), scen: this.scenario() }, 'editor', { skipDeploy: true });
+    this.app.fight({ seed, kind: 'custom', player, couriers: this.couriers, speed: 1, cultures: this.cultures.slice(), scen: this.scenario(), fog: this.fog }, 'editor', { skipDeploy: true });
   }
 }
 

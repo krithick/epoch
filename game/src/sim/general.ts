@@ -173,7 +173,7 @@ export class General {
         this.note(m); w.addLog(s, m, true); this.holdSince = -2e9;
       }
       const why = shelled ? '' : this.holdReason(line1, enemyMain, a1, aE);
-      if (why && (this.holdSince < 0 || w.t - this.holdSince < (this.doc === 'rome' ? 75 : 65))) {
+      if (why && (this.holdSince < 0 || w.t - this.holdSince < (this.doc === 'rome' ? 75 : this.doc === 'england' ? 900 : 65))) {
         if (this.holdSince < 0) { this.holdSince = w.t; this.note(why); this.w.addLog(s, why, true); }
         this.phase = 'Holding';
         for (const u of line1) if (u.order.kind !== 'hold' && u.order.kind !== 'move') this.order(u, { kind: 'hold' }, '');
@@ -249,6 +249,7 @@ export class General {
 
     // ---- 7. skirmish screen ----
     for (const u of screens) {
+      if (u.t.stakes && this.doc === 'england') { this.englishArchers(u, mine, line1, enemyMain, a1); continue; }
       const tired = u.avgAmmo < 0.35 || u.strength < 0.5;
       if ((gap < 60 && line1.length) || tired) {
         const left = Math.min(...line1.map(l => l.mx)) - 20, right = Math.max(...line1.map(l => l.mx)) + 20;
@@ -312,6 +313,16 @@ export class General {
         this.order(u, { kind: 'attack', target: cav.id }, `${u.name}: drive off ${w.units[cav.id].name}.`);
         continue;
       }
+      if (this.doc === 'valois' && !this.avoid.has(-1 - u.id) && u.strength > 0.6) {
+        const bows = live.filter(b => TYPES[b.ti].cls === 'archer' && !b.broken);
+        const tgt = this.nearestBelief(bows, u.mx, u.my);
+        if (tgt && Math.hypot(tgt.x - u.mx, tgt.y - u.my) < 340) {
+          this.order(u, { kind: 'attack', target: tgt.id }, `Their archers are shooting us to pieces. ${u.name}, ride them down before they loose again!`, true);
+          continue;
+        }
+      }
+      // a charge that broke on the stakes is not tried again
+      if (this.doc === 'valois' && u.strength <= 0.6 && !this.avoid.has(-1 - u.id)) { this.avoid.set(-1 - u.id, w.t); this.note(`${u.name} have lost too many men and horses. No more charges at the archers.`); }
       const gunsB = this.openGuns(live, u, 240);
       if (gunsB) {
         this.order(u, { kind: 'attack', target: gunsB.id }, `Those smoking engines are tearing our men apart and no one guards them. ${u.name}, ride them down!`, true);
@@ -332,6 +343,28 @@ export class General {
 
     // ---- 9. the general keeps his distance ----
     this.placeCommand(cmd, line1, a1);
+  }
+
+  // English longbowmen: stand behind the stakes and shoot; move up with the line if it advances;
+  // with the arrows gone, drop the bows and fall on the flanks of men already fighting
+  private englishArchers(u: Unit, mine: Unit[], line1: Unit[], enemyMain: Belief[], a1: number) {
+    const w = this.w;
+    if (u.strength < 0.3) { this.order(u, { kind: 'move', x: u.cx, y: this.yOf(Math.max(10, a1 - 50)), run: true }, `${u.name} are cut to pieces. Back to the baggage.`); return; }
+    if (u.avgAmmo < 0.12) {
+      const pinned = this.pinnedEnemies(mine, enemyMain).filter(b => Math.hypot(b.x - u.mx, b.y - u.my) < 110);
+      const tgt = this.nearestBelief(pinned, u.mx, u.my);
+      if (tgt) { this.order(u, { kind: 'attack', target: tgt.id, approach: 'rear' }, `${u.name} have shot their last arrows. Down bows: out with mallets, axes and daggers, and into the flank of ${w.units[tgt.id].name}!`, true); return; }
+      if (this.busyTarget(u) >= 0) return;
+      this.order(u, { kind: 'hold' }, `${u.name} are out of arrows. They wait behind the stakes for a chance to go in.`);
+      return;
+    }
+    if (this.busyTarget(u) >= 0) return;
+    if (this.phase === 'Advancing' && line1.length && this.a(u.cy) < a1 - 12) {
+      this.order(u, { kind: 'move', x: u.cx, y: this.yOf(a1 + 4), face: this.side === 0 ? -Math.PI / 2 : Math.PI / 2 }, `The line goes forward. ${u.name} pull up their stakes and go with it.`);
+      return;
+    }
+    if (u.order.kind !== 'hold' && u.order.kind !== 'move') this.order(u, { kind: 'hold' }, `${u.name}: stand behind the stakes and loose at will.`);
+    else if (u.order.kind === 'move' && Math.hypot(u.mx - u.cx, u.my - u.cy) < 5) this.order(u, { kind: 'hold' }, '');
   }
 
   placeCommand(cmd: Unit | undefined, line1: Unit[], a1: number) {
@@ -399,6 +432,14 @@ export class General {
     const myH = avgH(line1.map(u => ({ x: u.mx, y: u.my })));
     const enH = avgH(enemyMain.map(b => ({ x: b.x, y: b.y })));
     const midH = avgH(line1.map(u => ({ x: u.mx, y: this.yOf((a1 + aE) / 2) })));
+    if (this.doc === 'england') {
+      // the English way: dig in, let the archers do the killing and make the enemy cross open ground
+      const bows = this.w.units.filter(u => u.side === this.side && u.t.stakes && !u.broken);
+      const arrows = bows.length ? bows.reduce((a, u) => a + u.avgAmmo, 0) / bows.length : 0;
+      if (bows.length && arrows > 0.22) return myH > midH + 1.5 ? `We hold the rise with stakes in front of the archers. Let them climb ${Math.round(myH - midH)} m to us under the arrows.` : 'The archers stand behind their stakes. We will not go to them: let them cross the open ground under the arrows.';
+      return '';
+    }
+    if (this.doc === 'valois') return '';            // the chivalry of France does not wait
     if (this.doc === 'rome') {
       if (enemyPikes && band(a1 + 8, (a1 + aE) / 2, 'pike') > 0.14) return 'Broken ground lies in front of us. Let the phalanx cross it and lose its order before we close.';
       if (myH > midH + 2.5 && myH > enH + 1.5) return `We stand ${Math.round(myH - midH)} m above the ground they must cross. Let them come up to us.`;

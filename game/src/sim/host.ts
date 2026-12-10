@@ -6,7 +6,7 @@ import { World, Unit, orderText, SW, SH, Scenario, ScenUnit } from './world';
 import { openRange } from './officer';
 import { IW, IH } from './general';
 
-export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number; cultures: number[]; scen?: Scenario; paused?: boolean }
+export interface StartCfg { seed: number; kind: string; player: number; couriers: boolean; speed: number; cultures: number[]; scen?: Scenario; paused?: boolean; fog?: boolean }
 // The player's hand on the war: everything the powers panel can do
 export type Power =
   | { p: 'spawn'; su: ScenUnit }
@@ -171,7 +171,7 @@ export class Host {
       un[o + 13] = last ? last.x : -1; un[o + 14] = last ? last.y : -1;
       un[o + 15] = ord.target ?? -1; un[o + 16] = u.courier ? 1 : 0; un[o + 17] = u.avgStress; un[o + 18] = u.alive; un[o + 19] = u.role;
       un[o + 20] = u.form;
-      un[o + 21] = (u.limbered ? 1 : 0) | (u.limberT > 0 ? 2 : 0) | (u.prone ? 4 : 0) | (u.charging ? 8 : 0) | (u.atWill ? 16 : 0) | (w.t - u.formT < 4 ? 32 : 0);
+      un[o + 21] = (u.limbered ? 1 : 0) | (u.limberT > 0 ? 2 : 0) | (u.prone ? 4 : 0) | (u.charging ? 8 : 0) | (u.atWill ? 16 : 0) | (w.t - u.formT < 4 ? 32 : 0) | (u.atStakes ? 64 : 0);
       un[o + 22] = u.gunTarget;
     });
     const pr = new Float32Array(w.proj.length * 9);

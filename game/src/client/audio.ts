@@ -120,6 +120,12 @@ export class BattleAudio {
         this.os(g, t, { type: 'triangle', f: 190 + R() * 30, f2: 105, dur: 0.3, g: 0.3 });
         this.nz(g, t + 0.02, { type: 'bandpass', f: 900, f2: 2600, q: 1.2, dur: 0.35, g: 0.18, at: 0.04 });
         break;
+      case 'xbow':
+        // the crossbow: a hard steel snap and the thud of the nut releasing
+        this.os(g, t, { type: 'square', f: 420 + R() * 60, f2: 160, dur: 0.12, g: 0.18, at: 0.001 });
+        this.nz(g, t, { type: 'highpass', f: 1800, dur: 0.06, g: 0.3, at: 0.001 });
+        this.nz(g, t + 0.01, { type: 'bandpass', f: 1400, f2: 3200, q: 1.5, dur: 0.25, g: 0.12, at: 0.02 });
+        len = 0.4; break;
       case 'throw':
         this.nz(g, t, { type: 'bandpass', f: 1800, f2: 500, q: 1.4, dur: 0.45, g: 0.22, at: 0.05 });
         this.nz(g, t + 0.42, { f: 450, dur: 0.08, g: 0.2 });

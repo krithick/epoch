@@ -8,6 +8,7 @@ import { Rng } from '../sim/rng';
 import { armyFor } from '../sim/armies';
 import { surname, greekCommander } from '../sim/names';
 import type { Scenario, ScenUnit } from '../sim/world';
+import { layout, type Placed } from '../sim/builder';
 
 // ---------------- terrain ----------------
 export const T_PLAIN = 0, T_FARM = 1, T_FOREST = 2, T_HILLS = 3, T_MOUNT = 4, T_MARSH = 5, T_SEA = 6, T_LAKE = 7;
@@ -86,13 +87,15 @@ const TOWN_PARTS: [string[], string[]][] = [
   [['Pel', 'Aig', 'Ther', 'Amph', 'Edess', 'Beroi', 'Pyd', 'Olynth', 'Stag', 'Apoll', 'Herakl', 'Kassandr', 'Let', 'Miez', 'Alor', 'Akanth', 'Toron', 'Mend', 'Skion', 'Arg', 'Kyrrh', 'Gortyn'], ['a', 'os', 'ia', 'opolis', 'eia', 'on', 'ai', 'e']],
   [['Ash', 'Brad', 'Wick', 'Brom', 'Dun', 'Elm', 'Fen', 'Grant', 'Hart', 'King', 'Lang', 'Marl', 'Nor', 'Oak', 'Penn', 'Ross', 'Stam', 'Thorn', 'Wal', 'Wyn', 'Bel', 'Car', 'Mil', 'Sel', 'Hal', 'Bar'], ['ford', 'ham', 'ton', 'bury', 'wick', 'ley', 'field', 'by', 'minster', 'worth', 'stead', 'bridge', 'mouth', 'dale']],
   [['Beau', 'Mont', 'Roche', 'Val', 'Belle', 'Clair', 'Bourg', 'Ville', 'Fon', 'Mar', 'Bois', 'Pierre', 'Chau', 'Lan', 'Ver', 'Sau'], ['mont', 'fort', 'court', 'lieu', 'champ', 'val', 'ville', 'fleur', 'bois', 'pierre', 'roche', 'mur']],
+  [['Ash', 'Ald', 'Bur', 'Cold', 'Dar', 'Eves', 'Fox', 'Glas', 'Hen', 'Ips', 'Kel', 'Lich', 'Mal', 'Notting', 'Ox', 'Pon', 'Rad', 'Shrews', 'Tewk', 'Ux', 'Win', 'Wor', 'Ely', 'Bed'], ['ham', 'ford', 'bury', 'wich', 'caster', 'chester', 'thorpe', 'ton', 'ley', 'by', 'well', 'stoke', 'borough', 'cott']],
+  [['Aige', 'Beau', 'Cré', 'Dom', 'Har', 'Mont', 'Ro', 'Saint-Val', 'Ab', 'Pé', 'Cler', 'Fa', 'Gis', 'Mau', 'Ver', 'Chin', 'Lou', 'Vend'], ['mort', 'court', 'fleur', 'ville', 'beuge', 'lieu', 'non', 'vais', 'mont', 'ôme', 'fort', 'ers']],
 ];
 const SAINTS = ['Denis', 'Martin', 'Rémy', 'Omer', 'Malo', 'Quentin', 'Avold', 'Florent', 'Junien', 'Gilles'];
 const RIVERS_FR = ['Loire', 'Marne', 'Meuse', 'Somme', 'Oise', 'Aube', 'Saône', 'Yonne'];
 function townName(c: Campaign, culture: number, used: Set<string>) {
   for (let k = 0; k < 40; k++) {
     let n: string;
-    if (culture === 3 && rnd(c) < 0.25) n = rnd(c) < 0.5 ? `Saint-${pick(c, SAINTS)}` : `${pick(c, TOWN_PARTS[3][0])}${pick(c, TOWN_PARTS[3][1])}-sur-${pick(c, RIVERS_FR)}`;
+    if ((culture === 3 || culture === 5) && rnd(c) < 0.25) n = rnd(c) < 0.5 ? `Saint-${pick(c, SAINTS)}` : `${pick(c, TOWN_PARTS[3][0])}${pick(c, TOWN_PARTS[3][1])}-sur-${pick(c, RIVERS_FR)}`;
     else n = pick(c, TOWN_PARTS[culture][0]) + pick(c, TOWN_PARTS[culture][1]);
     if (!used.has(n)) { used.add(n); return n; }
   }
@@ -106,12 +109,14 @@ export const TRAIT_TIPS: Record<string, string> = {
 function newGeneral(c: Campaign, culture: number): General {
   const r = subRng(c);
   const name = culture === 0 ? `${pick(c, ['Gaius', 'Lucius', 'Marcus', 'Publius', 'Quintus', 'Titus', 'Gnaeus'])} ${pick(c, ['Fabius', 'Cornelius', 'Claudius', 'Aemilius', 'Sempronius', 'Valerius', 'Junius', 'Licinius'])}`
-    : culture === 1 ? greekCommander(r) : culture === 2 ? `General ${surname(r, 2)}` : `Maréchal ${surname(r, 3)}`;
+    : culture === 1 ? greekCommander(r) : culture === 2 ? `General ${surname(r, 2)}` : culture === 4 ? `Sir ${pick(c, ['John', 'Thomas', 'Walter', 'Robert', 'Hugh', 'Richard', 'William'])} ${pick(c, ['Holland', 'Talbot', 'Fastolf', 'Scales', 'Chandos', 'Knolles', 'Erpingham', 'Umfraville', 'Neville', 'Percy'])}`
+    : culture === 5 ? `${pick(c, ['Messire Jean', 'Messire Bertrand', 'Messire Louis', 'Messire Olivier', 'Messire Charles'])} de ${pick(c, ['Clisson', 'Boucicaut', 'Saintrailles', 'Richemont', 'Dunois', 'La Hire', 'Sancerre', 'Châtillon'])}` : `Maréchal ${surname(r, 3)}`;
   return { name, trait: pick(c, TRAITS), skill: 1 + Math.floor(rnd(c) * 5) };
 }
 function armyName(c: Campaign, side: number) {
   const cu = c.factions[side].culture, n = c.armies.filter(a => a.side === side).length + 1 + Math.floor(rnd(c) * 0);
   const ord = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'][Math.min(9, n - 1)];
+  if (cu === 4 || cu === 5) return `The ${['vanguard', 'main battle', 'rearguard', 'northern host', 'western host', 'Gascon host', 'march host', 'royal host', 'border host', 'coast host'][Math.min(9, n - 1)]}`;
   return cu === 0 ? `${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][Math.min(9, n - 1)]} Legion` : cu === 1 ? `${ord} Taxis` : cu === 2 ? `${ord} Division` : `${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][Math.min(9, n - 1)]}e Corps`;
 }
 
@@ -130,8 +135,10 @@ function cls(k: string) { return TYPES[D.TYPE_INDEX[k]].cls; }
 function value(k: string) {
   const T = TYPES[D.TYPE_INDEX[k]];
   const v = T.cls === 'art' ? 9 : T.cls === 'cav' ? 1.6 : T.cls === 'heavy' || T.cls === 'pike' ? 1.15 : T.cls === 'line' ? 1.1 : T.cls === 'spear' ? 0.95 : T.cls === 'cmd' ? 0.5 : 0.8;
-  return v * (CULTURES[T.culture].era === 1 ? 2.2 : 1);
+  return v * eraMul(CULTURES[T.culture].era);
 }
+// a musket-era man is worth two ancient ones in a fight; plate armour and the longbow count for something too
+const eraMul = (era: number) => era === 1 ? 2.2 : era === 2 ? 1.25 : 1;
 export function power(c: Campaign, armies: Army[], garrison = 0, culture = -1) {
   let p = 0;
   for (const a of armies) {
@@ -140,7 +147,7 @@ export function power(c: Campaign, armies: Army[], garrison = 0, culture = -1) {
     const g = a.gen;
     p += s * (0.55 + 0.45 * a.morale) * (1 - 0.3 * a.fatigue) * (1 + 0.06 * g.skill) * (a.food <= 0 ? 0.75 : 1);
   }
-  if (garrison > 0 && culture >= 0) p += garrison * 1.0 * (CULTURES[culture].era === 1 ? 2.2 : 1);
+  if (garrison > 0 && culture >= 0) p += garrison * 1.0 * eraMul(CULTURES[culture].era);
   return p;
 }
 
@@ -151,7 +158,7 @@ export function newCampaign(o: NewOpts): Campaign {
   const eras = o.cultures.map(k => CULTURES[k].era);
   const c: Campaign = {
     v: 1, seed: o.seed, rs: o.seed || 1, W, H, hexes: [], towns: [], armies: [], factions: [], day: 0, hour: 6,
-    startYear: eras[0] !== eras[1] ? 0 : eras[0] === 0 ? 200 : 1812, bc: eras[0] === 0 && eras[1] === 0, weather: 'clear', frozen: false, log: [],
+    startYear: eras[0] !== eras[1] ? 0 : eras[0] === 0 ? 200 : eras[0] === 2 ? 1415 : 1812, bc: eras[0] === 0 && eras[1] === 0, weather: 'clear', frozen: false, log: [],
     pending: null, over: null, nextArmy: 1, nextUnit: 1, player: o.player, rivers: [], roads: [], autoBattles: false, fog: o.player >= 0, match: o.match, lastResult: null, version: 0,
   };
   for (let s = 0; s < 2; s++) c.factions.push({ side: s, culture: o.cultures[s], gold: 500, manpower: 2500, ai: o.player !== s, intel: {}, boldness: [0.55, 0.7, 0.4, 0.75][o.cultures[s]] ?? 0.5, towns0: 0 });
@@ -835,45 +842,6 @@ export function battleKind(c: Campaign, p: Pending) {
   if (h.river && !c.frozen) return 'crossing';
   if (h.coast) return 'coast';
   return ['plain', 'farmland', 'forest', 'hills', 'pass', 'riverflank', 'plain', 'plain'][h.t];
-}
-interface Placed { u: CUnit; morale: number }
-// a standard deployment for whatever units an army brings: skirmishers ahead, guns in front of the
-// centre, infantry in two lines, cavalry on the wings, the general behind
-function layout(list: Placed[], side: number, W: number, H: number): ScenUnit[] {
-  const sy = H / 320, face = side === 0 ? -Math.PI / 2 : Math.PI / 2, back = side === 0 ? 1 : -1;
-  const frontY = side === 0 ? H - 92 * sy : 92 * sy;
-  const g = { screen: [] as Placed[], guns: [] as Placed[], inf: [] as Placed[], cav: [] as Placed[] };
-  for (const p of list) {
-    const c = cls(p.u.k);
-    if (c === 'art') g.guns.push(p); else if (c === 'cav') g.cav.push(p); else if (c === 'skirm' || c === 'light' || c === 'archer') g.screen.push(p); else if (c !== 'cmd') g.inf.push(p);
-  }
-  const n1 = Math.ceil(g.inf.length * 0.68);
-  const out: ScenUnit[] = [];
-  const width = (p: Placed) => { const T = TYPES[D.TYPE_INDEX[p.u.k]]; return T.gun ? (T.gun.n - 1) * T.gun.spacing + 10 : Math.min(T.files, Math.round(T.files * T.ranks * p.u.str)) * T.spacing + 10; };
-  // left of the army in its own eyes is -x for the south side, +x for the north side
-  const lx = (lat: number) => side === 0 ? W / 2 + lat : W / 2 - lat;
-  const row = (items: Placed[], dep: number, role: number, maxW = W - 80) => {
-    let rows: Placed[][] = [[]], acc = 0;
-    for (const p of items) { const w = width(p); if (acc + w > maxW && rows[rows.length - 1].length) { rows.push([]); acc = 0; } rows[rows.length - 1].push(p); acc += w; }
-    rows.forEach((r, ri) => {
-      const tot = r.reduce((s, p) => s + width(p), 0); let x = -tot / 2;
-      for (const p of r) { const w = width(p); out.push({ side, k: p.u.k, x: lx(x + w / 2), y: frontY + back * (dep + ri * 30), face, name: p.u.name, role, strength: p.u.str, exp: p.u.exp, morale: p.morale, ref: p.u.id }); x += w; }
-    });
-    return rows.length;
-  };
-  const line1W = g.inf.slice(0, n1).reduce((s, p) => s + width(p), 0);
-  row(g.screen, -28, D.ROLE_SCREEN);
-  row(g.guns, -6, D.ROLE_GUNS);
-  const r1 = row(g.inf.slice(0, n1), 0, D.ROLE_LINE1);
-  row(g.inf.slice(n1), 34 + (r1 - 1) * 30, D.ROLE_RESERVE);
-  // cavalry on the wings, just behind the ends of the first line
-  const half = Math.min(W / 2 - 30, line1W / 2 + 26);
-  g.cav.forEach((p, k) => {
-    const left = k % 2 === 0, j = Math.floor(k / 2), w = width(p);
-    const lat = (left ? -1 : 1) * Math.min(W / 2 - w / 2 - 8, half + w / 2 + j * (w + 4));
-    out.push({ side, k: p.u.k, x: lx(lat), y: frontY + back * (18 + j * 8), face, name: p.u.name, role: left ? D.ROLE_WING_L : D.ROLE_WING_R, strength: p.u.str, exp: p.u.exp, morale: p.morale, ref: p.u.id });
-  });
-  return out;
 }
 // a town's garrison takes the field as its nation's line infantry, with guns behind walls
 function garrisonUnits(c: Campaign, t: Town): CUnit[] {

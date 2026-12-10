@@ -7,6 +7,8 @@ import { hashSeed, seedWord } from '../sim/rng';
 import { deployZone } from '../sim/terrain';
 import { clockText } from '../sim/world';
 import { Renderer, Static, Snap, UN } from './render';
+import { thumb } from './sprites';
+import { BUDGETS } from '../sim/builder';
 import { BattleAudio } from './audio';
 import * as UI from './ui';
 import { PowersPanel, PowerTool, PowerCtx } from './powers';
@@ -56,7 +58,9 @@ let onBattleEnd: ((rep: any) => void) | null = null;
 let st: Static | null = null;
 let cur: Snap | null = null;
 let waitStatic = false;                 // after a start, ignore snaps from the battle before
-let match = D.MATCHUPS[0];
+// the two armies picked in the menu: a known matchup, or any two nations
+interface Match { key: string; cultures: number[]; title: string; era: string; lede: string }
+let match: Match = D.MATCHUPS.find(m => m.key === 'medieval')!;
 let cfg: StartCfg = { seed: 1, kind: 'plain', player: -1, couriers: true, speed: 1, cultures: match.cultures };
 let seedText = '';
 let player = -1;
@@ -85,9 +89,13 @@ function onMsg(m: any) {
     st = m as Static; R.setStatic(st); R.fit();
     player = m.player; ended = false; gens = []; log = []; cur = null; lastReport = null;
     sel = []; R.multiSel = sel; R.selUnit = R.selAgent = R.hoverUnit = -1; follow = false; orderMode = '';
-    R.opts.view = player >= 0 ? player : +$<HTMLSelectElement>('view').value;
-    if (player >= 0) $<HTMLSelectElement>('view').value = String(player);
-    $<HTMLSelectElement>('view').disabled = player >= 0;
+    // fog of war is a choice: with it you see only what your own scouts have seen
+    const fog = player >= 0 && !!cfg.fog;
+    R.opts.view = fog ? player : player >= 0 ? -1 : +$<HTMLSelectElement>('view').value;
+    $<HTMLSelectElement>('view').value = String(R.opts.view);
+    $<HTMLSelectElement>('view').disabled = fog;
+    $('bannerEnemy').textContent = fog ? 'The enemy is deploying too, out of sight.' : `${cultureOfSt(m, 1 - Math.max(0, player)).name} is drawn up on the far side of the table.`;
+    rosterKey = ''; rosterOpen = innerWidth > 760;   // on a phone the list starts folded, one tap opens it
     R.deployZone = null;
     dirtyPanel = true; powersKey = '';
     sideLabels();
@@ -138,6 +146,8 @@ function onMsg(m: any) {
     toast(m.s);
   }
 }
+
+const cultureOfSt = (m: any, side: number) => D.CULTURES[m.cultures[side]];
 
 function onPhase() {
   const deploy = phase === 'deploy' && player >= 0;
@@ -384,6 +394,40 @@ function toast(s: string) {
   clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+// ---------------- your army: every regiment in a list, to pick any one ----------------
+let lastRoster = 0, rosterKey = '', rosterOpen = true;
+function renderRoster() {
+  const box = $('roster');
+  const show = mode === 'battle' && player >= 0 && !!st && !!cur;
+  box.hidden = !show; if (!show) return;
+  const mineU = st!.units.filter(u => u.side === player);
+  const rows = mineU.map(u => {
+    const o = u.id * UN; const alive = o + 18 < cur!.un.length ? cur!.un[o + 18] : 0, state = cur!.un[o + 3];
+    return { u, alive, state, frac: u.initial ? alive / u.initial : 0 };
+  }).filter(r => r.state !== D.U_GONE || r.alive > 0);
+  const key = rows.map(r => `${r.u.id}:${r.alive}:${r.state}:${sel.includes(r.u.id) ? 1 : 0}`).join('|') + rosterOpen;
+  if (key === rosterKey) return; rosterKey = key;
+  const men = rows.reduce((a, r) => a + r.alive, 0);
+  $('rosterSum').textContent = `${rows.length} regiments, ${men} men`;
+  $('rosterHead').setAttribute('aria-expanded', String(rosterOpen));
+  $('rosterList').hidden = !rosterOpen;
+  if (!rosterOpen) return;
+  $('rosterList').innerHTML = rows.map(r => {
+    const T = TYPES[r.u.ti], bad = r.state === D.U_ROUTING || r.state === D.U_SHATTERED;
+    return `<button role="listitem" class="rchip${sel.includes(r.u.id) ? ' on' : ''}${bad ? ' bad' : ''}" data-ru="${r.u.id}" title="${UI.esc(T.plural)}">
+      <img src="${thumb(r.u.ti, T.cls === 'cmd' ? D.R_GENERAL : 0)}" alt=""><span class="rn">${UI.esc(r.u.name)}</span>
+      <span class="rs">${UI.esc(D.UNIT_STATE_NAMES[r.state] || '')} · ${r.alive}</span><i style="width:${Math.round(Math.min(1, r.frac) * 100)}%"></i></button>`;
+  }).join('');
+}
+$('rosterHead').onclick = () => { rosterOpen = !rosterOpen; rosterKey = ''; renderRoster(); };
+$('rosterList').addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-ru]'); if (!b || !cur) return;
+  const id = +b.dataset.ru!;
+  select(-1, id, (e as MouseEvent).shiftKey);
+  const o = id * UN; R.cam.x = cur.un[o + 6]; R.cam.y = cur.un[o + 7]; if (R.cam.z < 2.2) R.cam.z = 2.6; R.clampCam();
+  audio.ui('tick'); rosterKey = ''; renderRoster();
+});
+
 // ---------------- the frame loop ----------------
 function frame(now: number) {
   if (mode === 'battle' || mode === 'menu') {
@@ -396,6 +440,7 @@ function frame(now: number) {
   else campaign.frame(now);
   audio.update(R.cam.z, paused || mode !== 'battle');
   if (dirtyPanel && now - lastPanel > 250) { lastPanel = now; dirtyPanel = false; renderPanel(); if (player >= 0 && mode === 'battle') updateOrders(); }
+  if (now - lastRoster > 400) { lastRoster = now; renderRoster(); }
   requestAnimationFrame(frame);
 }
 
@@ -699,24 +744,24 @@ function fight(c: StartCfg, origin: From, opts: { skipDeploy?: boolean; onEnd?: 
 $('backEditor').onclick = () => { if (!ended) link.send({ type: 'pause', v: true }); editor.reopen(); };
 $('eEdit').onclick = () => editor.reopen();
 $('backCamp').onclick = () => {
-  if (!ended) { if (!confirm('Leave this battle? It will be decided by the dice from where it stands now.')) return; link.send({ type: 'power', power: { p: 'endBattle' } }); return; }
+  if (!ended) { UI.ask('Leave this battle? It will be decided by the dice from where it stands now.', 'Leave the battle').then(ok => { if (ok) link.send({ type: 'power', power: { p: 'endBattle' } }); }); return; }
   campaign.reopen();
 };
 $('eCamp').onclick = () => campaign.reopen();
 
 // ---------------- menu and report ----------------
 let menuMode = -1;
-function openMenu() {
-  if (mode === 'battle' && from === 'campaign' && !ended) { if (!confirm('Leave the campaign battle and go to the menu? The campaign is saved as it was before the battle.')) return; }
+function openMenu(sure = false) {
+  if (!sure && mode === 'battle' && from === 'campaign' && !ended) { UI.ask('Leave the campaign battle and go to the menu? The campaign is saved as it was before the battle.', 'Go to the menu').then(ok => { if (ok) openMenu(true); }); return; }
   const stale = mode === 'editor' || mode === 'campaign' || from !== 'quick';
   screen('menu');
   if (stale) { from = 'quick'; onBattleEnd = null; skipDeploy = false; startBackground(); }
   if (!seedText) rollSeed();
-  ($('mStart') as HTMLButtonElement).focus();
+  if ((navigator as any).userActivation?.hasBeenActive) ($('mStart') as HTMLButtonElement).focus({ preventScroll: true });   // the viewer refuses focus before the first click $('menu').querySelector('.sheet')!.scrollTop = 0;
   renderSaved();
 }
 function startBackground() {
-  start({ seed: hashSeed('laurel-ridge-7'), kind: 'plain', player: -1, couriers: true, speed: 1, cultures: D.MATCHUPS[0].cultures });
+  start({ seed: hashSeed('laurel-ridge-7'), kind: 'plain', player: -1, couriers: true, speed: 1, cultures: D.MATCHUPS.find(m => m.key === 'medieval')!.cultures });
 }
 function rollSeed() { seedText = seedWord(Math.floor(Math.random() * 24 * 12 * 97)); $<HTMLInputElement>('mSeed').value = seedText; }
 document.querySelectorAll<HTMLButtonElement>('.mtabs button').forEach(b => b.onclick = () => setMenuTab(b.dataset.m!));
@@ -725,17 +770,51 @@ function setMenuTab(m: string) {
   $('mQuick').hidden = m !== 'quick'; $('mEditor').hidden = m !== 'editor'; $('mCampaign').hidden = m !== 'campaign';
   renderSaved();
 }
-// the matchup picker: which two armies meet
-function setMatch(key: string) {
-  match = D.MATCHUPS.find(m => m.key === key) || D.MATCHUPS[0];
-  document.querySelectorAll<HTMLButtonElement>('#matchups button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === match.key)));
-  $('mEra').textContent = `Epoch · ${match.era}`;
-  $('mTitle').textContent = match.title; $('mLede').textContent = match.lede;
-  for (let s = 0; s < 2; s++) { const c = D.CULTURES[match.cultures[s]]; $(`m${s}b`).textContent = `Command ${c.name}`; $(`m${s}s`).textContent = c.pitch; }
+// ---- step 1: the era; step 2: the two nations ----
+let era = 2;                        // an era index, or -1 for a clash of eras
+const ERA_DEFAULT: Record<number, string> = { 0: 'classical', 1: 'musket', 2: 'medieval', [-1]: 'clash-ml' };
+function renderEras() {
+  const card = (k: number, name: string, years: string, who: string) => `<button data-era="${k}" aria-pressed="${era === k}"><small>${UI.esc(years)}</small><b>${UI.esc(name)}</b><span>${UI.esc(who)}</span></button>`;
+  $('mEras').innerHTML = D.ERA_ORDER.map(k => card(k, D.ERAS[k].name, D.ERAS[k].years, D.CULTURES.filter(c => c.era === k).map(c => c.name).join(' · '))).join('')
+    + card(-1, 'Clash of eras', 'any two armies', 'Legions against muskets, knights against redcoats')
+    + D.ERAS_LATER.map(e => `<button disabled class="later"><small>${UI.esc(e.years)}</small><b>${UI.esc(e.name)}</b><span>Coming later</span></button>`).join('');
 }
-$('matchups').innerHTML = D.MATCHUPS.map(m => `<button data-key="${m.key}" aria-pressed="false"><small>${UI.esc(m.era)}</small><b>${UI.esc(m.title)}</b></button>`).join('');
-document.querySelectorAll<HTMLButtonElement>('#matchups button').forEach(b => b.onclick = () => setMatch(b.dataset.key!));
-setMatch('musket');
+function nationsOf(e: number) { return D.CULTURES.map((c, k) => k).filter(k => e < 0 || D.CULTURES[k].era === e); }
+function setEra(e: number, keep = false) {
+  era = e; renderEras();
+  const ks = nationsOf(e);
+  const opts = ks.map(k => `<option value="${k}">${UI.esc(D.CULTURES[k].name)}${e < 0 ? ` · ${UI.esc(D.ERAS[D.CULTURES[k].era].name)}` : ''}</option>`).join('');
+  $<HTMLSelectElement>('mYou').innerHTML = opts; $<HTMLSelectElement>('mThem').innerHTML = opts;
+  if (!keep) { const m = D.MATCHUPS.find(x => x.key === ERA_DEFAULT[e])!; $<HTMLSelectElement>('mYou').value = String(m.cultures[0]); $<HTMLSelectElement>('mThem').value = String(m.cultures[1]); }
+  setSides();
+}
+function setSides() {
+  const you = +$<HTMLSelectElement>('mYou').value, them = +$<HTMLSelectElement>('mThem').value;
+  const known = D.MATCHUPS.find(m => m.cultures[0] === you && m.cultures[1] === them) || D.MATCHUPS.find(m => m.cultures[0] === them && m.cultures[1] === you);
+  const A = D.CULTURES[you], B = D.CULTURES[them];
+  const eraName = A.era === B.era ? D.ERAS[A.era].name : 'Clash of eras';
+  match = known ? { ...known, cultures: [you, them] } : { key: `${A.key}-${B.key}`, cultures: [you, them], title: `${A.name} against ${B.name}`, era: eraName,
+    lede: you === them ? `A civil war: ${A.army} against ${A.army}.` : `${A.army} against the ${B.army}.` };
+  $('mEra').textContent = `Epoch · ${match.era}`;
+  $('mTitle').textContent = match.title;
+  $('mLede').textContent = `${match.lede} ${A.name}: ${A.pitch} ${B.name}: ${B.pitch}`;
+  $('m0b').textContent = `Command ${A.name}`;
+}
+$('mEras').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-era]'); if (b && !b.disabled) { setEra(+b.dataset.era!); audio.ui('tick'); } });
+$('mYou').onchange = setSides; $('mThem').onchange = setSides;
+setEra(2);
+// ---- step 3: the standard army or one you build ----
+let armyChoice = 'std';
+$<HTMLSelectElement>('mBudget').innerHTML = BUDGETS.map(b => `<option value="${b.v}">${UI.esc(b.name)}</option>`).join('');
+$<HTMLSelectElement>('mBudget').value = '1200';
+document.querySelectorAll<HTMLButtonElement>('#mArmy button').forEach(b => b.onclick = () => {
+  armyChoice = b.dataset.army!;
+  document.querySelectorAll<HTMLButtonElement>('#mArmy button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  $('mBudgetRow').hidden = armyChoice !== 'build';
+  $('mStart').textContent = armyChoice === 'build' ? 'Build my army' : 'To the table';
+});
+// ---- step 4: command or watch ----
+menuMode = 0;
 document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.onclick = () => {
   menuMode = +b.dataset.mode!;
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
@@ -754,14 +833,21 @@ $<HTMLSelectElement>('eKind').value = 'blank';
 
 $('mStart').onclick = () => {
   seedText = $<HTMLInputElement>('mSeed').value.trim() || seedWord(Math.floor(Math.random() * 27000));
-  from = 'quick'; onBattleEnd = null; skipDeploy = false;
-  screen('battle');
-  if (!audio.on && $('tSound').getAttribute('aria-pressed') === 'true') audio.enable(true);
   const size = MAP_SIZES.find(s => s.key === $<HTMLSelectElement>('mSize').value) || MAP_SIZES[0];
   const seed = hashSeed(seedText);
   let weather = $<HTMLSelectElement>('mWeather').value;
   if (weather === 'random') { const r = (seed >>> 3) % 10; weather = ['clear', 'clear', 'clear', 'overcast', 'overcast', 'rain', 'fog', 'storm', 'snow', 'heat'][r]; }
-  start({ seed, kind: kindSel.value, player: menuMode, couriers: $<HTMLInputElement>('mCouriers').checked, speed: 1, cultures: match.cultures,
+  if (armyChoice === 'build') {
+    // the army builder: the chosen ground, the enemy raised by the AI, your side empty and waiting for your cards
+    let kind = kindSel.value; if (kind === 'random') kind = MAP_KINDS.filter(k => k !== 'random')[(seed >>> 5) % (MAP_KINDS.length - 1)];
+    editor.openBuilder({ w: size.w, h: size.h, kind, cultures: match.cultures.slice(), budget: +$<HTMLSelectElement>('mBudget').value, weather, hour: +$<HTMLSelectElement>('mHour').value,
+      dayCycle: $<HTMLInputElement>('mDays').checked, couriers: $<HTMLInputElement>('mCouriers').checked, fog: $<HTMLInputElement>('mFog').checked, player: menuMode, seed });
+    return;
+  }
+  from = 'quick'; onBattleEnd = null; skipDeploy = false;
+  screen('battle');
+  if (!audio.on && $('tSound').getAttribute('aria-pressed') === 'true') audio.enable(true);
+  start({ seed, kind: kindSel.value, player: menuMode, couriers: $<HTMLInputElement>('mCouriers').checked, speed: 1, cultures: match.cultures, fog: $<HTMLInputElement>('mFog').checked,
     scen: { w: size.w, h: size.h, kind: kindSel.value, weather, hour: +$<HTMLSelectElement>('mHour').value, dayCycle: $<HTMLInputElement>('mDays').checked } });
   $('eEdit').hidden = true; $('eCamp').hidden = true; $('eReplay').hidden = false; $('eNew').hidden = false;
   updateHeader();
@@ -782,7 +868,7 @@ function renderSaved() {
 $('eSaved').addEventListener('click', e => {
   const t = e.target as HTMLElement;
   const o = t.closest<HTMLElement>('[data-open]'); if (o) { editor.openSaved(o.dataset.open!); return; }
-  const d = t.closest<HTMLElement>('[data-del]'); if (d && confirm('Delete this saved battle?')) { Editor.deleteSaved(d.dataset.del!); renderSaved(); }
+  const d = t.closest<HTMLElement>('[data-del]'); if (d) UI.ask('Delete this saved battle?', 'Delete').then(ok => { if (ok) { Editor.deleteSaved(d.dataset.del!); renderSaved(); } });
 });
 
 function showReport() {

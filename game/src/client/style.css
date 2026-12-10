@@ -340,3 +340,76 @@ h3.rome { color: var(--rome); } h3.mac { color: var(--mac); }
 body[data-mode="editor"] .clock-group, body[data-mode="editor"] #balance, body[data-mode="editor"] .tools .sel,
 body[data-mode="editor"] #tPlans, body[data-mode="editor"] #tLabels, body[data-mode="editor"] #pausedTag { display: none !important; }
 #cBattle .ebtns { flex-wrap: wrap; }
+
+/* ---------- quick battle steps ---------- */
+.overlay.askbox { z-index: 60; }
+.askbox .sheet { width: min(440px, 100%); padding: 22px; }
+.askbox p { margin: 0; font-size: 16px; }
+.askbox .ebtns { margin-top: 16px; }
+h2.step { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 17px; font-weight: 600; margin: 18px 0 8px; }
+h2.step:first-child { margin-top: 4px; }
+h2.step span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--panel); font: 700 13px var(--sans); flex: 0 0 auto; }
+.eras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.eras button { text-align: left; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); display: flex; flex-direction: column; gap: 2px; min-height: 76px; }
+.eras button small { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); }
+.eras button b { font-family: var(--display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.eras button span { font-size: 12px; color: var(--ink2); line-height: 1.3; }
+.eras button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; background: var(--panel); }
+.eras button:not(:disabled):hover { border-color: var(--accent); }
+.eras button.later { opacity: 0.5; cursor: not-allowed; border-style: dashed; background: transparent; }
+.sides { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.sides .sel { display: grid; gap: 4px; font-size: 13px; }
+.sides .sel span { display: block; }
+.sides .sel select { height: var(--h); min-width: 210px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); }
+.sides .vs { font-family: var(--display); font-size: 15px; color: var(--ink2); padding-bottom: 9px; display: block; margin: 0; }
+#mQuick > h1 { font-size: clamp(22px, 3vw, 30px); margin: 8px 0 4px; }
+#mQuick > .lede { font-size: 15px; margin-bottom: 4px; }
+.modes.two { grid-template-columns: 1fr 1fr; }
+.modes.two button { min-height: 84px; }
+details.more { margin: 16px 0 14px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--panel2); }
+details.more summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+details.more .opts { margin-top: 2px; }
+details.more .fine { margin-bottom: 12px; }
+
+/* ---------- army builder: troop cards ---------- */
+.tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.tcard { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 7px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); text-align: center; min-height: 112px; }
+.tcard:hover { border-color: var(--accent); }
+.tcard img { width: 56px; height: 56px; object-fit: contain; image-rendering: auto; }
+.tcard b { font-size: 12px; line-height: 1.15; font-weight: 600; }
+.tcard small { font-size: 11px; color: var(--ink2); line-height: 1.2; }
+.tcard[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; background: var(--panel); }
+.tdesc { font-size: 13px; margin: 8px 0 2px; color: var(--ink); }
+.bintro { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin: 2px 0 12px; background: var(--panel2); font-size: 14px; display: grid; gap: 8px; }
+.bintro .over { color: var(--bad); font-weight: 700; }
+.bintro .pgrid { margin-top: 2px; }
+.pgrid.three { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- your army, during battle ---------- */
+#roster { position: absolute; left: 12px; top: 128px; width: 200px; max-height: calc(100% - 144px); display: flex; flex-direction: column; background: var(--glass); color: var(--glass-ink); border: 1px solid var(--glass-line); border-radius: 10px; backdrop-filter: blur(6px); overflow: hidden; z-index: 2; }
+#rosterHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 10px; background: none; border: 0; color: inherit; font-family: var(--display); font-weight: 600; font-size: 13px; text-align: left; }
+#rosterHead small { font: 12px var(--sans); opacity: 0.75; }
+#rosterHead[aria-expanded="false"] + #rosterList { display: none; }
+#rosterList { overflow-y: auto; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; min-height: 0; }
+.rchip { flex: 0 0 auto; }
+.rchip { position: relative; display: grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left; padding: 2px 6px 5px 2px; line-height: 1.2; border-radius: 7px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.05); color: inherit; overflow: hidden; }
+.rchip:hover { background: rgba(255, 255, 255, 0.12); }
+.rchip img { grid-row: 1 / 3; width: 28px; height: 28px; object-fit: contain; }
+.rchip .rn { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rchip .rs { font-size: 11px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rchip i { position: absolute; left: 0; bottom: 0; height: 3px; background: #9cc46a; }
+.rchip.on { border-color: #e2b45c; background: rgba(226, 180, 92, 0.18); }
+.rchip.bad { opacity: 0.55; }
+.rchip.bad i { background: #ef7a5c; }
+
+@media (max-width: 760px) {
+  .eras { grid-template-columns: 1fr 1fr; }
+  .modes.two { grid-template-columns: 1fr; }
+  .modes.two button { min-height: 0; }
+  .sides .sel select { min-width: 0; width: 100%; }
+  .sides .sel { flex: 1 1 100%; }
+  .sides .vs { padding: 0; }
+  #roster { top: auto; bottom: calc(var(--h) + 20px); left: 8px; width: 176px; max-height: 36dvh; }
+  #rosterHead { flex-direction: column; gap: 0; align-items: flex-start; }
+  body.sheet-open #roster { display: none; }
+}

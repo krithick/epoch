@@ -54,6 +54,42 @@ export function armyFor(culture: number, nameRng: Rng): Deploy[] {
     add('ldragoons', 158, 20, D.ROLE_WING_R, '12th Light Dragoons');
     add('ldragoons', 186, 28, D.ROLE_WING_R, '16th Light Dragoons');
     add('bgeneral', 0, 62, D.ROLE_CMD, 'The general');
+  } else if (culture === 4) {
+    // the English way of the Hundred Years War: three battles of dismounted men-at-arms, archers behind
+    // stakes on the flanks and in the gaps, billmen behind, a few mounted men kept for the pursuit
+    add('longbow', -128, -6, D.ROLE_SCREEN, 'Archers of Cheshire');
+    add('longbow', -97, -4, D.ROLE_SCREEN, 'Archers of Lancashire');
+    add('longbow', -25, -4, D.ROLE_SCREEN, 'Welsh archers');
+    add('longbow', 25, -4, D.ROLE_SCREEN, 'Archers of Kent');
+    add('longbow', 97, -4, D.ROLE_SCREEN, 'Archers of Derbyshire');
+    add('longbow', 128, -6, D.ROLE_SCREEN, 'Archers of Norfolk');
+    add('emenatarms', -54, 0, D.ROLE_LINE1, 'The vanguard');
+    add('emenatarms', 0, 0, D.ROLE_LINE1, 'The king\'s battle');
+    add('emenatarms', 54, 0, D.ROLE_LINE1, 'The rearguard');
+    add('billmen', -30, 30, D.ROLE_RESERVE, 'Billmen of London');
+    add('billmen', 30, 30, D.ROLE_RESERVE, 'Billmen of Devon');
+    add('eknights', -168, 24, D.ROLE_WING_L, 'Household knights');
+    add('hobilars', 168, 24, D.ROLE_WING_R, 'Hobilars of the March');
+    add('eking', 0, 58, D.ROLE_CMD, 'The king');
+  } else if (culture === 5) {
+    // the French way: crossbowmen in front, a great vanguard of men-at-arms on foot, a second battle
+    // behind it, and the mounted knights on both wings to ride down the archers
+    add('crossbows', -90, -24, D.ROLE_SCREEN, 'Crossbowmen of Genoa');
+    add('crossbows', -30, -24, D.ROLE_SCREEN, 'Crossbowmen of Savona');
+    add('crossbows', 30, -24, D.ROLE_SCREEN, 'Crossbowmen of Paris');
+    add('crossbows', 90, -24, D.ROLE_SCREEN, 'Crossbowmen of Picardy');
+    add('fmenatarms', -66, 0, D.ROLE_LINE1, 'Banner of Coucy');
+    add('fmenatarms', -22, 0, D.ROLE_LINE1, 'Banner of Montfort');
+    add('fmenatarms', 22, 0, D.ROLE_LINE1, 'Banner of Craon');
+    add('fmenatarms', 66, 0, D.ROLE_LINE1, 'Banner of Rambures');
+    add('fmenatarms', -44, 34, D.ROLE_LINE2, 'Banner of Bourbon');
+    add('fmenatarms', 44, 34, D.ROLE_LINE2, 'Banner of Alençon');
+    add('sergeants', 0, 64, D.ROLE_RESERVE, 'Spearmen of Rouen');
+    add('chevaliers', -118, 8, D.ROLE_WING_L, 'Chevaliers of Berry');
+    add('chevaliers', -146, 14, D.ROLE_WING_L, 'Chevaliers of Anjou');
+    add('chevaliers', 118, 8, D.ROLE_WING_R, 'Chevaliers of Brittany');
+    add('chevaliers', 146, 14, D.ROLE_WING_R, 'Chevaliers of Champagne');
+    add('fconstable', 0, 88, D.ROLE_CMD, 'The constable');
   } else {
     // Napoleon's way: a grand battery in the centre, voltigeurs ahead, battalions in attack columns,
     // cuirassiers and lancers on the wings and the Old Guard in reserve

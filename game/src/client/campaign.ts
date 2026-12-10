@@ -5,7 +5,7 @@ import * as M from '../campaign/model';
 import * as D from '../sim/data';
 import { CULTURES, TYPES, WEATHER, MATCHUPS } from '../sim/data';
 import { hashSeed, seedWord } from '../sim/rng';
-import { esc } from './ui';
+import { esc, ask } from './ui';
 import type { App } from './main';
 
 const KEY = 'epoch.campaign.v1';
@@ -26,7 +26,7 @@ export class CampaignScreen {
   running = false; speed = 1; private acc = 0; private last = 0;
   private tab = 'sel'; private dirty = true; private lastPanel = 0;
   private tside: number[] = [0, 1];
-  private menuMatch = 'musket'; private menuMode = 0;
+  private menuMatch = 'medieval'; private menuMode = 0;
   private toastT: any = 0;
   private parts: { x: number; y: number; v: number }[] = [];
   private powSide = 0;
@@ -51,7 +51,7 @@ export class CampaignScreen {
       this.$('cSaved').addEventListener('click', e => {
         const t = e.target as HTMLElement;
         if (t.closest('[data-cont]')) this.continueSaved();
-        else if (t.closest('[data-cdel]') && confirm('Delete the saved campaign?')) { localStorage.removeItem(KEY); this.renderMenu(); }
+        else if (t.closest('[data-cdel]')) ask('Delete the saved campaign?', 'Delete').then(ok => { if (ok) { localStorage.removeItem(KEY); this.renderMenu(); } });
       });
     }
     box.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === this.menuMatch)));
@@ -67,11 +67,11 @@ export class CampaignScreen {
     try { localStorage.setItem(KEY, JSON.stringify(this.c)); if (!quiet) this.toast('Campaign saved in this browser.'); }
     catch (e) { if (!quiet) this.toast('Could not save: the browser\'s storage is full or blocked.'); }
   }
-  private startNew() {
+  private startNew(sure = false) {
     const m = MATCHUPS.find(x => x.key === this.menuMatch) || MATCHUPS[0];
     const seedText = (this.$('cSeed') as HTMLInputElement).value.trim() || seedWord((Math.random() * 27000) | 0);
     const saved = this.loadSaved();
-    if (saved && !saved.over && !confirm('Start a new war? Your saved campaign will be replaced when this one is saved.')) return;
+    if (!sure && saved && !saved.over) { ask('Start a new war? Your saved campaign will be replaced when this one is saved.', 'Start a new war').then(ok => { if (ok) this.startNew(true); }); return; }
     this.c = M.newCampaign({ seed: hashSeed(seedText), cultures: m.cultures, player: this.menuMode, size: (this.$('cSize') as HTMLSelectElement).value as 's' | 'm' | 'l', match: m.key });
     this.enter(true);
     this.save(true);
@@ -751,7 +751,7 @@ export class CampaignScreen {
     const tactical = c.player < 0 || !command ? -1 : c.player === p.attSide ? 0 : 1;
     this.$('cBattle').hidden = true;
     if (b.held[0] + b.held[1] > 0) setTimeout(() => this.app.toast(`Only the 24 strongest regiments on each side take the field; ${b.held[0] + b.held[1]} are held back.`), 1500);
-    this.app.fight({ seed: b.seed, kind: b.scen.kind || 'plain', player: tactical, couriers: true, speed: 1, cultures: b.cultures, scen: b.scen }, 'campaign',
+    this.app.fight({ seed: b.seed, kind: b.scen.kind || 'plain', player: tactical, couriers: true, speed: 1, cultures: b.cultures, scen: b.scen, fog: this.c!.fog }, 'campaign',
       { onEnd: rep => { if (this.c && this.c.pending) { M.applyTactical(this.c, rep, this.tside, b.scen.hour); this.save(true); } } });
   }
   private showResult(r: M.BattleResult) {

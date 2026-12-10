@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Epoch · Campaigns and battles</title>
-<meta name="claude:search" content="Epoch prototype: a tabletop-style 2D war simulator. Fight quick battles, build your own battlefield in the editor (mountains, rivers, sea, towns, fortress walls, trenches) and place any army, or run a campaign that lasts months and years on a region map with seasons, supply, sieges, recruiting and an AI rival, where every clash becomes a battle you command, watch or auto-resolve. War powers let you drop in troops, change the weather and the time of day, set fires, dig trenches, blow bridges and break or inspire armies. Battles can last several days. Two eras and clashes between them. Musket and Line: British redcoats against Napoleon's French, with volleys, powder smoke, round shot and canister, infantry squares against cavalry and the Old Guard. Classical Age: a Roman legion against a Macedonian phalanx. Clash of eras: Rome against muskets, redcoats against pikes. Every soldier is an AI agent with fear, fatigue and memory; officers run drill; two AI generals follow their own doctrine, plan from scouting reports and send orders by courier.">
+<meta name="claude:search" content="Epoch prototype: a tabletop-style 2D war simulator. Fight quick battles, build your own battlefield in the editor (mountains, rivers, sea, towns, fortress walls, trenches) and place any army, or run a campaign that lasts months and years on a region map with seasons, supply, sieges, recruiting and an AI rival, where every clash becomes a battle you command, watch or auto-resolve. War powers let you drop in troops, change the weather and the time of day, set fires, dig trenches, blow bridges and break or inspire armies. Battles can last several days. Three eras and clashes between them. Medieval: an English host of longbowmen behind stakes and dismounted men-at-arms against French knights, Genoese crossbowmen and men-at-arms on foot. Build your own army from picture cards of every troop type on a points budget, and the AI raises an enemy army of equal points. Musket and Line: British redcoats against Napoleon's French, with volleys, powder smoke, round shot and canister, infantry squares against cavalry and the Old Guard. Classical Age: a Roman legion against a Macedonian phalanx. Clash of eras: Rome against muskets, redcoats against pikes. Every soldier is an AI agent with fear, fatigue and memory; officers run drill; two AI generals follow their own doctrine, plan from scouting reports and send orders by courier.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
@@ -62,7 +62,7 @@
         <button id="fit" class="ic" aria-label="Fit the table"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
       <div id="banner" hidden>
-        <div><b>Deploy your army.</b> Drag your units to place them inside the dashed area. The enemy is deploying too, out of sight.</div>
+        <div><b>Deploy your army.</b> Drag your units to place them inside the dashed area. <span id="bannerEnemy">The enemy army is drawn up to the north.</span></div>
         <button id="begin" class="primary">Begin battle</button>
       </div>
       <div id="hint" hidden></div>
@@ -83,6 +83,10 @@
           <button id="oCouriers" class="tg" aria-pressed="true" title="Instant orders, or orders that ride out with a courier">Orders by courier</button>
         </div>
         <div id="oEta"></div>
+      </div>
+      <div id="roster" hidden>
+        <button id="rosterHead" aria-expanded="true"><span>Your army</span><small id="rosterSum"></small></button>
+        <div id="rosterList" role="list"></div>
       </div>
       <div id="toast" role="status" hidden></div>
       <div id="powerHint" hidden></div>
@@ -116,30 +120,47 @@
       <button data-m="campaign" role="tab" aria-selected="false"><b>Campaign</b><span>A war that lasts years</span></button>
     </div>
     <section id="mQuick">
-      <h1 id="mTitle">Line against column</h1>
-      <p class="lede"><span id="mLede"></span> Every soldier is an AI agent with fear, fatigue and memory. Two AI generals follow their own doctrine, plan from what their scouts have seen and send orders by courier.</p>
-      <div class="matchups" id="matchups" role="group" aria-label="Battle"></div>
-      <div class="modes" id="modes">
-        <button data-mode="-1" aria-pressed="true"><b>Watch the AI</b><span>Both generals are AI. Click any soldier to read his mind.</span></button>
-        <button data-mode="0" aria-pressed="false" class="rome"><b id="m0b">Command Britain</b><span id="m0s"></span></button>
-        <button data-mode="1" aria-pressed="false" class="mac"><b id="m1b">Command France</b><span id="m1s"></span></button>
+      <h2 class="step"><span>1</span>Pick an era</h2>
+      <div class="eras" id="mEras" role="group" aria-label="Era"></div>
+      <h2 class="step"><span>2</span>Pick the two sides</h2>
+      <div class="sides">
+        <label class="sel"><span>Your side</span><select id="mYou"></select></label>
+        <span class="vs">against</span>
+        <label class="sel"><span>The enemy</span><select id="mThem"></select></label>
       </div>
-      <div class="opts">
-        <label><span>Battlefield</span><select id="mKind"></select></label>
-        <label><span>Table</span><select id="mSize"></select></label>
-        <label><span>Weather</span><select id="mWeather"></select></label>
-        <label><span>Starts at</span><select id="mHour"><option value="6">Dawn, 6:00</option><option value="9">Morning, 9:00</option><option value="13" selected>Midday, 13:00</option><option value="17">Afternoon, 17:00</option><option value="20">Dusk, 20:00</option><option value="23">Night, 23:00</option></select></label>
-        <label><span>Seed</span><span class="seedrow"><input id="mSeed" spellcheck="false" autocomplete="off"><button id="mRoll" class="ic" aria-label="New random seed"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></svg></button></span></label>
-        <label class="check"><input type="checkbox" id="mCouriers" checked><span>Orders travel by courier</span></label>
-        <label class="check"><input type="checkbox" id="mDays" checked><span>Night falls; battles can last days</span></label>
-        <button id="mSound" class="tg" aria-pressed="false">Sound</button>
+      <h1 id="mTitle">Longbow against lance</h1>
+      <p class="lede"><span id="mLede"></span></p>
+      <h2 class="step"><span>3</span>Your army</h2>
+      <div class="modes two" id="mArmy" role="group" aria-label="Your army">
+        <button data-army="std" aria-pressed="true"><b>Standard army</b><span id="mStdInfo">The historical order of battle, ready to fight.</span></button>
+        <button data-army="build" aria-pressed="false"><b>Build my own army</b><span>Pick any troops from picture cards and place each one on the table. The AI raises an enemy army worth the same points.</span></button>
       </div>
-      <p class="fine">The same seed and battlefield always give the same battle, so you can share one.</p>
+      <div class="opts" id="mBudgetRow" hidden><label><span>Points for each side</span><select id="mBudget"></select></label></div>
+      <h2 class="step"><span>4</span>Who commands</h2>
+      <div class="modes two" id="modes" role="group" aria-label="Who commands">
+        <button data-mode="0" aria-pressed="true"><b id="m0b">Command England</b><span>You give the orders. The AI commands the enemy.</span></button>
+        <button data-mode="-1" aria-pressed="false"><b>Watch the AI</b><span>Both generals are AI. Click any soldier to read his mind.</span></button>
+      </div>
+      <details class="more" id="mMore">
+        <summary>Battlefield, weather and more</summary>
+        <div class="opts">
+          <label><span>Battlefield</span><select id="mKind"></select></label>
+          <label><span>Table</span><select id="mSize"></select></label>
+          <label><span>Weather</span><select id="mWeather"></select></label>
+          <label><span>Starts at</span><select id="mHour"><option value="6">Dawn, 6:00</option><option value="9">Morning, 9:00</option><option value="13" selected>Midday, 13:00</option><option value="17">Afternoon, 17:00</option><option value="20">Dusk, 20:00</option><option value="23">Night, 23:00</option></select></label>
+          <label><span>Seed</span><span class="seedrow"><input id="mSeed" spellcheck="false" autocomplete="off"><button id="mRoll" class="ic" aria-label="New random seed"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></svg></button></span></label>
+          <label class="check"><input type="checkbox" id="mFog"><span>Fog of war: see only what your scouts see</span></label>
+          <label class="check"><input type="checkbox" id="mCouriers" checked><span>Orders travel by courier</span></label>
+          <label class="check"><input type="checkbox" id="mDays" checked><span>Night falls; battles can last days</span></label>
+          <button id="mSound" class="tg" aria-pressed="false">Sound</button>
+        </div>
+        <p class="fine">The same seed and battlefield always give the same battle, so you can share one.</p>
+      </details>
       <button id="mStart" class="primary big">To the table</button>
     </section>
     <section id="mEditor" hidden>
       <h1>Build your own battle</h1>
-      <p class="lede">Paint the table: mountains, rivers and lakes, the sea, forests, farmland, towns, stone walls, trenches and bridges. Pick a nation for each side from any era, place every regiment where you want it, set the weather and the hour, then command one side or watch the AI fight it out. During the battle the War powers tab lets you change anything.</p>
+      <p class="lede">Paint the table: mountains, rivers and lakes, the sea, forests, farmland, towns, stone walls, trenches and bridges. Pick a nation for each side from any era, pick troops from picture cards and place every one where you want it, set the weather and the hour, then command one side or watch the AI fight it out. During the battle the War powers tab lets you change anything. The nations are the two you picked under Quick battle; you can change them in the editor.</p>
       <div class="opts">
         <label><span>Table</span><select id="eSize"></select></label>
         <label><span>Start from</span><select id="eKind"></select></label>

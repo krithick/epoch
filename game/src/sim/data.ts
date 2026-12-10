@@ -64,8 +64,10 @@ export const P_IDLE = 0, P_WALK = 1, P_ATTACK = 2, P_SHOOT = 3, P_THROW = 4, P_B
 export const R_SOLDIER = 0, R_OFFICER = 1, R_STANDARD = 2, R_MUSICIAN = 3, R_GENERAL = 4;
 
 // Projectile kinds
-export const K_ARROW = 0, K_JAVELIN = 1, K_PILUM = 2, K_MUSKET = 3, K_RIFLE = 4, K_BALL = 5;
+export const K_ARROW = 0, K_JAVELIN = 1, K_PILUM = 2, K_MUSKET = 3, K_RIFLE = 4, K_BALL = 5, K_BOLT = 6;
 export const isGunpowder = (k: number) => k === K_MUSKET || k === K_RIFLE;
+// shot from a bow or a crossbow: flies in an arc and is drawn as a shaft
+export const isShaft = (k: number) => k === K_ARROW || k === K_BOLT;
 
 // Formations for units that can change them (musket-era infantry)
 export const F_LINE = 0, F_COLUMN = 1, F_SQUARE = 2;
@@ -113,6 +115,7 @@ export interface UType {
   forms?: boolean;        // can change between line, column and square
   gun?: GunSpec;
   sprite: number; desc: string;
+  stakes?: boolean;       // plants sharpened stakes where it stands: horses will not ride onto them
 }
 
 export interface Culture {
@@ -128,11 +131,27 @@ export const CULTURES: Culture[] = [
     general: 'The general', pitch: 'A thin red line that holds its fire, volleys at close range, then charges. Forms square against cavalry.' },
   { key: 'france', name: 'France', adj: 'French', army: 'French army', era: 1, color: '#1f3f8f', light: '#7095dd', dark: '#0e2152',
     general: 'The marshal', pitch: 'A grand battery, a cloud of skirmishers, columns with drums beating, cuirassiers and the Old Guard.' },
+  { key: 'england', name: 'England', adj: 'English', army: 'English host', era: 2, color: '#b3261e', light: '#e8735c', dark: '#5a0f0b',
+    general: 'The king', pitch: 'Dismounted men-at-arms in the centre, longbowmen behind sharpened stakes on the flanks. They wait, and let the enemy come.' },
+  { key: 'valois', name: 'Valois France', adj: 'French', army: 'French host', era: 2, color: '#24439a', light: '#7c9be0', dark: '#101f52',
+    general: 'The constable', pitch: 'The flower of French chivalry: armoured knights who charge, Genoese crossbowmen, and a great mass of men-at-arms on foot.' },
 ];
+// eras before gunpowder: their men have never heard a musket or a cannon
+export const preGunpowder = (era: number) => era === 0 || era === 2;
 
+// Eras by index (a culture's era). ORDER is the order history put them in.
 export const ERAS = [
   { key: 'classical', name: 'Classical Age', years: 'c. 200 BC' },
   { key: 'musket', name: 'Musket and Line', years: '1808 to 1815' },
+  { key: 'medieval', name: 'Medieval', years: '1340 to 1420' },
+];
+export const ERA_ORDER = [0, 2, 1];
+// eras on the roadmap, shown in the era picker as coming later
+export const ERAS_LATER = [
+  { name: 'Early modern', years: 'pike and shot, 1500 to 1650' },
+  { name: 'First World War', years: '1914 to 1918' },
+  { name: 'Second World War', years: '1939 to 1945' },
+  { name: 'Modern', years: 'today' },
 ];
 
 // Which armies meet. Side 0 deploys at the south edge, side 1 at the north.
@@ -145,6 +164,12 @@ export const MATCHUPS = [
     lede: 'Rome meets the Grande Armée. The legionaries have never heard a musket: watch them learn what it means.' },
   { key: 'clash-bm', cultures: [2, 1], title: 'Redcoats against the phalanx', era: 'Clash of eras',
     lede: 'A British line against a wall of six-metre pikes, with Companion cavalry riding at squares.' },
+  { key: 'medieval', cultures: [4, 5], title: 'Longbow against lance', era: 'Medieval',
+    lede: 'An English host on foot behind sharpened stakes against the knights of France. Longbows that loose ten arrows a minute, crossbows that punch through plate, and armoured men fighting hand to hand in the mud.' },
+  { key: 'clash-ml', cultures: [4, 1], title: 'Longbows against the phalanx', era: 'Clash of eras',
+    lede: 'English archers rain arrows on a Macedonian pike block, and Companion cavalry tests the stakes.' },
+  { key: 'clash-mm', cultures: [5, 2], title: 'Knights against redcoats', era: 'Clash of eras',
+    lede: 'The chivalry of France charges a British line. Armour turns aside many musket balls, but not all, and no knight has ever heard a volley.' },
 ];
 
 const base = {
@@ -311,6 +336,67 @@ export const TYPES: UType[] = [
     chargeMult: 1.4, walk: 2.4, run: 5.5, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
     courage: 0.95, discipline: 0.95, skill: 0.75, mass: 2.6, radius: 0.8,
     sprite: 27, desc: 'The marshal and his staff. Orders leave here with galloping aides-de-camp.' },
+
+  // ---------- Medieval: England ----------
+  { ...base, key: 'longbow', name: 'Longbowman', plural: 'Longbowmen', culture: 4, cls: 'archer', stakes: true,
+    hp: 85, armor: 0.12, shield: 0, reach: 1.1, ranksStrike: 1, meleeInterval: 1.5, meleeHit: 0.2, meleeDmg: 28,
+    walk: 1.4, run: 3.6, spacing: 1.7, rowGap: 2.0, files: 16, ranks: 3, jitter: 0.3,
+    courage: 0.62, discipline: 0.72, skill: 0.7, mass: 0.7, radius: 0.34,
+    ranged: { kind: K_ARROW, range: 210, minRange: 8, interval: 6.5, ammo: 48, speed: 48, dmg: 48, spread: 0.032, volley: true },
+    sprite: 28, desc: 'Yeomen with a six-foot yew bow that draws over 100 pounds. Ten aimed arrows a minute out to 200 metres, from behind a hedge of sharpened stakes no horse will ride onto. With arrows spent they fight with mallets and daggers.' },
+  { ...base, key: 'emenatarms', long: 1.4, name: 'Man-at-arms', plural: 'Men-at-arms', culture: 4, cls: 'heavy',
+    hp: 120, armor: 0.58, shield: 0.15, reach: 1.7, ranksStrike: 1, meleeInterval: 1.5, meleeHit: 0.25, meleeDmg: 42,
+    walk: 1.1, run: 2.8, spacing: 1.3, rowGap: 1.6, files: 14, ranks: 4,
+    courage: 0.86, discipline: 0.8, skill: 0.74, mass: 1.2,
+    sprite: 29, desc: 'Knights and squires in full plate, fighting on foot with poleaxes and swords. Slow, heavy and very hard to kill.' },
+  { ...base, key: 'billmen', long: 2.1, name: 'Billman', plural: 'Billmen', culture: 4, cls: 'spear',
+    hp: 100, armor: 0.2, shield: 0, reach: 2.6, ranksStrike: 2, meleeInterval: 1.5, meleeHit: 0.22, meleeDmg: 36,
+    walk: 1.25, run: 3.2, spacing: 1.2, rowGap: 1.4, files: 12, ranks: 4, brace: true,
+    courage: 0.68, discipline: 0.66, skill: 0.55, mass: 1.0,
+    sprite: 30, desc: 'Foot soldiers with the bill, a hooked blade on a long shaft, good for pulling a rider from his saddle.' },
+  { ...base, key: 'eknights', long: 3.2, name: 'Knight', plural: 'Mounted knights', culture: 4, cls: 'cav', mounted: true,
+    hp: 135, armor: 0.55, shield: 0.25, reach: 3.2, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.29, meleeDmg: 46,
+    chargeMult: 2.2, walk: 2.2, run: 5.2, chargeSpd: 8.4, spacing: 2.4, rowGap: 3.4, files: 8, ranks: 2, jitter: 0.2,
+    courage: 0.84, discipline: 0.62, skill: 0.72, mass: 3.1, radius: 0.8,
+    sprite: 31, desc: 'A small mounted reserve of knights on barded horses, kept back to ride down an enemy who breaks.' },
+  { ...base, key: 'hobilars', long: 2.6, name: 'Hobilar', plural: 'Hobilars', culture: 4, cls: 'cav', mounted: true,
+    hp: 115, armor: 0.18, shield: 0.25, reach: 2.4, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.26, meleeDmg: 38,
+    chargeMult: 1.6, walk: 2.4, run: 5.7, chargeSpd: 9, spacing: 2.4, rowGap: 3.4, files: 8, ranks: 3, jitter: 0.25,
+    courage: 0.6, discipline: 0.58, skill: 0.55, mass: 2.4, radius: 0.8,
+    sprite: 32, desc: 'Lightly armed riders on small horses: scouts, raiders and chasers of a beaten enemy.' },
+  { ...base, key: 'eking', long: 3.0, name: 'King', plural: 'The king and household', culture: 4, cls: 'cmd', mounted: true,
+    hp: 150, armor: 0.62, shield: 0.25, reach: 3.0, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.31, meleeDmg: 46,
+    chargeMult: 1.6, walk: 2.2, run: 5.2, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
+    courage: 0.96, discipline: 0.92, skill: 0.8, mass: 3, radius: 0.8,
+    sprite: 33, desc: 'The king, his banner and his household knights. Orders go out by herald.' },
+
+  // ---------- Medieval: Valois France ----------
+  { ...base, key: 'chevaliers', long: 3.3, name: 'Chevalier', plural: 'Chevaliers', culture: 5, cls: 'cav', mounted: true,
+    hp: 135, armor: 0.58, shield: 0.25, reach: 3.3, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.3, meleeDmg: 47,
+    chargeMult: 2.3, walk: 2.2, run: 5.2, chargeSpd: 8.6, spacing: 2.4, rowGap: 3.4, files: 10, ranks: 2, jitter: 0.2,
+    courage: 0.86, discipline: 0.42, skill: 0.74, mass: 3.2, radius: 0.8,
+    sprite: 34, desc: 'Armoured knights on barded warhorses with the couched lance. Nothing in Europe hits harder, and nothing is harder to hold back once it smells glory.' },
+  { ...base, key: 'fmenatarms', long: 1.4, name: 'Homme d\'armes', plural: 'Men-at-arms on foot', culture: 5, cls: 'heavy',
+    hp: 120, armor: 0.6, shield: 0.15, reach: 1.7, ranksStrike: 1, meleeInterval: 1.5, meleeHit: 0.25, meleeDmg: 42,
+    walk: 1.05, run: 2.7, spacing: 1.2, rowGap: 1.5, files: 16, ranks: 4,
+    courage: 0.88, discipline: 0.68, skill: 0.72, mass: 1.2,
+    sprite: 35, desc: 'The nobility of France dismounted, in plate armour with lances cut short and poleaxes. A huge, proud, crowded mass.' },
+  { ...base, key: 'crossbows', name: 'Crossbowman', plural: 'Genoese crossbowmen', culture: 5, cls: 'archer',
+    hp: 85, armor: 0.2, shield: 0.55, reach: 1.1, ranksStrike: 1, meleeInterval: 1.6, meleeHit: 0.18, meleeDmg: 26,
+    walk: 1.3, run: 3.4, spacing: 1.7, rowGap: 2.0, files: 14, ranks: 2, jitter: 0.25,
+    courage: 0.55, discipline: 0.7, skill: 0.68, mass: 0.75, radius: 0.34,
+    ranged: { kind: K_BOLT, range: 170, minRange: 6, interval: 16, ammo: 30, speed: 55, dmg: 82, spread: 0.022, volley: true },
+    sprite: 36, desc: 'Hired crossbowmen from Genoa. A bolt punches through mail at short range, but winding the crossbow takes a quarter of a minute, so each man shelters behind a tall pavise shield.' },
+  { ...base, key: 'sergeants', long: 2.2, name: 'Sergent', plural: 'Spearmen', culture: 5, cls: 'spear',
+    hp: 100, armor: 0.22, shield: 0.4, reach: 2.6, ranksStrike: 2, meleeInterval: 1.5, meleeHit: 0.22, meleeDmg: 35,
+    walk: 1.25, run: 3.2, spacing: 1.15, rowGap: 1.35, files: 12, ranks: 4, brace: true,
+    courage: 0.62, discipline: 0.6, skill: 0.52, mass: 1.0,
+    sprite: 37, desc: 'Town militia and common soldiers with spear and shield, raised to fill the ranks.' },
+  { ...base, key: 'fconstable', long: 3.0, name: 'Constable', plural: 'The constable and household', culture: 5, cls: 'cmd', mounted: true,
+    hp: 150, armor: 0.62, shield: 0.25, reach: 3.0, ranksStrike: 1, meleeInterval: 1.3, meleeHit: 0.31, meleeDmg: 46,
+    chargeMult: 1.6, walk: 2.2, run: 5.2, chargeSpd: 8, spacing: 3, rowGap: 3.5, files: 3, ranks: 2, jitter: 0.3,
+    courage: 0.95, discipline: 0.85, skill: 0.78, mass: 3, radius: 0.8,
+    sprite: 38, desc: 'The Constable of France, commander of the king\'s armies, with the oriflamme and his household knights.' },
 ];
 
 export const TYPE_INDEX: Record<string, number> = {};
