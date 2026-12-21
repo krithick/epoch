@@ -1,0 +1,21 @@
+{
+  "name": "epoch-captain",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "train": "node build.mjs --tools && node dist/train.cjs",
+    "arena": "node build.mjs --tools && node dist/arena.cjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@types/node": "^22.0.0",
+    "@types/three": "0.188.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Captain</title>
+<meta name="claude:search" content="Captain: a 3D medieval combat game in the browser. You are the captain of ten soldiers fighting for a river ford below a ruined chapel at dawn. Strike, block, parry and dodge in third person while your men think for themselves, guard your back, drag out the wounded and answer orders you give in your own words. The enemy flanks, sets traps, learns your habits and comes back remembering you.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@500;700&family=Grenze:ital,wght@0,400;0,600;1,400&display=swap">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<canvas id="cv" aria-label="The fight"></canvas>
+<div id="hud" hidden>
+  <div id="barks" aria-live="polite"></div><div id="names"></div><div id="warn"></div>
+  <ul id="men" aria-label="Your men"></ul>
+  <div id="learn" hidden><h2>They have noticed</h2><ul></ul></div>
+  <div id="hint" role="status"></div><div id="prompt" hidden></div>
+  <div id="bars"><div id="hp"><i></i></div><div id="st"><i></i></div></div>
+  <div id="orders" role="group" aria-label="Orders"><button data-o="follow"><kbd>1</kbd>Follow me</button><button data-o="hold"><kbd>2</kbd>Hold here</button><button data-o="charge"><kbd>3</kbd>Charge</button><button data-o="flank"><kbd>4</kbd>Flank</button><button data-o="speak" class="speak"><kbd>T</kbd>Say something</button><button data-o="mind"><kbd>Tab</kbd>Read minds</button></div>
+  <button id="pauseB" aria-label="Pause">II</button>
+  <form id="speak" hidden><label for="say">Tell your men, in your own words</label><div><input id="say" autocomplete="off" maxlength="200" placeholder="Hob and Wat, go round by the bridge"><button id="mic" type="button" hidden>Speak</button><button type="submit">Say it</button></div><p id="sayNote"></p></form>
+  <div id="touch" hidden><div id="stick"><i></i></div><button id="tA">Strike</button><button id="tB">Block</button><button id="tD">Dodge</button><button id="tS">Shove</button></div>
+</div>
+<main id="menu">
+  <div class="sheet">
+    <h1>Captain</h1>
+    <p class="lead" id="lead">Dawn at the ford. Ten men behind you, a dozen across the water. Your men think for themselves. So does the enemy, and he is watching how you fight.</p>
+    <p id="back" hidden></p>
+    <div class="row"><button id="go" class="big" disabled><span id="goT">Loading</span></button><claude-share></claude-share></div>
+    <div id="opts"><label>Picture<select id="qual"><option value="auto">Automatic</option><option value="low">Fast</option><option value="mid">Balanced</option><option value="high">Beautiful</option></select></label><label>Look speed<input id="sens" type="range" min="0.3" max="2.2" step="0.1" value="1"></label><label class="tick"><input id="snd" type="checkbox" checked>Sound</label></div>
+    <table id="keys"><tbody><tr><th>Move</th><td>W A S D, Shift to run</td><th>Strike</th><td>Left click. Hold for a heavy blow</td></tr><tr><th>Block</th><td>Right click. Just in time is a parry</td><th>Dodge</th><td>Space</td></tr><tr><th>Shove</th><td>F. Opens a shield</td><th>Help a fallen man</th><td>Hold E</td></tr></tbody></table>
+  </div>
+</main>
+<section id="end" hidden><div class="sheet"><h1 id="endT"></h1><p class="lead" id="endL"></p><div id="fates"></div><div id="fire" hidden><h2>By the fire</h2><p>Ask one of your people about the fight. Each remembers only what they saw.</p><div id="who"></div><div id="chat" aria-live="polite"></div><form id="ask"><input id="askT" autocomplete="off" maxlength="240" placeholder="What did you see when they came round behind us?" aria-label="Your question"><button type="submit">Ask</button></form></div><div class="row"><button id="again" class="big">Fight again</button></div></div></section>
+<script>/*__JS__*/</script>
+</body>
+</html>

@@ -3,7 +3,8 @@
 A tabletop-style 2D war simulator where every soldier is an AI agent. The long-term goal is a game covering every era of warfare, with AI that is the gameplay: soldiers with fear, fatigue and memory, officers who hold formations together, and generals who plan from what their scouts have seen and send orders by courier.
 
 - `index.html`: the design bible (vision, eras, units, AI layers, roadmap).
-- `game/`: the playable 2D prototype.
+- `captain/`: the 3D game. You are a captain in the fight, with NPCs that think, talk and learn. See `captain/README.md`.
+- `game/`: the earlier 2D tabletop simulator with large battles and campaigns.
 
 ## The prototype
 
