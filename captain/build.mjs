@@ -3,7 +3,7 @@ import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 // models travel zipped; the browser unpacks them (DecompressionStream)
-const zipped = { name: 'zipped', setup(b) { b.onLoad({ filter: /\.glb$/ }, a => ({ contents: `export default ${JSON.stringify(gzipSync(readFileSync(a.path), { level: 9 }).toString('base64'))}`, loader: 'js' })); } };
+const zipped = { name: 'zipped', setup(b) { b.onLoad({ filter: /\.(glb|bin)$/ }, a => ({ contents: `export default ${JSON.stringify(gzipSync(readFileSync(a.path), { level: 9 }).toString('base64'))}`, loader: 'js' })); } };
 mkdirSync('dist', { recursive: true });
 if (process.argv.includes('--tools')) {
   for (const t of ['train', 'measure', 'arena', 'motion', 'states', 'seat', 'blows', 'stand', 'ride', 'mind']) if (existsSync(`tools/${t}.ts`)) await esbuild.build({ entryPoints: [`tools/${t}.ts`], bundle: true, platform: 'node', format: 'cjs', loader: { '.json': 'json' }, outfile: `dist/${t}.cjs`, target: 'node20', logLevel: 'warning' });

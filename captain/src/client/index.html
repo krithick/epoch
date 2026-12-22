@@ -50,13 +50,14 @@
   <div id="labSide">
     <div class="pair"><label>Attacker<select id="labA"></select></label><label>Other man<select id="labB"></select></label></div><label>Weapon<select id="labW"></select></label>
     <div id="labEnds"><label>What happens<select id="labE"></select></label><label class="tick"><input id="labP" type="checkbox">Power blow</label></div>
+    <details id="labFace"><summary>His face, up close</summary><p>Choose a face, a helmet and what he feels. It changes the attacker.</p><div class="pair"><label>Face<select id="labF"></select></label><label>Helmet<select id="labH"></select></label></div><div class="pair"><label>Skin<select id="labK"></select></label><label>He feels<select id="labX"></select></label></div></details>
     <div id="labMoves"></div>
     <details id="labParts"><summary>Parts of the rig</summary><p>Switch one off to see what it does.</p><div id="labLayers"></div></details>
   </div>
   <div id="labNums" aria-live="off"></div>
   <div id="labBar">
     <div class="row"><button id="labBack" aria-label="One frame back">&#8249;</button><button id="labPlay">Pause</button><button id="labFwd" aria-label="One frame on">&#8250;</button><input id="labTime" type="range" min="0" max="1" value="0" step="1" aria-label="Timeline"></div>
-    <div class="row wrap"><label><span id="labSpeedT">Full speed</span><input id="labSpeed" type="range" min="0.05" max="1" step="0.05" value="1"></label><label>Look at<select id="labC"></select></label><span id="labCams"><button data-yaw="-1.25">Side</button><button data-yaw="0.6" data-dist="3">Front</button><button data-yaw="-2.6" data-dist="3" data-pitch="0.2">Behind</button><button data-yaw="-1.4" data-dist="1.7">Close</button></span><label class="tick"><input id="labBones" type="checkbox">Skeleton</label><label class="tick"><input id="labPath" type="checkbox">Blade path</label><label class="tick"><input id="labFreeze" type="checkbox">Freeze on hit</label><label class="tick"><input id="labLoop" type="checkbox">Repeat</label><label class="tick"><input id="labAlone" type="checkbox">Hide the other man</label></div>
+    <div class="row wrap"><label><span id="labSpeedT">Full speed</span><input id="labSpeed" type="range" min="0.05" max="1" step="0.05" value="1"></label><label>Look at<select id="labC"></select></label><span id="labCams"><button data-yaw="-1.25">Side</button><button data-yaw="0.6" data-dist="3">Front</button><button data-yaw="-2.6" data-dist="3" data-pitch="0.2">Behind</button><button data-yaw="-1.4" data-dist="1.7">Close</button><button data-face="1" data-yaw="0.4" data-dist="0.62" data-pitch="0.02">Face</button></span><label class="tick"><input id="labBones" type="checkbox">Skeleton</label><label class="tick"><input id="labPath" type="checkbox">Blade path</label><label class="tick"><input id="labFreeze" type="checkbox">Freeze on hit</label><label class="tick"><input id="labLoop" type="checkbox">Repeat</label><label class="tick"><input id="labAlone" type="checkbox">Hide the other man</label></div>
   </div>
 </section>
 <main id="menu">

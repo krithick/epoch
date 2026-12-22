@@ -14,13 +14,15 @@ export function surfaceOf(mesh: THREE.Mesh, matrix: THREE.Matrix4): Surface {
 }
 export function restMatrix(m: THREE.SkinnedMesh) { return new THREE.Matrix4().multiplyMatrices(m.skeleton.bones[0].matrixWorld, m.skeleton.boneInverses[0]).multiply(m.bindMatrix); }
 
+/** How a man is built: bulk.x puts weight on him (or takes it off), bulk.y makes arms and shoulders thicker. */
+const BULK = `float tr=smoothstep(.93,1.06,rp.y)*(1.-smoothstep(1.36,1.46,rp.y))*(1.-smoothstep(.17,.25,abs(rp.x))), be=smoothstep(.95,1.08,rp.y)*(1.-smoothstep(1.13,1.32,rp.y)), ar=smoothstep(.20,.31,abs(rp.x))*(1.-smoothstep(.60,.71,abs(rp.x)))*step(1.2,rp.y), le=smoothstep(.16,.36,rp.y)*(1.-smoothstep(.80,.96,rp.y))*(1.-step(.24,abs(rp.x))); BK+=vec3(rp.x*(bulk.x*.55+bulk.y*.30),0.,(rp.z+.015)*bulk.x*.6+max(0.,rp.z)*be*bulk.x*1.5)*tr; BK.yz+=(rp.yz-vec2(1.441,-.067))*bulk.y*ar; if(color.r<.01) BK.xz+=(rp.xz-vec2(sign(rp.x)*.089,0.))*bulk.y*.55*le;`;
 const VERT = `
 uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw;
 #ifdef PIECE
 attribute vec3 aRest, aRestN;
 #endif
 #ifdef BODY
-attribute vec4 color; uniform vec3 sway; uniform float breath, puff, tm;
+attribute vec4 color; uniform vec3 sway; uniform float breath, puff, tm; uniform vec2 bulk;
 #endif
 vec3 gOff;`, NORMAL = `
 vec3 objectNormal=vec3(normal);
@@ -32,6 +34,7 @@ vec3 objectNormal=vec3(normal);
  float sw=color.r, fc=step(.5,color.g); vFace=fc; vMade=color.b; vSw=color.r;
  gOff+=sway*sw*(.82+.18*sin(rp.x*10.+tm*1.7)); vec2 rd=normalize(rp.xz+vec2(1e-4)); gOff.xz+=rd*sw*(puff+.010*sin(tm*3.3+rp.x*17.+rp.z*11.+rp.y*7.)); rn=normalize(rn+vec3(sin(rp.x*22.+tm*2.+rp.y*6.),0.,cos(rp.z*20.-tm*1.6))*sw*.16);
  if(sw<.01){ vec2 lx=rp.xz-vec2(sign(rp.x)*.089,0.); float lg=smoothstep(.57,.66,rp.y)*(1.-smoothstep(.90,.98,rp.y))*(1.-smoothstep(.19,.24,abs(rp.x))); gOff.xz-=lx*.42*lg; }
+ if(fc<.5){ vec3 BK=vec3(0.); ${BULK} gOff+=BK; }
  float th=smoothstep(1.12,1.30,rp.y)*(1.-smoothstep(1.44,1.54,rp.y))*(1.-smoothstep(.20,.27,abs(rp.x))); gOff+=vec3(rp.x*.05,.004,rp.z*.10)*th*breath; gOff.y+=.009*breath*smoothstep(1.36,1.48,rp.y);
 #endif
  for(int i=0;i<${N};i++){ float dp=wD[i].w; if(dp<=0.) continue; vec3 d=rp-wP[i].xyz; float al=clamp(dot(d,wD[i].xyz),-wP[i].w,wP[i].w); d-=wD[i].xyz*al; float R=.055+dp*1.4, l=length(d); if(l<R){ float k=1.-l/R; k=k*k*(3.-2.*k); gOff-=rn*dp*k; rn=normalize(rn-d/max(l,1e-4)*(dp/R)*1.35*k*(1.-k)*4.); } }
@@ -52,15 +55,15 @@ bool off(vec3 p,float sw,int b){ return limb(p,sw,b)&&toCut(p,b)>0.; }
 bool unseen(vec3 p,float sw){ if(torn(p,sw)>0.) return true; if(iLost==0&&iKeep==0) return false; if(iKeep==0||iKeep==32){ for(int b=1;b<64;b*=2) if((iLost&b)!=0&&b!=iKeep&&off(p,sw,b)) return true; return iKeep==32&&!off(p,sw,32); } return !off(p,sw,iKeep)||toFar(p,iKeep)<0.; }
 float rim(vec3 p,float sw){ float d=9.; if(iKeep!=0) return min(abs(toCut(p,iKeep)),abs(toFar(p,iKeep))); for(int b=1;b<64;b*=2) if((iLost&b)!=0&&limb(p,sw,b)) d=min(d,abs(toCut(p,b))); return d; }
 `, FRAG = `
-uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw; float gFine=0.; uniform float soak, half2;
+uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw; float gFine=0., gMail=0.; uniform float soak, half2;
 #ifdef BODY
 ${PARTS}
-float ring(vec2 p){ vec2 c=vec2(fract(p.x+.5*mod(floor(p.y),2.))-.5,fract(p.y)-.5); c.y*=.86; return (1.-smoothstep(.07,.17,abs(length(c)-.36)))*(.72+.56*c.x); }
+float ring(vec2 p){ float row=mod(floor(p.y),2.); vec2 c=vec2(fract(p.x+.5*row)-.5,fract(p.y)-.5); c.y*=.80; float l=1.-row*2.; return (1.-smoothstep(.06,.15,abs(length(c)-.37)))*(.70+.62*c.x*l+.30*c.y); }
 vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1); return normalize(abs(det)*N-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)); }
 #endif`, MADE = `
 #ifdef BODY
 { vec3 an=abs(vRn); vec2 q=an.y>.72?vR.xz:an.x>an.z*1.15?vR.zy:vR.xy; float isMail=smoothstep(.13,.20,vMade)*(1.-smoothstep(.40,.60,vMade)), isCloth=smoothstep(.03,.06,vMade)*(1.-smoothstep(.11,.15,vMade)), isSteel=smoothstep(.75,.95,vMade);
- if(isMail>.01){ vec2 p=q/vec2(.0125,.0102); float px=max(fwidth(q.x),fwidth(q.y))/.0102, near=clamp(1.35-px*2.1,0.,1.), a=max(ring(p),ring(p+vec2(.5,.5))*.8); a=mix(.52,a,near); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.022,.021,.020),vec3(.40,.41,.43),a)*(.70+.6*texture2D(nt,q*3.1).g),isMail); metalnessFactor=mix(metalnessFactor,.25+.70*a,isMail); roughnessFactor=mix(roughnessFactor,.62-.26*a,isMail); gFine+=a*.0011*isMail*near; }
+ if(isMail>.01){ vec2 p=q/vec2(.0098,.0072); float px=max(fwidth(q.x),fwidth(q.y))/.0072, near=clamp(1.35-px*2.1,0.,1.), a=max(ring(p),ring(p+vec2(.5,.5))*.8), mid=clamp(1.5-px*.75,0.,1.); a=mix(.40+.16*mid*sin(q.y/.0072*3.14159),a,near); gMail=isMail; diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.045,.043,.041),vec3(.37,.375,.385),a)*(.74+.22*texture2D(nt,q*3.1).g+.30*texture2D(nt,q*.9).r)*mix(.60,1.,near),isMail); metalnessFactor=mix(metalnessFactor,mix(.72,.25+.70*a,near),isMail); roughnessFactor=mix(roughnessFactor,mix(.50,.62-.26*a,near),isMail); gFine+=a*.0008*isMail*near; }
  if(isCloth>.01){ vec3 w=texture2D(nt,q*vec2(11.,8.)).rgb, w2=texture2D(nt,q.yx*vec2(31.,27.)).rgb; float t=w.r*.6+w2.g*.4; diffuseColor.rgb*=mix(1.,.74+.52*t,isCloth); gFine+=(w.r*.0016+w2.g*.0009)*isCloth; }
  if(isSteel>.01){ vec3 w=texture2D(nt,q*vec2(5.,3.6)).rgb, w2=texture2D(nt,q*vec2(3.,41.)).rgb; roughnessFactor=clamp(roughnessFactor+isSteel*((w.r-.5)*.34+(w2.g-.5)*.16),.14,.8); diffuseColor.rgb*=mix(1.,.78+.40*w.g,isSteel); } }
 #endif
@@ -108,21 +111,21 @@ export interface Cuts { cutAt: { value: THREE.Vector4 }; cutB: { value: THREE.Ve
 export class Hide {
   u: U; private n = 0; private grow: number[] = new Array(N).fill(0); mats: THREE.MeshStandardMaterial[] = [];
   constructor(public surfs: Surface[], noise: THREE.Texture, kind: 'BODY' | 'WOOD' | 'BLADE') {
-    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 }, iLost: { value: 0 }, cutAt: { value: new THREE.Vector4(0.3, 0.3, 0.46, 1.09) }, cutB: { value: new THREE.Vector4(1.518, 0, 0.46, 0) }, cutTo: { value: new THREE.Vector4(9, -9, 9, 0) }, slit: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, hole: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0)) }, soak: { value: 0 } }; this.kind = kind;
+    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, bulk: { value: new THREE.Vector2() }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 }, iLost: { value: 0 }, cutAt: { value: new THREE.Vector4(0.3, 0.3, 0.46, 1.09) }, cutB: { value: new THREE.Vector4(1.518, 0, 0.46, 0) }, cutTo: { value: new THREE.Vector4(9, -9, 9, 0) }, slit: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, hole: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0)) }, soak: { value: 0 } }; this.kind = kind;
   }
-  private kind: string;
+  private kind: string; /** For each part of him, what goes over the plain surface (skin, on his face). */ over: ((m: THREE.MeshStandardMaterial) => void)[] = [];
   /** Give a material this body's damage. Every fighter needs his own copy of the material. */
   wear(m: THREE.MeshStandardMaterial, part = 0, keep = 0, half = 0, cut: Cuts | null = null) {
     const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi }, iKeep: { value: keep }, half2: { value: half }, ...(cut || {}) }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; if (keep) m.defines.PIECE = '';
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef PIECE\ntransformed+=dqi*gOff;\n#endif');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + GONE).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT + FLESH).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif');
-    }; m.customProgramCacheKey = () => 'hide-' + k + (keep ? '-piece' : ''); m.needsUpdate = true; this.mats.push(m); return m;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + GONE).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT + FLESH).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gMail>0.) normal=normalize(mix(normal,nonPerturbedNormal,gMail*.82));\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif');
+    }; m.customProgramCacheKey = () => 'hide-' + k + (keep ? '-piece' : ''); m.needsUpdate = true; this.over[part]?.(m); this.mats.push(m); return m;
   }
   /** The same cuts for the shadow. */
   shade(part = 0, keep = 0, cut: Cuts | null = null) {
     const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), own = { dq: { value: this.surfs[part].dq }, iKeep: { value: keep } }; if (keep) m.defines = { ...(m.defines || {}), PIECE: '' };
-    m.onBeforeCompile = s => { Object.assign(s.uniforms, { iLost: this.u.iLost, cutAt: this.u.cutAt, cutB: this.u.cutB, cutTo: this.u.cutTo, slit: this.u.slit, hole: this.u.hole }, own, cut || {}); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying vec4 vP; uniform mat4 dq;\n#ifdef PIECE\nattribute vec3 aRest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef PIECE\nvP=vec4(aRest,color.r);\n#else\nvP=vec4((dq*vec4(position,1.)).xyz,color.r);\n#endif'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vP;\n' + PARTS).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(unseen(vP.xyz,vP.w)) discard;'); }; m.customProgramCacheKey = () => 'shade' + (keep ? '-piece' : ''); return m;
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, { bulk: this.u.bulk, iLost: this.u.iLost, cutAt: this.u.cutAt, cutB: this.u.cutB, cutTo: this.u.cutTo, slit: this.u.slit, hole: this.u.hole }, own, cut || {}); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying vec4 vP; uniform mat4 dq; uniform vec2 bulk;\n#ifdef PIECE\nattribute vec3 aRest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef PIECE\nvP=vec4(aRest,color.r);\n#else\nvP=vec4((dq*vec4(position,1.)).xyz,color.r); if(color.g<.5){ vec3 rp=vP.xyz, BK=vec3(0.); ' + BULK + ' transformed+=inverse(mat3(dq))*BK; }\n#endif'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vP;\n' + PARTS).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(unseen(vP.xyz,vP.w)) discard;'); }; m.customProgramCacheKey = () => 'shade' + (keep ? '-piece' : ''); return m;
   }
   /** The point of the real surface nearest to `p` (in the rest pose) that faces `toward`. */
   nearest(p: THREE.Vector3, toward: THREE.Vector3, o: THREE.Vector3, nOut: THREE.Vector3) { let bd = 1e9, S: Surface | null = null, b = 0; for (const s of this.surfs) { const P = s.pos, Q = s.nor; for (let i = 0; i < P.length; i += 3) { const f = Q[i] * toward.x + Q[i + 1] * toward.y + Q[i + 2] * toward.z; if (f < 0.25) continue; const d = (P[i] - p.x) ** 2 + (P[i + 1] - p.y) ** 2 + (P[i + 2] - p.z) ** 2 - f * 0.002; if (d < bd) { bd = d; b = i; S = s; } } } if (!S) { o.copy(p); nOut.copy(toward); return false; } o.fromArray(S.pos, b); nOut.fromArray(S.nor, b); return true; }

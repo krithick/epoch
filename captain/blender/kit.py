@@ -105,7 +105,7 @@ def strip(name, z, h, a, b, cy, a0, a1, off, deep=.012, p=2.0, n=14):
     """A narrow band that follows the curve of a helmet: a slit, a brow, a trim. Angles in degrees from straight ahead."""
     vs, fs = [], []
     for k in range(n + 1):
-        t = math.radians(a0 + (a1 - a0) * k / n); sx, cs = math.sin(t), math.cos(t); x = math.copysign(abs(sx) ** (2 / p), sx); y = -abs(cs) ** (2 / p)
+        t = math.radians(a0 + (a1 - a0) * k / n); sx, cs = math.sin(t), math.cos(t); x = math.copysign(abs(sx) ** (2 / p), sx); y = -math.copysign(abs(cs) ** (2 / p), cs)
         for r, dz in ((off, h), (off, -h), (-deep, -h), (-deep, h)): vs.append((x * (a + r), cy + y * (b + r), z + dz * .5))
         if k: i = (k - 1) * 4; fs += [(i + j, i + (j + 1) % 4, i + 4 + (j + 1) % 4, i + 4 + j) for j in range(4)]
     fs += [(3, 2, 1, 0), (n * 4, n * 4 + 1, n * 4 + 2, n * 4 + 3)]; me = bpy.data.meshes.new(name); me.from_pydata(vs, [], fs); me.update(); o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)

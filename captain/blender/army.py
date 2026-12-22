@@ -6,7 +6,7 @@ from kit import *
 import numpy as np, human as hm
 from mathutils.kdtree import KDTree
 from mathutils.bvhtree import BVHTree
-BASE = None
+BASE = SKULL = None
 # Skirts hang on ten little chains of three links round the hips. In the game each chain swings, falls and slides off the legs by itself (src/client/rig.ts).
 RING, LINKS, HANG = 10, 3, ((1.00, .165, .140), (.86, .205, .180), (.72, .230, .205), (.56, .250, .228)); SCAB = (.205, .02, 1.035); CHAINS = [f'sk{i}{j}' for i in range(RING) for j in range(LINKS)]
 def chain_at(i, j): z, rx, ry = HANG[j]; a = 2 * math.pi * i / RING; return (math.cos(a) * rx, MID + math.sin(a) * ry, z)
@@ -14,11 +14,26 @@ def hang_chains():
     hm.J['scab'] = SCAB; hm.PARENT['scab'] = 'hips'
     for i in range(RING):
         for j in range(LINKS): hm.J[f'sk{i}{j}'] = chain_at(i, j); hm.PARENT[f'sk{i}{j}'] = f'sk{i}{j - 1}' if j else 'hips'
+def lined(o, thick):
+    """Give cloth a thickness, but keep the inside only near the hems, where it can be seen: anywhere else it would poke through once the model is slimmed. Returns which points are left, counted as outside after inside."""
+    n0 = len(o.data.vertices); o.data.update(); no = [v.normal.copy() for v in o.data.vertices]; e = {}
+    for p in o.data.polygons:
+        for k in p.edge_keys: e[k] = e.get(k, 0) + 1
+    hem = {i for k, c in e.items() if c == 1 for i in k}
+    for _ in range(3): hem |= {i for k in e for i in k if k[0] in hem or k[1] in hem}
+    solid(o, thick, 1)
+    if len(o.data.vertices) != 2 * n0: return None
+    v_ = o.data.vertices; out = sum((v_[i + n0].co - v_[i].co).dot(no[i]) for i in range(n0)) > 0; bm = bmesh.new(); bm.from_mesh(o.data); dead = [f for f in bm.faces if all((v.index < n0) == out and v.index % n0 not in hem for v in f.verts)]; was = bm.verts.layers.int.new('was')
+    for v in bm.verts: v[was] = v.index
+    bmesh.ops.delete(bm, geom=dead, context='FACES'); keep = [v[was] for v in bm.verts]; bm.to_mesh(o.data); bm.free(); return keep
 class Man:
     def __init__(s, mix, faces=None):
-        global BASE; BASE = BASE or hm.Base(); s.h = h = hm.Human(BASE, mix); s.v = hm.grip(h, h.v); s.bones, s.W = hm.fold(h); hang_chains(); s.bones = s.bones + CHAINS + ['scab']; s.W = np.concatenate([s.W, np.zeros((len(s.W), len(CHAINS) + 1))], 1); s.ix = {b: i for i, b in enumerate(s.bones)}
+        global BASE; BASE = BASE or hm.Base(); s.h = h = hm.Human(BASE, mix); s.v = hm.grip(h, h.v); s.common(); s.bones, s.W = hm.fold(h); hang_chains(); s.bones = s.bones + CHAINS + ['scab']; s.W = np.concatenate([s.W, np.zeros((len(s.W), len(CHAINS) + 1))], 1); s.ix = {b: i for i, b in enumerate(s.bones)}
         s.F = np.array([f for f, g in zip(BASE.F, BASE.G) if g == 'body']); s.FT = np.array([f for f, g in zip(BASE.FT, BASE.G) if g == 'body']); s.used = np.unique(s.F); s.c = s.v[s.F].mean(1); s.kd = KDTree(len(s.used)); [s.kd.insert(s.v[i], int(i)) for i in s.used]; s.kd.balance(); s.outer = [s.surface(s.F, s.v)]
         n = np.zeros_like(s.v); a, b, c, d = (s.v[s.F[:, k]] for k in range(4)); fn = np.cross(c - a, d - b); [np.add.at(n, s.F[:, k], fn) for k in range(4)]; s.n = n / np.maximum(1e-9, np.linalg.norm(n, axis=1, keepdims=True)); s.fw = s.W[s.F].mean(1); s.parts = []
+    def common(s):
+        """every man has the same skull under his hood and helmet, the one head.py makes faces for"""
+        global SKULL; SKULL = hm.Human(BASE, hm.macro(old=.3, muscle=.8, weight=.55)).v if SKULL is None else SKULL; ix = {b: i for i, b in enumerate(s.h.bones)}; w = s.h.W[:, ix['head']] + s.h.W[:, ix['neck']]; k = np.clip((s.v[:, 2] - 1.480) / .05, 0, 1) * np.clip(w * 2 - .4, 0, 1); k = np.where(s.h.W[:, ix['head']] > .5, np.maximum(k, np.clip((s.v[:, 2] - 1.47) / .03, 0, 1)), k)[:, None]; s.v = s.v + (SKULL - s.v) * k * k * (3 - 2 * k)
     def surface(s, F, v): return BVHTree.FromPolygons([tuple(p) for p in v], [tuple(int(i) for i in f) for f in F])
     def g(s, *names): return sum(s.fw[:, s.ix[n]] for n in names)
     def weights(s, P, k=8):
@@ -62,7 +77,7 @@ class Man:
         """Put a cut layer on. `thick` gives its hem an edge."""
         W = s.own(o) if W is None else W
         if thick:
-            n0 = len(o.data.vertices); solid(o, thick, 1); n1 = len(o.data.vertices); W = np.concatenate([W, W])[:n1] if n1 == 2 * n0 else None
+            keep = lined(o, thick); W = np.concatenate([W, W])[keep] if keep else None
         return s.add(o, W, **k)
     def girth(s, z, ang, objs=(), near=.6):
         """how far the clothes already reach at this height, in this direction from the middle of the body"""
@@ -104,62 +119,7 @@ def legs(m, P, slit=False):
         for k, g in ((0, 1 - f), (1, f)): np.add.at(W, (np.arange(len(P)), np.array([m.ix[f'sk{(q + k) % RING}{j}'] for q in i0])), w * g)
     return W
 
-# ---------- the head: his own face, with real expressions ----------
-EX = 'expression/units/caucasian/'
-SHAPES = {
-    'shout': {'mouth-open': 1., 'mouth-retraction': .25, 'eyebrows-left-down': .75, 'eyebrows-right-down': .75, 'nose-compression': .5},
-    'pain': {'mouth-retraction': 1., 'mouth-part-later': .8, 'eye-left-slit': 1., 'eye-right-slit': 1., 'eyebrows-left-down': 1., 'eyebrows-right-down': 1., 'nose-compression': 1.},
-    'blink': {'eye-left-closure': 1., 'eye-right-closure': 1.},
-}
-def face(m, skin, beard=None, hair=None, tris_=5200, cap=9., low=1.46):
-    """the visible head; `cap` leaves out what a helmet hides"""
-    h = m.h; v = m.v; c = m.c; hd = m.g('head', 'neck'); keep = (hd > .55) & (c[:, 2] > low) & ~((c[:, 2] > cap) & (c[:, 1] > -.06)); F = m.F[keep]; FT = m.FT[keep]; ids, inv = np.unique(F, return_inverse=True); F = inv.reshape(F.shape); P = v[ids].copy(); push = np.zeros(len(P))
-    if beard:
-        z, y, x = P[:, 2], P[:, 1], np.abs(P[:, 0]); lip = 1.578; k = np.clip((1.600 - z) / .026, 0, 1) * np.clip((z - 1.505) / .02, 0, 1) * np.clip((.045 - y) / .03, 0, 1); side = np.clip((x - .030) / .030, 0, 1) ** .8 * np.clip((1.636 - z) / .042, 0, 1) * np.clip((z - 1.52) / .02, 0, 1) * np.clip((.040 - y) / .02, 0, 1); mo = np.clip(1 - (((x) / .021) ** 2 + ((z - lip) / .0085) ** 2), 0, 1) ** .3 * (y < -.06); mask = np.clip(np.maximum(k, side) - mo * 1.4, 0, 1)
-        nz = np.array([noise.noise(V((p[0] * 150, p[1] * 150, p[2] * 45))) for p in P]); push = mask * (.0035 + beard[1] * (.5 + .7 * nz)); P += m.n[ids] * push[:, None]; m.beard = (P.copy(), mask)
-    o = mesh('head', P, F.tolist()); smooth(o); uv = o.data.uv_layers.new(name='src'); uv.data.foreach_set('uv', BASE.T[FT.ravel()].ravel().astype('f')); T = BASE.T[FT.ravel()]; a, b = T.min(0), T.max(0); T2 = (T - a) / (b - a) * .985 + .0075; u2 = o.data.uv_layers.new(name='uv'); u2.data.foreach_set('uv', T2.ravel().astype('f')); o.data.uv_layers.active = u2; u2.active_render = True
-    mt = bpy.data.materials.new('face'); mt.use_nodes = True; N, L = mt.node_tree.nodes, mt.node_tree.links; bs = next(n for n in N if n.type == 'BSDF_PRINCIPLED'); im = N.new('ShaderNodeTexImage'); im.image = bpy.data.images.load(f'{hm.MH}/sys/skins/{skin}'); um = N.new('ShaderNodeUVMap'); um.uv_map = 'src'; L.new(um.outputs[0], im.inputs[0]); col = im.outputs[0]
-    tc = N.new('ShaderNodeTexCoord'); nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 34; nz.inputs['Detail'].default_value = 7; L.new(tc.outputs['Object'], nz.inputs[0]); rp = N.new('ShaderNodeValToRGB'); rp.color_ramp.elements[0].position = .46; rp.color_ramp.elements[1].position = .72; rp.color_ramp.elements[1].color = (.42, .42, .42, 1); L.new(nz.outputs[0], rp.inputs[0])
-    def mixc(f, a_, b_):
-        x = N.new('ShaderNodeMix'); x.data_type = 'RGBA'; i = [q for q in x.inputs if q.type == 'RGBA']; fc = [q for q in x.inputs if q.type == 'VALUE'][0]
-        if isinstance(f, float): fc.default_value = f
-        else: L.new(f, fc)
-        for q, w in zip(i, (a_, b_)): L.new(w, q) if not isinstance(w, tuple) else setattr(q, 'default_value', w)
-        return [q for q in x.outputs if q.type == 'RGBA'][0]
-    col = mixc(rp.outputs[0], col, (.13, .085, .055, 1))                                                            # a morning's dirt
-    if beard:
-        at = o.data.attributes.new('beard', 'FLOAT', 'POINT'); at.data.foreach_set('value', mask.astype('f')); an = N.new('ShaderNodeAttribute'); an.attribute_name = 'beard'; hn = N.new('ShaderNodeTexNoise'); hn.inputs['Scale'].default_value = 1; hn.inputs['Detail'].default_value = 3; mp = N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (420, 420, 60); L.new(tc.outputs['Object'], mp.inputs[0]); L.new(mp.outputs[0], hn.inputs[0]); hr = N.new('ShaderNodeValToRGB'); hr.color_ramp.elements[0].position = .32; hr.color_ramp.elements[1].position = .68; bc = beard[0]; hr.color_ramp.elements[0].color = (*[q * .35 for q in bc], 1); hr.color_ramp.elements[1].color = (*[min(1, q * 1.5) for q in bc], 1); L.new(hn.outputs[0], hr.inputs[0]); ad = N.new('ShaderNodeMath'); ad.operation = 'MULTIPLY_ADD'; L.new(an.outputs['Fac'], ad.inputs[0]); ad.inputs[1].default_value = 1.35; ad.inputs[2].default_value = 0; m2 = N.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; L.new(ad.outputs[0], m2.inputs[0]); mr = N.new('ShaderNodeMapRange'); mr.inputs[1].default_value = .25; mr.inputs[2].default_value = .5; mr.inputs[3].default_value = .5; L.new(hn.outputs[0], mr.inputs[0]); L.new(mr.outputs[0], m2.inputs[1]); cl = N.new('ShaderNodeClamp'); L.new(m2.outputs[0], cl.inputs[0]); col = mixc(cl.outputs[0], col, hr.outputs[0])
-    L.new(col, bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = .58; mt['orm'] = (.58, 0); o.data.materials.append(mt); W = m.W[ids]; src = BVHTree.FromPolygons([tuple(p) for p in P], [tuple(int(i) for i in f) for f in F]); m.face = dict(ids=ids, F=F, P=P, tree=src, n=m.n[ids], push=push)
-    q = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    if q > tris_: d = o.modifiers.new('d', 'DECIMATE'); d.ratio = tris_ / q; apply(o)
-    P3 = np.array([w.co for w in o.data.vertices]); own = np.zeros((len(P3), len(m.bones))); bar = []
-    for i, p in enumerate(P3):
-        loc, nn, fi, _ = src.find_nearest(V(p)); ids4 = F[fi]; d = np.array([1 / ((V(P[j]) - loc).length + 1e-4) ** 2 for j in ids4]); d /= d.sum(); own[i] = (W[ids4] * d[:, None]).sum(0); bar.append((ids4, d))
-    m.face['bar'] = bar; m.add(o, own, face=1.); m.head = o; return o
-def expressions(m):
-    """after everything is joined and painted: the same face shouting, hurting, blinking"""
-    o = m.head; f = m.face; o.shape_key_add(name='Basis')
-    for k, mix in SHAPES.items():
-        d = hm.grip(m.h, m.h.morph({EX + a: b for a, b in mix.items() if 'targets/' + EX + a in BASE.names})) - m.v; d = d[f['ids']]; sk = o.shape_key_add(name=k)
-        for i, (j, w) in enumerate(f['bar']): sk.data[i].co = V(o.data.vertices[i].co) + V((d[j] * w[:, None]).sum(0))
-def eyes(m, col=(.10, .055, .02)):
-    for s, n in ((1, 'l'), (-1, 'r')):
-        i = np.unique(np.concatenate([f for f, g in zip(BASE.F, BASE.G) if g == f'helper-{n}-eye'])); c = m.v[i].mean(0); r = float(np.ptp(m.v[i], axis=0).max() / 2) * .985; b = ball('eye', tuple(c), r, 14, 10); m.add(paint(b, mat('eye', (.62, .58, .54), .18, 0, 'plain', (.55, .48, .44))), bone='head', face=1.); d = V((s * .10, -1, .0)).normalized()
-        for rr, q, cc, nm in ((.0066, .985, col, 'iris'), (.0031, 1.0, (.004, .004, .004), 'pupil')):
-            p = ball(nm, (0, 0, 0), (rr, rr, .0016), 12, 6); p.data.transform(Matrix.Translation(V(c) + d * (r * q)) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); m.add(paint(p, mat(nm, cc, .12, 0, 'plain', tuple(x * .5 for x in cc))), bone='head', face=1.)
-def brows(m, col):
-    for s in (1, -1):
-        pts = [((s * x, y, z), a, b) for x, y, z, a, b in ((.013, -.1115, 1.6585, .0022, .0050), (.023, -.1105, 1.6605, .0024, .0056), (.035, -.1040, 1.6625, .0022, .0046), (.047, -.0920, 1.6600, .0014, .0022))]; P = []
-        for p, a, b in pts: loc = m.face['tree'].find_nearest(V(p))[0]; P.append((loc + V((0, -.0006, 0)), a, b))
-        m.add(paint(loft('brow', P, 8), mat('browhair', tuple(min(1, q * 1.7 + .03) for q in col), .9, 0, 'hair')), bone='head', face=1.)
-def hairline(p, line=1.700):
-    """how far above the hairline a point is; below it the number turns negative"""
-    a = math.degrees(math.atan2(abs(p[0]), -(p[1] - CY))); return p[2] - float(np.interp(a, (0, 22, 40, 54, 64, 74, 84, 94, 118, 132, 150, 180), (line + .012, line + .010, line - .002, line - .012, 1.668, 1.634, 1.632, 1.668, 1.664, 1.622, 1.584, 1.576))) + .0035 * noise.noise(V((p[0] * 90, p[1] * 90, p[2] * 90)))
-def hair(m, col, length=.016, line=1.700):
-    """cropped hair: a cap of it for the mass, and locks over that (see strands)"""
-    c = m.c; e = np.array([hairline(p, line) if p[2] > 1.55 else -1 for p in c]); k = (m.g('head') > .7) & (e > -.016)
-    def grow(p): t = min(1, max(0, (hairline(p, line) + .003) / .020)); t = t * t * (3 - 2 * t); return -.0045 + t * (.0060 + length * (.72 + .5 * noise.noise(V((p[0] * 60, p[1] * 22, p[2] * 30)))))
-    o = m.cut('hair', k, grow, 0); dense(o, 1); m.scalp = (o, col, line); m.add(paint(o, mat('hair', tuple(q * .8 for q in col), .82, 0, 'hair')), bone='head')
+# ---------- fur (faces, hair and beards are made by head.py and put on by the game) ----------
 def strands(m, name):
     """locks of hair and tufts of fur: small tapering strips with their own colour, one mesh of their own"""
     vs, fs, no, cs, ws = [], [], [], [], []; R = np.random.default_rng(4)
@@ -172,15 +132,6 @@ def strands(m, name):
             d = (ps[min(q + 1, len(ps) - 1)] - ps[max(q - 1, 0)]).normalized(); side = n.cross(d).normalized(); u = q / (len(ps) - 1); w = wd * (1 - u ** 1.6) + .0002; sh = .55 + .45 * min(1, u * 1.6); c = tuple(min(1, (t * (1 - u * u) + e * u * u) * sh) for t, e in zip(tint, tip))
             for k in (-1, 1): vs.append(p + side * w * .5 * k); no.append((n + side * k * .45).normalized()); cs.append((*c, 1)); ws.append(W)
         for q in range(len(ps) - 1): a = n0 + q * 2; fs.append((a, a + 1, a + 3, a + 2))
-    if getattr(m, 'scalp', None):
-        o, col, line = m.scalp; o.data.update(); tree = BVHTree.FromPolygons([v.co[:] for v in o.data.vertices], [tuple(f.vertices) for f in o.data.polygons]); crown = V((.012, CY + .040, 1.835)); hb = {'head': 1.}
-        for p, n in scatter(o, 2300):
-            e = hairline(p, line)
-            if e < -.001: continue
-            d = p - crown; d += V((-d.y, d.x, 0)) * .35; d += V((R.normal() * .02, R.normal() * .02, R.normal() * .02)); d -= n * d.dot(n); d.normalize(); L = (.022 + .016 * R.random()) * (.55 + .45 * min(1, e / .03)); ps, ns = [], []; q = p.copy()
-            for i in range(4):
-                near, nn, _, _ = tree.find_nearest(q); u = i / 3; ps.append(near + nn * (.0004 + .0050 * math.sin(u * 2.2) * (.5 + .8 * R.random()))); ns.append(nn.copy()); d = (d - nn * d.dot(nn) + V((0, 0, -.12))).normalized(); q = near + d * L / 3
-            g = .55 + 1.25 * R.random() ** 1.5; lock(ps, ns, .0050 + .0045 * R.random(), tuple(t * g for t in col), tuple(t * g * 1.5 for t in col), hb)
     for o in [q for q in m.parts if q.name.split('.')[0] == 'fur']:
         kd = KDTree(len(o.data.vertices)); [kd.insert(w.co, w.index) for w in o.data.vertices]; kd.balance(); gn = {g.index: g.name for g in o.vertex_groups}; base = m.furcol
         for p, n in scatter(o, 2400):
@@ -262,8 +213,8 @@ def aventail(m, up=True, col=None):
     if not up:                                                                                         # the hood lies in folds behind the neck
         for w in o.data.vertices:
             if w.co.z > 1.52: b = max(0, w.co.y / .1); w.co += V((w.co.x * .30, .045 * b + .008, -.012 + .018 * b)); w.co.z += .010 * math.sin(math.atan2(w.co.y, w.co.x) * 5)
-    dense(o, 1); rumple(o, .010, (16, 16, 26), seed=4); solid(o, .006); P = np.array([w.co for w in o.data.vertices]); W = m.weights(P); W[:, m.ix['chest']] += .8; W /= W.sum(1, keepdims=True); m.add(paint(o, M), W, swing=lambda p: .12 * max(0, (1.46 - p[2]) / .1), spread=6)
-    if col is not None and up: q = loft('tail', [((0, .075, 1.735), .045, .045), ((0, .135, 1.665), .034, .034), ((0, .160, 1.55), .022, .022), ((0, .155, 1.46), .010, .010)], 10); m.add(paint(q, M), bone='head', swing=lambda p: max(0, (1.72 - p[2]) / .3))
+    dense(o, 1); rumple(o, .010, (16, 16, 26), seed=4); lined(o, .006); P = np.array([w.co for w in o.data.vertices]); W = m.weights(P); W[:, m.ix['chest']] += .8; W /= W.sum(1, keepdims=True); m.add(paint(o, M), W, swing=lambda p: .12 * max(0, (1.46 - p[2]) / .1), spread=6)
+    if col is not None and up: q = loft('tail', [((0, .070, 1.655), .040, .040), ((0, .118, 1.610), .031, .031), ((0, .142, 1.535), .022, .022), ((0, .146, 1.440), .010, .010)], 10); m.add(paint(q, M), bone='head', swing=lambda p: max(0, (1.72 - p[2]) / .3))
 
 # ---------- plate ----------
 def plate_cut(m, name, mask, off, even, bone, st, thick=.0045, fit=None, crease=None):
@@ -323,14 +274,21 @@ def helmet(m, kind, st, trim=None, crest=None):
     out = []; up = (0, 0, 1); br = trim or mat('brass', (.55, .38, .13), .35, 1, 'steel', (.4, .26, .08)); black = mat('void', (.006, .006, .007), .95, 0, 'plain')
     def put(o, mt=st, pl=1., b=None): m.add(paint(o, mt), bone=b or 'head', plate=pl); return o
     def shell(pts, n=36, t=.0045, power=2.0, cap=True): o = loft('h', [((0, CY + y, z), a, b, up) for z, a, b, y in pts], n, cap, power); q = o.modifiers.new('b', 'BEVEL'); q.width = .003; q.segments = 1; q.limit_method = 'ANGLE'; q.angle_limit = .9; apply(o); return o
+    def ridge(pts, ang, w=.011, h=.0045, lo=0, hi=9):
+        """a raised edge that runs up the dome from its rim to its crown, at this angle from straight ahead"""
+        z = np.array([q[0] for q in pts]); A, B, Y = (np.array([q[i] for q in pts]) for i in (1, 2, 3)); t = np.concatenate([[0], np.cumsum(np.hypot(np.diff(z), np.diff((A + B) / 2)))]); u = np.linspace(0, t[-1], 60); f = lambda q: np.interp(u, t, q); P = np.stack([np.sin(ang) * f(A), CY + f(Y) - np.cos(ang) * f(B), f(z)], 1); P = P[(P[:, 2] >= lo) & (P[:, 2] <= hi)]; T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); S = np.array([np.cos(ang), np.sin(ang), 0]); N = np.cross(S, T); N *= np.sign((N * (P - np.array([0, CY, 1.70]))).sum(1, keepdims=True)); k = np.clip(np.minimum(np.arange(len(P)), np.arange(len(P))[::-1] * (hi < 9) + 9) / 4, 0, 1)[:, None]
+        vs = np.stack([P - S * w / 2 - N * .002, P - S * w * .22 + N * h * k, P + S * w * .22 + N * h * k, P + S * w / 2 - N * .002], 1).reshape(-1, 3); n = len(P); o = mesh('ridge', vs, [(4 * i + j, 4 * i + j + 1, 4 * i + j + 5, 4 * i + j + 4) for i in range(n - 1) for j in range(3)] + [(0, 1, 2, 3), (4 * n - 1, 4 * n - 2, 4 * n - 3, 4 * n - 4)]); bm = bmesh.new(); bm.from_mesh(o.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); smooth(o); c = o.data.polygons[(n // 2) * 3 + 1]; (c.normal.dot(V(N[n // 2])) < 0) and o.data.flip_normals(); return o
     if kind == 'kettle':
-        put(shell([(1.690, .185, .200, 0), (1.694, .190, .205, 0), (1.702, .182, .197, 0), (1.716, .140, .156, 0), (1.724, .112, .128, .001), (1.752, .110, .126, .002), (1.790, .098, .112, .003), (1.818, .070, .080, .004), (1.834, .030, .036, .004), (1.838, .006, .007, .004)], 40)); put(strip('band', 1.728, .016, .112, .128, CY + .001, -179, 179, .003, n=44)); rivets(m, [(math.sin(a) * .116, CY + math.cos(a) * .132, 1.728) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)], 'head', st, .0045); put(loft('comb', [((0, CY - .118, 1.755), .004, .006), ((0, CY - .085, 1.815), .005, .007), ((0, CY + .004, 1.842), .005, .007), ((0, CY + .09, 1.815), .005, .007), ((0, CY + .122, 1.755), .004, .006)], 8))
+        put(shell([(1.690, .185, .200, 0), (1.694, .190, .205, 0), (1.702, .182, .197, 0), (1.716, .140, .156, 0), (1.724, .112, .128, .001), (1.752, .110, .126, .002), (1.790, .098, .112, .003), (1.818, .070, .080, .004), (1.834, .030, .036, .004), (1.838, .006, .007, .004)], 40)); put(strip('band', 1.728, .016, .112, .128, CY + .001, -179, 179, .003, n=44)); rivets(m, [(math.sin(a) * .116, CY + math.cos(a) * .132, 1.728) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)], 'head', st, .0045); [put(ridge([(1.740, .111, .127, 0), (1.752, .110, .126, .002), (1.790, .098, .112, .003), (1.818, .070, .080, .004), (1.834, .030, .036, .004), (1.838, .001, .001, .004)], a, .012, .007)) for a in (0, math.pi)]
         L_ = mat('leather', (.17, .095, .05), .66, 0, 'leather'); [put(loft('chin', [((.098 * s, CY + .004, 1.700), .006, .0025), ((.092 * s, CY - .004, 1.610), .006, .0025), ((.050 * s, CY - .050, 1.530), .006, .0025), ((0, CY - .070, 1.512), .006, .0025)], 6), L_, 0.) for s in (1, -1)]
     if kind == 'nasal':
         put(shell([(1.672, .102, .121, 0), (1.700, .102, .121, 0), (1.745, .096, .113, .001), (1.785, .078, .092, .002), (1.820, .048, .056, .004), (1.846, .016, .019, .005), (1.852, .003, .003, .005)], 36)); put(strip('brow', 1.682, .024, .102, .121, CY, -179, 179, .0035, n=44), st); rivets(m, [(math.sin(a) * .1065, CY + math.cos(a) * .1255, 1.682) for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)], 'head', br, .0045)
-        put(loft('nose', [((0, CY - .123, 1.690), .012, .004), ((0, CY - .128, 1.655), .010, .004), ((0, CY - .129, 1.620), .015, .004), ((0, CY - .126, 1.606), .010, .003)], 10)); [put(loft('rib', [((math.sin(a) * .103, CY + math.cos(a) * .122, 1.695), .005, .004), ((math.sin(a) * .080, CY + math.cos(a) * .095, 1.785), .005, .004), ((0, CY + .005, 1.853), .004, .004)], 6), st) for a in (0, math.pi / 2, math.pi, -math.pi / 2)]
+        put(loft('nose', [((0, CY - .123, 1.690), .012, .004), ((0, CY - .128, 1.655), .010, .004), ((0, CY - .129, 1.620), .015, .004), ((0, CY - .126, 1.606), .010, .003)], 10)); [put(ridge([(1.694, .102, .121, 0), (1.700, .102, .121, 0), (1.745, .096, .113, .001), (1.785, .078, .092, .002), (1.820, .048, .056, .004), (1.846, .016, .019, .005), (1.852, .001, .001, .005)], a, .013, .0045)) for a in (0, math.pi / 2, math.pi, -math.pi / 2)]
+    if kind == 'cap':
+        put(shell([(1.686, .101, .120, 0), (1.700, .102, .121, 0), (1.745, .097, .115, .001), (1.785, .082, .097, .002), (1.815, .056, .066, .003), (1.830, .028, .033, .003), (1.835, .005, .006, .003)], 36)); put(strip('band', 1.692, .012, .102, .121, CY, -179, 179, .003, n=44)); rivets(m, [(math.sin(a) * .1065, CY + math.cos(a) * .1255, 1.692) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)], 'head', st, .004)
     if kind == 'great':
-        put(shell([(1.505, .108, .128, -.004), (1.530, .112, .134, -.004), (1.600, .113, .137, -.003), (1.680, .111, .132, 0), (1.745, .102, .120, .002), (1.795, .082, .096, .003), (1.826, .046, .054, .004), (1.838, .010, .012, .004)], 36, power=2.15)); put(strip('slit', 1.660, .011, .1115, .1335, CY - .001, -58, 58, .0016, p=2.15), black, 0.); put(strip('b1', 1.673, .013, .111, .1325, CY, -66, 66, .0065, p=2.15), br if trim else st); put(strip('b2', 1.647, .011, .1118, .1345, CY - .001, -66, 66, .0060, p=2.15), br if trim else st); put(loft('b3', [((0, CY - .142, 1.735), .008, .005), ((0, CY - .1435, 1.66), .008, .005), ((0, CY - .144, 1.60), .008, .005), ((0, CY - .137, 1.525), .008, .005)], 8), br if trim else st)
+        put(shell([(1.505, .108, .128, -.004), (1.530, .112, .134, -.004), (1.600, .113, .137, -.003), (1.680, .111, .132, 0), (1.745, .102, .120, .002), (1.795, .082, .096, .003), (1.826, .046, .054, .004), (1.838, .010, .012, .004)], 36, power=2.15)); put(strip('slit', 1.660, .011, .1115, .1335, CY - .001, -58, 58, .0016, p=2.15), black, 0.); put(strip('b1', 1.673, .013, .111, .1325, CY, -66, 66, .0065, p=2.15), br if trim else st); put(strip('b2', 1.647, .011, .1118, .1345, CY - .001, -66, 66, .0060, p=2.15), br if trim else st); put(ridge([(1.505, .108, .128, -.004), (1.530, .112, .134, -.004), (1.600, .113, .137, -.003), (1.680, .111, .132, 0), (1.745, .102, .120, .002), (1.795, .082, .096, .003)], 0, .016, .0085, 1.52, 1.77), br if trim else st)
         put(strip('rim', 1.512, .012, .108, .129, CY - .004, -179, 179, .0035, n=44, p=2.15)); [put(ball('hole', (math.sin(a) * .1135, CY - .003 - math.cos(a) * .1385, z), (.0042, .0042, .0052), 6, 4), black, 0.) for z in (1.618, 1.598, 1.578, 1.558) for a in (.28, .42, .56, .70)]; rivets(m, [(math.sin(a) * .106, CY + math.cos(a) * .125, 1.742) for a in np.linspace(0, 2 * math.pi, 18, endpoint=False)], 'head', st, .0042)
     if kind in ('visor', 'bascinet', 'sallet'):
         put(shell([(1.560, .100, .108, .014), (1.620, .105, .119, .008), (1.690, .105, .121, .003), (1.745, .097, .113, .004), (1.795, .076, .092, .012), (1.835, .042, .054, .024), (1.862, .010, .013, .034), (1.866, .003, .004, .035)], 36)); rivets(m, [(math.sin(a) * .108, CY + .012 + math.cos(a) * .118, 1.572) for a in np.linspace(-2.1, 2.1, 13)], 'head', br, .0042)
@@ -362,6 +320,7 @@ MEN = {
  'knight': dict(old=.3, muscle=.9, weight=.55, skin=SOBER, coat=(.13, .10, .08), len=.66, cuirass='bright', arms='bright', gaunt=1, legs=1, coif='up', helm='visor', belt=dict(pouch=False), tris=15000, bare=1),
  'ours_sword': dict(old=.2, muscle=.8, weight=.55, skin=YOUNG, beard=((.13, .075, .035), .0045), coat=(.40, .32, .21), len=.60, mail=(.78, .47), tab=((.27, .022, .020), (.13, .010, .010), ('cross', (.52, .47, .36))), tablen=.62, coif='up', helm='nasal', belt={}, tris=11000),
  'ours_light': dict(old=.45, muscle=.65, weight=.5, skin=SOBER, beard=((.16, .10, .06), .0060), coat=(.34, .055, .045), len=.56, hood=(.20, .15, .10), helm='kettle', belt={}, tris=10000),
+ 'levy': dict(old=.25, muscle=.6, weight=.5, coat=(.30, .235, .150), len=.56, hands=(.55, .36, .26), belt=dict(pouch=True, scab=False), tris=9000),
  'theirs_sword': dict(old=.2, muscle=.85, weight=.62, skin=SOBER, coat=(.16, .17, .19), len=.60, mail=(.78, .47), tab=(BLUE, BLUE2, ('bend', GOLD)), tablen=.58, coif='up', helm='great', belt={}, tris=10500, bare=1),
  'theirs_light': dict(old=.5, muscle=.6, weight=.45, skin=OLD, beard=((.24, .21, .18), .0050), coat=(.060, .105, .135), len=.58, arms='half', coif='up', helm='kettle', belt={}, tris=10000),
  'leader': dict(old=.3, muscle=.95, weight=.62, skin=SOBER, coat=(.05, .05, .055), len=.60, cuirass='black', arms='black', gaunt=1, legs=1, tab=((.022, .022, .026), (.010, .010, .012), ('bend', GOLD)), tablen=.60, coif='up', helm='visor', trim=1, crest=((.42, .30, .07), 'plume'), belt=dict(pouch=False, fancy=True), tris=15500, bare=1),
@@ -386,7 +345,7 @@ def dress(name):
         if q.get('cuirass'): cuirass(m, steel(q['cuirass']), 2, False); m.layers_off += .034
         surcoat(m, *q['tab'], length=q['tablen'], ragged=q.get('ragged', 0.))
     elif q.get('cuirass'): cuirass(m, steel(q['cuirass']))
-    gloves(m, cuff=not q.get('gaunt'))
+    gloves(m, q['hands'], False) if q.get('hands') else gloves(m, cuff=not q.get('gaunt'))
     if q.get('arms'): arms(m, st, q['arms'] != 'half')
     if q.get('gaunt'): gauntlets(m, st)
     if q.get('legs'): leg_plates(m, st)
@@ -394,10 +353,7 @@ def dress(name):
     if q.get('hood'): aventail(m, True, q['hood'])
     if q.get('fur'): fur(m, q['fur'])
     if q.get('belt') is not None: belt(m, z=1.075 - (.0 if not q.get('cuirass') else .01), **q['belt'])
-    if q.get('bare'): m.head = None                                                                    # a closed helmet: no face to model
-    else: face(m, q['skin'], q.get('beard'), cap=1.70 if q.get('helm') else 9.); eyes(m, (.05, .09, .12) if 'young' in q['skin'] else (.10, .055, .02)); brows(m, (q.get('beard') or q.get('hair') or ((.10, .06, .03),))[0])
-    if q.get('hair') and not q.get('helm'): hair(m, *q['hair'])
-    if q.get('helm'): helmet(m, q['helm'], steel(q.get('helmsteel') or q.get('cuirass') or (q['arms'] if q.get('arms') in ('black', 'worn', 'bright') else 'plain')), mat('brass', (.55, .38, .13), .35, 1, 'steel', (.4, .26, .08)) if q.get('trim') else None, q.get('crest'))
+    m.head = None
     return m
 def skeleton(m):
     a = bpy.data.armatures.new('rig'); o = link(bpy.data.objects.new('rig', a)); select(o); bpy.ops.object.mode_set(mode='EDIT'); kids = {}
@@ -409,44 +365,44 @@ def bury(m, reach=.045):
     vs, fs, own = [], [], []
     for k, o in enumerate(m.parts):
         n = len(vs); vs += [v.co[:] for v in o.data.vertices]; fs += [tuple(n + i for i in f.vertices) for f in o.data.polygons]; own += [k] * len(o.data.polygons)
-    cover = {'coat', 'mail', 'surcoat', 'cuirass', 'boot', 'foot', 'rere', 'vam', 'cuisse', 'greave', 'coif', 'h', 'glove'}; pick = lambda names: BVHTree.FromPolygons(vs, [f for f, k in zip(fs, own) if m.parts[k].name.split('.')[0] in names]); tree = pick(cover); sleeve = pick({'coat', 'mail'})
+    cover = {'coat', 'mail', 'surcoat', 'cuirass', 'boot', 'foot', 'rere', 'vam', 'cuisse', 'greave', 'coif', 'h', 'glove'}; pick = lambda names: (BVHTree.FromPolygons(vs, [f for f, k in zip(fs, own) if m.parts[k].name.split('.')[0] in names]), [k for k in own if m.parts[k].name.split('.')[0] in names]); tree = pick(cover); sleeve = pick({'coat', 'mail'})
     def bends(c): ax = abs(c.x); return c.z > 1.18 and (.12 < ax < .34 or .39 < ax < .55) or c.z > 1.42 and ax < .22 or .42 < c.z < .64      # shoulders, elbows, neck, knees: what lies on top slides away when they move
     gone = tot = 0
     for k, o in enumerate(m.parts):
         if o is m.head or o.name.split('.')[0] in ('eye', 'iris', 'pupil', 'riv', 'buckle', 'hole', 'slit', 'brow', 'hair', 'plume', 'fur', 'skirts', 'surcoat', 'belt', 'pouch', 'scab', 'loc', 'paul', 'cop', 'fan', 'lam', 'knee', 'wing'): continue
         bm = bmesh.new(); bm.from_mesh(o.data); dead = []
         for f in bm.faces:
-            c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True; T = sleeve if bends(c) else tree
+            c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True; T, whose = sleeve if bends(c) else tree
             for d in (n, (n + t * .75).normalized(), (n - t * .75).normalized(), (n + b * .75).normalized(), (n - b * .75).normalized()):
                 h = T.ray_cast(c + n * .0012, d, reach)
-                if h[0] is None: hid = False; break
+                if h[0] is None or whose[h[2]] == k: hid = False; break                                 # a fold of the same cloth hides nothing
             if hid: dead.append(f)
         tot += len(bm.faces); gone += len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free()
     print('buried', gone, 'of', tot)
+def painted(o, nm, size):
+    """bake everything the paint says into one set of pictures, and wear those"""
+    t = o.modifiers.new('t', 'TRIANGULATE'); apply(o); smooth(o); ims = bake(o, nm, size); mt = bpy.data.materials.new(nm); mt.use_nodes = True; N, L = mt.node_tree.nodes, mt.node_tree.links; b = next(x for x in N if x.type == 'BSDF_PRINCIPLED'); tx = {}
+    for k in ('col', 'nrm', 'orm'): t = N.new('ShaderNodeTexImage'); t.image = ims[k]; tx[k] = t
+    L.new(tx['col'].outputs[0], b.inputs['Base Color']); nm_ = N.new('ShaderNodeNormalMap'); L.new(tx['nrm'].outputs[0], nm_.inputs['Color']); L.new(nm_.outputs[0], b.inputs['Normal']); s = N.new('ShaderNodeSeparateColor'); L.new(tx['orm'].outputs[0], s.inputs[0]); L.new(s.outputs[1], b.inputs['Roughness']); L.new(s.outputs[2], b.inputs['Metallic'])
+    o.data.materials.clear(); o.data.materials.append(mt); o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons)); o.data.color_attributes.active_color = o.data.color_attributes['Tag']; return o
 def finish(m, name):
-    """one painted body, and one painted head that can change its expression"""
-    q = MEN[name]; size, fsize = (2048, 1024) if q.get('fine') else (int(os.environ.get('SIZE', 1024)), 768); rig = skeleton(m); hd = m.head; hs = strands(m, name); bury(m); cloth = [p for p in m.parts if p.get('cloth') or p.get('rigid')]; print(name, 'kept whole', sum(tris(p) for p in cloth), 'thinned from', sum(tris(p) for p in m.parts if p is not hd and p not in cloth)); body = join(name, *[p for p in m.parts if p is not hd and p not in cloth]); n = tris(body); cap = q.get('tris', 13000)
+    """one painted body, without its head"""
+    q = MEN[name]; size = 2048 if q.get('fine') else int(os.environ.get('SIZE', 1024)); rig = skeleton(m); hs = strands(m, name); bury(m); cloth = [p for p in m.parts if p.get('cloth') or p.get('rigid')]; print(name, 'kept whole', sum(tris(p) for p in cloth), 'thinned from', sum(tris(p) for p in m.parts if p not in cloth)); body = join(name, *[p for p in m.parts if p not in cloth]); n = tris(body); cap = q.get('tris', 13000)
     if n > cap: d = body.modifiers.new('d', 'DECIMATE'); d.ratio = cap / n; apply(body)
     if cloth: body = join(name, body, *cloth)
-    out = []
-    for o, nm, sz in ((body, name, size), (hd, name + '_face', fsize)):
-        if o is None: continue
-        t = o.modifiers.new('t', 'TRIANGULATE'); apply(o); smooth(o); ims = bake(o, nm, sz, keep_uv=o is hd); mt = bpy.data.materials.new(nm); mt.use_nodes = True; N, L = mt.node_tree.nodes, mt.node_tree.links; b = next(x for x in N if x.type == 'BSDF_PRINCIPLED'); tx = {}
-        for k in ('col', 'nrm', 'orm') if o is body else ('col',): t = N.new('ShaderNodeTexImage'); t.image = ims[k]; tx[k] = t
-        L.new(tx['col'].outputs[0], b.inputs['Base Color'])
-        if o is body: nm_ = N.new('ShaderNodeNormalMap'); L.new(tx['nrm'].outputs[0], nm_.inputs['Color']); L.new(nm_.outputs[0], b.inputs['Normal']); s = N.new('ShaderNodeSeparateColor'); L.new(tx['orm'].outputs[0], s.inputs[0]); L.new(s.outputs[1], b.inputs['Roughness']); L.new(s.outputs[2], b.inputs['Metallic'])
-        else: b.inputs['Roughness'].default_value = .56; b.inputs['Metallic'].default_value = 0
-        o.data.materials.clear(); o.data.materials.append(mt); o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons)); o.data.color_attributes.active_color = o.data.color_attributes['Tag']; o.name = 'body' if o is body else 'face'; o.data.name = o.name
-        if o is hd: m.head = o; src = o.data.uv_layers.get('src'); src and o.data.uv_layers.remove(src); 'beard' in o.data.attributes and o.data.attributes.remove(o.data.attributes['beard']); redo(m); expressions(m)
-        o.parent = rig; a = o.modifiers.new('arm', 'ARMATURE'); a.object = rig; print(name, o.name, 'triangles', tris(o)); out.append(o)
-    if hs: hs.parent = rig; a = hs.modifiers.new('arm', 'ARMATURE'); a.object = rig; hs.data.name = 'hairs'; out.append(hs)
+    out = [painted(body, name, size)]; body.name = body.data.name = 'body'
+    if hs: hs.data.name = 'hairs'; out.append(hs)
+    for o in out: o.parent = rig; a = o.modifiers.new('arm', 'ARMATURE'); a.object = rig; print(name, o.name, 'triangles', tris(o))
     return rig, out
-def redo(m):
-    f = m.face; bar = []
-    for w in m.head.data.vertices: loc, _, fi, _ = f['tree'].find_nearest(w.co); j = f['F'][fi]; d = np.array([1 / ((V(f['P'][k]) - loc).length + 1e-4) ** 2 for k in j]); bar.append((j, d / d.sum()))
-    f['bar'] = bar
+# helmets are models of their own: any man can wear any of them, and a good blow takes one off
+HELMS = {'kettle': ('plain', None, None), 'nasal': ('plain', None, None), 'great': ('plain', None, None), 'visor': ('bright', None, None), 'cap': ('worn', None, None), 'plume': ('black', 1, ((.42, .30, .07), 'plume'))}
+def helms():
+    brass = lambda: mat('brass', (.55, .38, .13), .35, 1, 'steel', (.4, .26, .08)); m = Man(hm.macro(old=.3, muscle=.8, weight=.55))
+    for k, (st, trim, crest) in HELMS.items():
+        m.parts = []; helmet(m, 'visor' if k == 'plume' else k, steel(st), brass() if trim else None, crest); o = join('helm_' + k, *m.parts); painted(o, 'helm_' + k, 768); o.name = o.data.name = 'helm_' + k; o.vertex_groups.clear(); print(k, 'triangles', tris(o))
 POSES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stands.json')
 if __name__ == '__main__':
+    if os.environ.get('HELMS'): clear(); helms(); export('helms'); sys.exit()
     for n in os.environ.get('ONLY', ','.join(k for k in MEN if k[1] != '_')).split(','):
         clear(); m = dress(n); print(n, 'layers', {p.name: tris(p) for p in m.parts} if os.environ.get('V') else len(m.parts), 'triangles', sum(tris(p) for p in m.parts))
         if os.environ.get('LOOK'): import looks; looks.shoot(m, n, OUT); continue
