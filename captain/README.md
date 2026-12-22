@@ -11,10 +11,19 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 **Switching.** X changes weapon (sword and shield, longsword, spear and shield, poleaxe), V changes view (over the shoulder, close, from the side, own eyes). Both are also buttons on the screen. The menu and the pause screen have weapon, armour, view, fight speed and impact.
 
 - `src/sim/` is the fight, with no graphics in it. `core.ts` (sides, guards, blocks, feints, combos, wounds, arrows), `brain.ts` (the duelling network: what to do, where to strike, where to guard), `squad.ts` (who fights whom, flanking, traps, rescue, fear, learning the captain's habits, orders), `battle.ts` (practice, duels, and the battle for the ford), `map.ts`, `barks.ts`.
-- `src/client/` is the 3D game (three.js): `rig.ts` (motion clips, plus live corrections so blades meet the spot they strike, shields go to the side they guard, and bodies take the jolt), `moves.ts` (the clips), `skin.ts` (what happens to a surface: cuts, soaking blood, dents, scratches, splintered shields, a bloody blade, plus faces, breathing, swinging cloth and capes), `scene.ts`, `main.ts` (controls, camera, the star, practice lessons), `talk.ts` (orders in plain words), `audio.ts` (all sound is synthesized).
-- `anim/` fits the motion clips to our skeleton. They come from the Universal Animation Library 1 and 2 by Quaternius (https://quaternius.com), released as CC0.
-- `blender/` builds every model from code. The finished models are in `assets/`, so Blender is only needed to change them.
-- `tools/` trains and measures the fighters.
+- `src/client/` is the 3D game (three.js). `poses.ts` is the pose book: every guard, blow, parry, rebound and hit reaction as key poses. `rig.ts` carries a man from pose to pose and solves them onto the skeleton (hips, spine, arms, blade, feet that stay planted until he steps); library clips do the walking, running, kneeling, falling and getting up. `lab.ts` is the animation room. `skin.ts` is what happens to a surface (cuts, blood, dents, breathing, swinging cloth, capes). `scene.ts` and `tex.ts` are the map. Then `main.ts` (controls, camera, the star, practice lessons), `talk.ts` (orders in plain words) and `audio.ts`.
+- `blender/` builds the models from code: `human.py` (a real human body fitted onto the motion library's skeleton), `army.py` (clothes and armour cut from that body, faces with blend shapes), `props.py` (weapons and scenery), `textures.py` (ground, stone, leaves, sky), `looks.py` (pictures of the soldiers). The finished files are in `assets/`, so none of this is needed to build the game.
+- `anim/extract.py` takes the motion clips, unchanged. `sound/mix.py` layers the recorded sounds.
+- `tools/` trains and measures the fighters. `motion.ts` plays every blow without graphics and measures what the eye would complain about.
+- `../.claude/agents/plain-words.md` is an agent that turns everyday feedback ("I can't feel the hit") into a technical brief.
+
+## The animation room
+
+The second tab in the game. Pick two men, a weapon and a move, and choose whether it lands, is blocked, parried or misses. Slow it down, step frame by frame, drag the timeline, turn the camera, show the skeleton and the blade's path, and switch each part of the rig on or off. It drives the same fight and the same bodies as the game.
+
+## Where things come from
+
+Everything here is public domain (CC0): bodies, faces and skin from MakeHuman; motion clips from the Universal Animation Library 1 and 2 by Quaternius; ground, stone, bark and sky from Poly Haven; oak leaves from ambientCG; sounds from OpenGameArt (credits in `sound/mix.py`).
 
 ```
 npm install
@@ -22,6 +31,7 @@ npm run build        # writes dist/index.html, one self-contained page
 npm run check        # type-check
 npm run train        # one minute of self-play, continues from assets/brain.json
 npm run arena        # whole battles without graphics, with a stand-in captain
+node dist/motion.cjs sword   # chest, wrist, feet and blade, in numbers, for one weapon
 node dist/measure.cjs # win rates of the trained brain
 ```
 

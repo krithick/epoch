@@ -1,0 +1,16 @@
+// The photographed surfaces of the map (all CC0, prepared by blender/textures.py).
+import * as THREE from 'three';
+import grass from '../../assets/tex/grass.webp'; import grass_n from '../../assets/tex/grass_n.webp'; import mud from '../../assets/tex/mud.webp'; import mud_n from '../../assets/tex/mud_n.webp'; import wall from '../../assets/tex/wall.webp'; import wall_n from '../../assets/tex/wall_n.webp'; import rock from '../../assets/tex/rock.webp'; import rock_n from '../../assets/tex/rock_n.webp'; import bark from '../../assets/tex/bark.webp'; import bark_n from '../../assets/tex/bark_n.webp'; import leaves from '../../assets/tex/leaves.webp'; import sky from '../../assets/tex/sky.webp';
+const FILES: Record<string, string> = { grass, grass_n, mud, mud_n, wall, wall_n, rock, rock_n, bark, bark_n, leaves, sky }; export type Tex = Record<string, THREE.Texture>;
+export async function loadTex(aniso: number): Promise<Tex> {
+  const L = new THREE.TextureLoader(), o: Tex = {}; await Promise.all(Object.entries(FILES).map(async ([k, f]) => { const t = await L.loadAsync(f); if (!k.endsWith('_n')) t.colorSpace = THREE.SRGBColorSpace; if (k === 'sky') { t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else if (k !== 'leaves') t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; o[k] = t; })); return o;
+}
+/** Wrap a surface round any shape from three sides at once, so that walls and rocks need no seams. `size` is how many metres one picture covers. */
+export function wrap3(m: THREE.MeshStandardMaterial, map: THREE.Texture, nrm: THREE.Texture, size: number, bump = 1, wet = 0) {
+  m.onBeforeCompile = s => {
+    s.uniforms.t3 = { value: map }; s.uniforms.n3 = { value: nrm }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wP3; varying vec3 wN3;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q=vec4(transformed,1.); vec3 nn=objectNormal;\n#ifdef USE_INSTANCING\n q=instanceMatrix*q; nn=mat3(instanceMatrix)*nn;\n#endif\n wP3=(modelMatrix*q).xyz; wN3=normalize(mat3(modelMatrix)*nn); }');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D t3,n3; varying vec3 wP3; varying vec3 wN3; vec3 w3(){ vec3 b=pow(abs(normalize(wN3)),vec3(5.)); return b/(b.x+b.y+b.z); }`)
+      .replace('#include <map_fragment>', `vec3 b3=w3(), q3=wP3/${size.toFixed(2)}; vec3 c3=texture2D(t3,q3.zy).rgb*b3.x+texture2D(t3,q3.xz).rgb*b3.y+texture2D(t3,q3.xy).rgb*b3.z; vec3 far3=texture2D(t3,q3.xy*.23+q3.zz*.17).rgb; c3*=.72+.56*dot(far3,vec3(.33))*2.; c3=mix(c3,c3*vec3(.80,.86,.62),smoothstep(.5,1.,normalize(wN3).y)*.7); c3*=1.-${wet.toFixed(2)}*smoothstep(.9,-.1,wP3.y); diffuseColor.rgb*=c3;`)
+      .replace('#include <normal_fragment_maps>', `vec3 nx=texture2D(n3,q3.zy).xyz*2.-1., ny=texture2D(n3,q3.xz).xyz*2.-1., nz=texture2D(n3,q3.xy).xyz*2.-1.; vec3 wn=normalize(wN3); vec3 d3=(vec3(0.,nx.y,nx.x)*b3.x+vec3(ny.x,0.,ny.y)*b3.y+vec3(nz.xy,0.)*b3.z)*${bump.toFixed(2)}; normal=normalize(normal+mat3(viewMatrix)*d3*(gl_FrontFacing?1.:-1.));`);
+  }; m.customProgramCacheKey = () => `wrap3-${size}-${bump}-${wet}`; return m;
+}

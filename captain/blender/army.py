@@ -98,7 +98,7 @@ def face(m, skin, beard=None, hair=None, tris_=5200, cap=9., low=1.46):
     """the visible head; `cap` leaves out what a helmet hides"""
     h = m.h; v = m.v; c = m.c; hd = m.g('head', 'neck'); keep = (hd > .55) & (c[:, 2] > low) & ~((c[:, 2] > cap) & (c[:, 1] > -.06)); F = m.F[keep]; FT = m.FT[keep]; ids, inv = np.unique(F, return_inverse=True); F = inv.reshape(F.shape); P = v[ids].copy(); push = np.zeros(len(P))
     if beard:
-        z, y, x = P[:, 2], P[:, 1], np.abs(P[:, 0]); lip = 1.578; k = np.clip((1.597 - z) / .016, 0, 1) * np.clip((z - 1.505) / .02, 0, 1) * np.clip((.045 - y) / .03, 0, 1); side = np.clip((x - .036) / .014, 0, 1) * np.clip((1.640 - z) / .02, 0, 1) * np.clip((z - 1.52) / .02, 0, 1) * np.clip((.040 - y) / .02, 0, 1); mo = np.clip(1 - (((x) / .021) ** 2 + ((z - lip) / .0085) ** 2), 0, 1) ** .3 * (y < -.06); mask = np.clip(np.maximum(k, side) - mo * 1.4, 0, 1)
+        z, y, x = P[:, 2], P[:, 1], np.abs(P[:, 0]); lip = 1.578; k = np.clip((1.600 - z) / .026, 0, 1) * np.clip((z - 1.505) / .02, 0, 1) * np.clip((.045 - y) / .03, 0, 1); side = np.clip((x - .030) / .030, 0, 1) ** .8 * np.clip((1.636 - z) / .042, 0, 1) * np.clip((z - 1.52) / .02, 0, 1) * np.clip((.040 - y) / .02, 0, 1); mo = np.clip(1 - (((x) / .021) ** 2 + ((z - lip) / .0085) ** 2), 0, 1) ** .3 * (y < -.06); mask = np.clip(np.maximum(k, side) - mo * 1.4, 0, 1)
         nz = np.array([noise.noise(V((p[0] * 150, p[1] * 150, p[2] * 45))) for p in P]); push = mask * (.0035 + beard[1] * (.5 + .7 * nz)); P += m.n[ids] * push[:, None]; m.beard = (P.copy(), mask)
     o = mesh('head', P, F.tolist()); smooth(o); uv = o.data.uv_layers.new(name='src'); uv.data.foreach_set('uv', BASE.T[FT.ravel()].ravel().astype('f')); T = BASE.T[FT.ravel()]; a, b = T.min(0), T.max(0); T2 = (T - a) / (b - a) * .985 + .0075; u2 = o.data.uv_layers.new(name='uv'); u2.data.foreach_set('uv', T2.ravel().astype('f')); o.data.uv_layers.active = u2; u2.active_render = True
     mt = bpy.data.materials.new('face'); mt.use_nodes = True; N, L = mt.node_tree.nodes, mt.node_tree.links; bs = next(n for n in N if n.type == 'BSDF_PRINCIPLED'); im = N.new('ShaderNodeTexImage'); im.image = bpy.data.images.load(f'{hm.MH}/sys/skins/{skin}'); um = N.new('ShaderNodeUVMap'); um.uv_map = 'src'; L.new(um.outputs[0], im.inputs[0]); col = im.outputs[0]
@@ -111,7 +111,7 @@ def face(m, skin, beard=None, hair=None, tris_=5200, cap=9., low=1.46):
         return [q for q in x.outputs if q.type == 'RGBA'][0]
     col = mixc(rp.outputs[0], col, (.13, .085, .055, 1))                                                            # a morning's dirt
     if beard:
-        at = o.data.attributes.new('beard', 'FLOAT', 'POINT'); at.data.foreach_set('value', mask.astype('f')); an = N.new('ShaderNodeAttribute'); an.attribute_name = 'beard'; hn = N.new('ShaderNodeTexNoise'); hn.inputs['Scale'].default_value = 1; hn.inputs['Detail'].default_value = 3; mp = N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (420, 420, 60); L.new(tc.outputs['Object'], mp.inputs[0]); L.new(mp.outputs[0], hn.inputs[0]); hr = N.new('ShaderNodeValToRGB'); hr.color_ramp.elements[0].position = .32; hr.color_ramp.elements[1].position = .68; bc = beard[0]; hr.color_ramp.elements[0].color = (*[q * .35 for q in bc], 1); hr.color_ramp.elements[1].color = (*[min(1, q * 1.5) for q in bc], 1); L.new(hn.outputs[0], hr.inputs[0]); ad = N.new('ShaderNodeMath'); ad.operation = 'MULTIPLY_ADD'; L.new(an.outputs['Fac'], ad.inputs[0]); ad.inputs[1].default_value = 1.7; ad.inputs[2].default_value = 0; m2 = N.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; L.new(ad.outputs[0], m2.inputs[0]); mr = N.new('ShaderNodeMapRange'); mr.inputs[1].default_value = .25; mr.inputs[2].default_value = .5; mr.inputs[3].default_value = .5; L.new(hn.outputs[0], mr.inputs[0]); L.new(mr.outputs[0], m2.inputs[1]); cl = N.new('ShaderNodeClamp'); L.new(m2.outputs[0], cl.inputs[0]); col = mixc(cl.outputs[0], col, hr.outputs[0])
+        at = o.data.attributes.new('beard', 'FLOAT', 'POINT'); at.data.foreach_set('value', mask.astype('f')); an = N.new('ShaderNodeAttribute'); an.attribute_name = 'beard'; hn = N.new('ShaderNodeTexNoise'); hn.inputs['Scale'].default_value = 1; hn.inputs['Detail'].default_value = 3; mp = N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (420, 420, 60); L.new(tc.outputs['Object'], mp.inputs[0]); L.new(mp.outputs[0], hn.inputs[0]); hr = N.new('ShaderNodeValToRGB'); hr.color_ramp.elements[0].position = .32; hr.color_ramp.elements[1].position = .68; bc = beard[0]; hr.color_ramp.elements[0].color = (*[q * .35 for q in bc], 1); hr.color_ramp.elements[1].color = (*[min(1, q * 1.5) for q in bc], 1); L.new(hn.outputs[0], hr.inputs[0]); ad = N.new('ShaderNodeMath'); ad.operation = 'MULTIPLY_ADD'; L.new(an.outputs['Fac'], ad.inputs[0]); ad.inputs[1].default_value = 1.35; ad.inputs[2].default_value = 0; m2 = N.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; L.new(ad.outputs[0], m2.inputs[0]); mr = N.new('ShaderNodeMapRange'); mr.inputs[1].default_value = .25; mr.inputs[2].default_value = .5; mr.inputs[3].default_value = .5; L.new(hn.outputs[0], mr.inputs[0]); L.new(mr.outputs[0], m2.inputs[1]); cl = N.new('ShaderNodeClamp'); L.new(m2.outputs[0], cl.inputs[0]); col = mixc(cl.outputs[0], col, hr.outputs[0])
     L.new(col, bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = .58; mt['orm'] = (.58, 0); o.data.materials.append(mt); W = m.W[ids]; src = BVHTree.FromPolygons([tuple(p) for p in P], [tuple(int(i) for i in f) for f in F]); m.face = dict(ids=ids, F=F, P=P, tree=src, n=m.n[ids], push=push)
     q = sum(len(p.vertices) - 2 for p in o.data.polygons)
     if q > tris_: d = o.modifiers.new('d', 'DECIMATE'); d.ratio = tris_ / q; apply(o)
@@ -179,7 +179,7 @@ def skirt(m, C, z0, z1, off, flare, folds=11, amp=.07, rows=9, n=60, swing=1., s
     o = mesh(tag, vs, f); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); solid(o, solid_, 1); P = np.array([w.co for w in o.data.vertices]); m.add(paint(o, C), legs(m, P, 1.0, .56), swing=hang(1.0, .52), plate=0.); m.layer(o); return o
 def surcoat(m, col, col2, sign, length=.52, ragged=0., thick=.013):
     T = mat('tabard', col, .95, 0, 'cloth', col2, sign); c = m.c; x = np.abs(c[:, 0]); k = torso(m, 1.0, 1.497) & (x < np.where(c[:, 2] > 1.36, .150, .20)); base = max(.012, thick); grown = m.layers_off
-    o = m.cut('surcoat', k, lambda p: grown + base, 18); rumple(o, .012, (10, 10, 6), seed=5); clear_of(m, o, .005); W0 = m.own(o); m.wear(paint(o, T), .005, W=W0); m.layer(o); s = skirt(m, T, 1.04, length, .006, .075, folds=8, amp=.085, rows=12, slit=(math.pi * 1.5 + .0, math.pi * .5), solid_=.005, tag='skirts')
+    o = m.cut('surcoat', k, lambda p: grown + base, 18); rumple(o, .012, (10, 10, 6), seed=5); clear_of(m, o, .005); W0 = m.own(o); m.wear(paint(o, T), .005, W=W0); m.layer(o); s = skirt(m, T, 1.04, length, .016, .092, folds=8, amp=.06, rows=12, slit=(math.pi * 1.5,), solid_=.005, tag='skirts')
     if ragged:
         for w in s.data.vertices:
             u = max(0, (length + .16 - w.co.z) / .16); w.co.z += u * ragged * .12 * max(0, noise.noise(V((w.co.x * 30, w.co.y * 30, 1.5))) + .2)
@@ -196,7 +196,7 @@ def gloves(m, col=(.20, .125, .07), cuff=True):
 
 # ---------- mail ----------
 def mail(m, length=.76, sleeve=.45, thick=.030, neck=True, under=False):
-    c = m.c; x = np.abs(c[:, 0]); k = torso(m, .97) | ((c[:, 2] > 1.2) & (x > .15) & (x < sleeve) & (m.g(*ARMS, 'shoulderL', 'shoulderR', 'chest') > .5) & (m.g('head', 'neck') < .3)); o = m.cut('mail', k, lambda p: thick * (1 if abs(p[0]) < .2 else .45 if under else .95 + .45 * max(0, (abs(p[0]) - .36) / .1)), 16); rumple(o, .010, (10, 12, 12), seed=9); m.wear(paint(o, MAIL()), .006); m.layer(o); skirt(m, MAIL(), 1.03, length, .004, .040, folds=10, amp=.045, rows=7, solid_=.007, tag='mailskirt')
+    c = m.c; x = np.abs(c[:, 0]); k = torso(m, .97) | ((c[:, 2] > 1.2) & (x > .15) & (x < sleeve) & (m.g(*ARMS, 'shoulderL', 'shoulderR', 'chest') > .5) & (m.g('head', 'neck') < .3)); o = m.cut('mail', k, lambda p: thick * (1 if abs(p[0]) < .2 else .45 if under else .95 + .45 * max(0, (abs(p[0]) - .36) / .1)), 16); rumple(o, .010, (10, 12, 12), seed=9); m.wear(paint(o, MAIL()), .006); m.layer(o); skirt(m, MAIL(), 1.03, length, .002, .018, folds=8, amp=.03, rows=7, solid_=.005, tag='mailskirt')
 def aventail(m, up=True, col=None):
     """the mail hood: over the head and shoulders, or pushed back round the neck"""
     M = MAIL() if col is None else mat('hood', col, .95, 0, 'cloth'); c = m.c; ax = np.abs(c[:, 0])
@@ -303,22 +303,22 @@ def steel(kind):
     return {'plain': lambda: mat('steel', (.46, .475, .50), .36, 1, 'steel', (.30, .31, .335)), 'bright': lambda: mat('steelb', (.60, .62, .65), .24, 1, 'steel', (.46, .48, .51)), 'black': lambda: mat('steelk', (.085, .085, .095), .40, 1, 'steel', (.045, .045, .05)), 'worn': lambda: mat('steelw', (.33, .33, .335), .50, 1, 'steel', (.17, .155, .14))}[kind]()
 MEN = {
  # field-worn: what an army looks like after a month on the road
- 'captain': dict(old=.30, muscle=.88, weight=.52, skin=SOBER, beard=((.085, .045, .022), .0070), hair=((.075, .040, .020), .015), coat=(.13, .10, .08), len=.62, mail=(.74, .46), tab=(RED, RED2, ('cross', BONE)), tablen=.60, arms='plain', gaunt=1, legs=1, coif='down', belt=dict(fancy=True), tris=15000),
+ 'captain': dict(old=.30, muscle=.88, weight=.52, skin=SOBER, beard=((.085, .045, .022), .0070), hair=((.075, .040, .020), .015), coat=(.13, .10, .08), len=.62, mail=(.80, .46), tab=(RED, RED2, ('cross', BONE)), tablen=.60, arms='plain', gaunt=1, legs=1, coif='down', belt=dict(fancy=True), tris=15000),
  'knight': dict(old=.3, muscle=.9, weight=.55, skin=SOBER, coat=(.13, .10, .08), len=.66, cuirass='bright', arms='bright', gaunt=1, legs=1, coif='up', helm='visor', belt=dict(pouch=False), tris=15000, bare=1),
- 'ours_sword': dict(old=.2, muscle=.8, weight=.55, skin=YOUNG, beard=((.13, .075, .035), .0045), coat=(.40, .32, .21), len=.60, mail=(.70, .47), tab=((.27, .022, .020), (.13, .010, .010), ('cross', (.52, .47, .36))), tablen=.62, coif='up', helm='nasal', belt={}, tris=11000),
+ 'ours_sword': dict(old=.2, muscle=.8, weight=.55, skin=YOUNG, beard=((.13, .075, .035), .0045), coat=(.40, .32, .21), len=.60, mail=(.78, .47), tab=((.27, .022, .020), (.13, .010, .010), ('cross', (.52, .47, .36))), tablen=.62, coif='up', helm='nasal', belt={}, tris=11000),
  'ours_light': dict(old=.45, muscle=.65, weight=.5, skin=SOBER, beard=((.16, .10, .06), .0060), coat=(.34, .055, .045), len=.56, hood=(.20, .15, .10), helm='kettle', belt={}, tris=10000),
- 'theirs_sword': dict(old=.2, muscle=.85, weight=.62, skin=SOBER, coat=(.16, .17, .19), len=.60, mail=(.70, .47), tab=(BLUE, BLUE2, ('bend', GOLD)), tablen=.58, coif='up', helm='great', belt={}, tris=10500, bare=1),
+ 'theirs_sword': dict(old=.2, muscle=.85, weight=.62, skin=SOBER, coat=(.16, .17, .19), len=.60, mail=(.78, .47), tab=(BLUE, BLUE2, ('bend', GOLD)), tablen=.58, coif='up', helm='great', belt={}, tris=10500, bare=1),
  'theirs_light': dict(old=.5, muscle=.6, weight=.45, skin=OLD, beard=((.24, .21, .18), .0050), coat=(.060, .105, .135), len=.58, arms='half', coif='up', helm='kettle', belt={}, tris=10000),
  'leader': dict(old=.3, muscle=.95, weight=.62, skin=SOBER, coat=(.05, .05, .055), len=.60, cuirass='black', arms='black', gaunt=1, legs=1, tab=((.022, .022, .026), (.010, .010, .012), ('bend', GOLD)), tablen=.60, coif='up', helm='visor', trim=1, crest=((.42, .30, .07), 'plume'), belt=dict(pouch=False, fancy=True), tris=15500, bare=1),
  # heraldic: bright colours, gilt and crests; you can tell who is who from across the field
  'b_captain': dict(old=.22, muscle=.92, weight=.5, skin=YOUNG, beard=((.22, .12, .045), .0030), hair=((.22, .12, .045), .020), coat=(.55, .48, .36), len=.66, cuirass='bright', arms='bright', gaunt=1, legs=1, tab=((.56, .025, .022), (.36, .012, .012), ('cross', (.92, .84, .62))), tablen=.56, belt=dict(fancy=True, pouch=False)),
- 'b_ours': dict(old=.1, muscle=.8, weight=.5, skin=YOUNG, coat=(.55, .46, .32), len=.60, mail=(.72, .46), tab=((.54, .025, .022), (.34, .012, .012), ('cross', (.90, .82, .60))), tablen=.58, coif='up', helm='kettle', crest=((.90, .82, .60), 'wrap'), belt={}),
- 'b_theirs': dict(old=.1, muscle=.85, weight=.6, skin=SOBER, coat=(.10, .16, .30), len=.60, mail=(.72, .46), tab=((.02, .13, .36), (.01, .07, .21), ('bend', (.90, .64, .10))), tablen=.56, coif='up', helm='great', trim=1, crest=((.90, .64, .10), 'wrap'), belt={}, bare=1),
+ 'b_ours': dict(old=.1, muscle=.8, weight=.5, skin=YOUNG, coat=(.55, .46, .32), len=.60, mail=(.80, .46), tab=((.54, .025, .022), (.34, .012, .012), ('cross', (.90, .82, .60))), tablen=.58, coif='up', helm='kettle', crest=((.90, .82, .60), 'wrap'), belt={}),
+ 'b_theirs': dict(old=.1, muscle=.85, weight=.6, skin=SOBER, coat=(.10, .16, .30), len=.60, mail=(.80, .46), tab=((.02, .13, .36), (.01, .07, .21), ('bend', (.90, .64, .10))), tablen=.56, coif='up', helm='great', trim=1, crest=((.90, .64, .10), 'wrap'), belt={}, bare=1),
  'b_leader': dict(old=.3, muscle=.95, weight=.62, skin=SOBER, coat=(.02, .10, .28), len=.62, cuirass='bright', arms='bright', gaunt=1, legs=1, tab=((.02, .13, .36), (.01, .07, .21), ('bend', (.90, .64, .10))), tablen=.54, coif='up', helm='great', trim=1, crest=((.9, .7, .2), 'horns'), belt=dict(fancy=True, pouch=False), bare=1),
  # grim: black iron, fur and torn cloth
- 'c_captain': dict(old=.55, muscle=.92, weight=.6, skin=OLD, beard=((.13, .115, .10), .0110), hair=((.11, .10, .09), .024), coat=(.07, .055, .045), len=.56, mail=(.68, .47), arms='worn', gaunt=1, legs=1, tab=((.10, .012, .012), (.045, .006, .006), ('cross', (.30, .26, .20))), tablen=.50, ragged=1., fur=(.10, .075, .055), belt=dict(fancy=False)),
+ 'c_captain': dict(old=.55, muscle=.92, weight=.6, skin=OLD, beard=((.13, .115, .10), .0110), hair=((.11, .10, .09), .024), coat=(.07, .055, .045), len=.56, mail=(.76, .47), arms='worn', gaunt=1, legs=1, tab=((.10, .012, .012), (.045, .006, .006), ('cross', (.30, .26, .20))), tablen=.50, ragged=1., fur=(.10, .075, .055), belt=dict(fancy=False)),
  'c_ours': dict(old=.4, muscle=.75, weight=.5, skin=SOBER, beard=((.09, .06, .04), .0090), coat=(.12, .085, .06), len=.52, hood=(.055, .045, .04), helm='kettle', arms='half', tab=((.10, .012, .012), (.045, .006, .006), None), tablen=.52, ragged=1., belt={}),
- 'c_theirs': dict(old=.2, muscle=.9, weight=.62, skin=SOBER, coat=(.045, .05, .055), len=.56, mail=(.66, .47), tab=((.035, .045, .050), (.015, .020, .022), None), tablen=.48, ragged=1., coif='up', helm='great', arms='half', belt={}, bare=1),
+ 'c_theirs': dict(old=.2, muscle=.9, weight=.62, skin=SOBER, coat=(.045, .05, .055), len=.56, mail=(.76, .47), tab=((.035, .045, .050), (.015, .020, .022), None), tablen=.48, ragged=1., coif='up', helm='great', arms='half', belt={}, bare=1),
  'c_leader': dict(old=.3, muscle=1., weight=.66, skin=SOBER, coat=(.03, .03, .03), len=.58, cuirass='black', arms='black', gaunt=1, legs=1, tab=((.016, .016, .018), (.006, .006, .008), None), tablen=.42, ragged=1., coif='up', helm='visor', crest=((.35, .28, .18), 'horns'), fur=(.045, .040, .038), belt=dict(pouch=False), bare=1),
 }
 def dress(name):
@@ -349,9 +349,26 @@ def skeleton(m):
     [kids.setdefault(hm.PARENT[b], []).append(b) for b in m.bones]
     for b in m.bones: e = a.edit_bones.new(b); e.head = hm.J[b]; k = [c for c in kids.get(b, []) if c[:5] not in ('thigh', 'shoul')]; e.tail = V(hm.J[k[0]]) if k else V(hm.J[b]) + (V((0, 0, .15)) if b in ('head', 'chest', 'hips') else V((.09 * (1 if b[-1] == 'L' else -1), 0, 0)) if 'hand' in b else V((0, -.08, 0))); e.roll = 0; p = hm.PARENT[b]; e.parent = a.edit_bones[p] if p else None
     bpy.ops.object.mode_set(mode='OBJECT'); return o
+def bury(m, reach=.055):
+    """Take away every face that lies right under another layer. Nobody can see it, and once the model is slimmed down it would only poke through."""
+    vs, fs, own = [], [], []
+    for k, o in enumerate(m.parts):
+        n = len(vs); vs += [v.co[:] for v in o.data.vertices]; fs += [tuple(n + i for i in f.vertices) for f in o.data.polygons]; own += [k] * len(o.data.polygons)
+    tree = BVHTree.FromPolygons(vs, fs); gone = tot = 0
+    for k, o in enumerate(m.parts):
+        if o is m.head or o.name.split('.')[0] in ('eye', 'iris', 'pupil', 'riv', 'buckle', 'hole', 'slit', 'brow', 'hair', 'plume', 'fur'): continue
+        bm = bmesh.new(); bm.from_mesh(o.data); dead = []
+        for f in bm.faces:
+            c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True
+            for d in (n, (n + t * .75).normalized(), (n - t * .75).normalized(), (n + b * .75).normalized(), (n - b * .75).normalized()):
+                h = tree.ray_cast(c + n * .0012, d, reach)
+                if h[0] is None: hid = False; break
+            if hid: dead.append(f)
+        tot += len(bm.faces); gone += len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free()
+    print('buried', gone, 'of', tot)
 def finish(m, name, size=1024):
     """one painted body, and one painted head that can change its expression"""
-    q = MEN[name]; rig = skeleton(m); hd = m.head; body = join(name, *[p for p in m.parts if p is not hd]); n = tris(body); cap = q.get('tris', 13000)
+    q = MEN[name]; rig = skeleton(m); hd = m.head; bury(m); body = join(name, *[p for p in m.parts if p is not hd]); n = tris(body); cap = q.get('tris', 13000)
     if n > cap: d = body.modifiers.new('d', 'DECIMATE'); d.ratio = cap / n; apply(body)
     out = []
     for o, nm, sz in ((body, name, size), (hd, name + '_face', 512)):

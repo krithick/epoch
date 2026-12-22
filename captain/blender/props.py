@@ -66,42 +66,64 @@ def baked(name, parts, size):
 # ---------- scenery ----------
 def stone(c=(.36, .345, .31), k=0): return mat(f'stone{k}', c, .92, 0, 'leather', tuple(x * .62 for x in c))
 def block(c, s, k): o = box('bl', (0, 0, 0), s, bevel=min(s) * .09, seg=1); o.data.transform(Matrix.Translation(V(c)) @ Matrix.Rotation(R.uniform(-.025, .025), 4, 'Z') @ Matrix.Rotation(R.uniform(-.02, .02), 4, 'Y')); return paint(o, stone(((.38, .36, .32), (.33, .32, .30), (.42, .385, .32))[k % 3], k % 3))
-def wall(L, T, H, broken=.5, arch=False):
-    parts = []; z = -1.2; row = 0; hL = L / 2
-    while z < H:
-        h = R.uniform(.30, .42); x = -hL - (0 if row % 2 else .0); first = True
-        while x < hL - .05:
-            w = R.uniform(.42, .85) * (.6 if first and row % 2 else 1); first = False; w = min(w, hL - x); 
-            if hL - x - w < .22: w = hL - x
-            c = x + w / 2; top = H * (1 - broken * (.5 + .5 * math.sin(c * 1.7 + H * 5)) * .75); ap = arch and abs(c) < 1.05 and z + h / 2 < 3.4 - .35 * c * c and z + h > 1.1
-            if z < top and not ap: parts.append(block((c, R.uniform(-.02, .02), z + h / 2), (w - .018, T * R.uniform(.96, 1.05), h - .016), R.randrange(9)))
-            x += w
-        z += h; row += 1
-    return parts
+def ragged(name, cells, T, size=.075, rough=.030, target=2600):
+    """a mass of rubble masonry: boxes of (x0, x1, z0, z1), fused, worn and uneven"""
+    ps = [box('c', ((a + b) / 2, 0, (c + d) / 2), (b - a + .004, T, d - c)) for a, b, c, d in cells]; o = join(name, *ps) if len(ps) > 1 else ps[0]; r = o.modifiers.new('r', 'REMESH'); r.mode = 'VOXEL'; r.voxel_size = size; m = o.modifiers.new('s', 'SMOOTH'); m.iterations = 2; m.factor = .4; apply(o); o.data.update(); no = [v.normal.copy() for v in o.data.vertices]
+    for v, n in zip(o.data.vertices, no): p = v.co; k = noise.noise(V((p.x * 3.1, p.y * 3.1, p.z * 5.2)) + V((T, 0, 0))) + .6 * noise.noise(V((p.x * 8, p.y * 8, p.z * 12))); v.co = p + n * rough * k
+    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = min(1, target / tris(o)); apply(o); smooth(o); e = o.modifiers.new('e', 'EDGE_SPLIT'); e.split_angle = .9; apply(o); return paint(o, mat('masonry', (.8, .8, .8), .95, 0, 'plain', (.8, .8, .8)))
+def wall(L, T, H, broken=.5, arch=False, windows=()):
+    """what is left of a wall: the courses have fallen away in steps, and lancet windows still stand in it"""
+    cells, x, w = [], -L / 2, .23; seed = R.uniform(0, 50)
+    while x < L / 2 - .02:
+        x1 = min(L / 2, x + w); c = (x + x1) / 2; top = H * (1 - broken * (.42 + .42 * math.sin(c * 1.15 + seed) + .30 * noise.noise(V((c * 1.6, seed, 0))))); top = max(.5 if H > 1.2 else .3, min(H, math.floor(top / .19) * .19 + .04 * noise.noise(V((c * 9, seed, 3))))); z = -1.0; gaps = []
+        for wx, ww, z0, z1 in windows:
+            u = abs(c - wx) / (ww / 2)
+            if u < 1: gaps.append((z0, z1 + ww * .85 * math.sqrt(max(0, 1 - u ** 1.4))))                      # a pointed arch
+        for a, b in sorted(gaps):
+            if min(a, top) > z: cells.append((x, x1, z, min(a, top)))
+            z = max(z, b)
+        if top > z + .08: cells.append((x, x1, z, top))
+        x = x1
+    out = [ragged('wall', cells, T, .075 if H > 1.2 else .06, target=3400 if L > 8 else 2300 if H > 1.2 else 1000)]
+    for wx, ww, z0, z1 in windows:                                                                         # dressed stone round the windows
+        pts = [(wx - ww / 2 - .06, z0 - .05)] + [(wx - ww / 2 - .06, z1)] + [(wx + (ww / 2 + .06) * math.copysign(1, k) * abs(k), z1 + (ww * .85 + .06) * math.sqrt(max(0, 1 - abs(k) ** 1.4))) for k in np.linspace(-1, 1, 11)] + [(wx + ww / 2 + .06, z1), (wx + ww / 2 + .06, z0 - .05)]; keep = [p for p in pts if p[1] < H * .97]
+        if len(keep) > 3: o = loft('frame', [((a, 0, b), .075, T / 2 + .035, (0, 0, 1) if i < 2 or i > len(keep) - 3 else (1, 0, 0)) for i, (a, b) in enumerate(keep)], 4, True, 2.0); [f for f in ()]; bpy.data.objects.remove(o)
+    for k in range(int(L * (1.3 if H > 1.2 else .7))):
+        s_ = R.uniform(.09, .22); sx = R.choice((-1, 1)); b = box('fallen', (0, 0, 0), (s_ * 1.7, s_ * 1.2, s_), bevel=s_ * .16, seg=1); b.data.transform(Matrix.Translation((R.uniform(-L / 2, L / 2), sx * (T / 2 + R.uniform(.05, .55)), s_ * .30)) @ Matrix.Rotation(R.uniform(0, 3), 4, 'Z') @ Matrix.Rotation(R.uniform(-.3, .3), 4, 'X')); out.append(paint(b, mat('masonry', (.8, .8, .8), .95, 0, 'plain', (.8, .8, .8))))
+    return out
 def rock(s, seed):
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1); m = bpy.data.meshes.new('rock'); bm.to_mesh(m); bm.free(); o = link(bpy.data.objects.new('rock', m))
-    for v in o.data.vertices: p = v.co.copy(); f = 1 + .34 * noise.noise(p * 1.1 + V((seed, 0, 0))) + .13 * noise.noise(p * 3.1 + V((0, seed, 0))) + .05 * noise.noise(p * 8); v.co = V((p.x * f, p.y * f * .86, max(-.5, p.z * f * .72))) * s
-    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .8; apply(o); smooth(o); return [paint(o, stone((.31, .305, .29), 5))]
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1); m = bpy.data.meshes.new('rock'); bm.to_mesh(m); bm.free(); o = link(bpy.data.objects.new('rock', m)); cuts = [(V((R.uniform(-1, 1), R.uniform(-1, 1), R.uniform(-.1, 1))).normalized(), R.uniform(.62, .86)) for _ in range(9)]
+    for v in o.data.vertices:                                                                              # split faces, then weather
+        p = v.co.copy(); [setattr(p, 'x', p.x) for _ in ()]
+        for n, d in cuts:
+            q = p.dot(n)
+            if q > d: p -= n * (q - d) * .92
+        f = 1 + .16 * noise.noise(p * 1.3 + V((seed, 0, 0))) + .07 * noise.noise(p * 3.6 + V((0, seed, 0))) + .025 * noise.noise(p * 9); v.co = V((p.x * f, p.y * f * .88, max(-.45, p.z * f * .80))) * s
+    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .34; apply(o); smooth(o); e = o.modifiers.new('e', 'EDGE_SPLIT'); e.split_angle = .75; apply(o); return [paint(o, mat('masonry', (.8, .8, .8), .95, 0, 'plain', (.8, .8, .8)))]
 def tree(seed, big):
+    """an oak: a flared bole, a few heavy limbs that fork three times, twigs of real leaves at every end"""
     r = random.Random(seed); wood, leaves = [], []
     def limb(p, d, rad, ln, depth):
-        pts = []; q = V(p); dd = V(d); n = 5
-        for j in range(n + 1): u = j / n; pts.append((q.copy(), rad * (1 - .45 * u) * (1.35 if depth == 0 and j == 0 else 1), rad * (1 - .45 * u) * (1.35 if depth == 0 and j == 0 else 1))); q += dd * ln / n; dd = (dd + V((r.uniform(-.16, .16), r.uniform(-.16, .16), r.uniform(-.02, .12)))).normalized()
-        o = loft('limb', pts, 8 if depth < 1 else 5 if depth < 2 else 3, cap=depth == 0); wood.append(o); end = pts[-1][0]
-        if depth >= 2:
-            for _ in range(3): leaves.append((end + V((r.uniform(-.6, .6), r.uniform(-.6, .6), r.uniform(-.35, .5))), r.uniform(.75, 1.2)))
+        n = [7, 5, 3, 2][depth]; sides = [10, 6, 4, 3][depth]; pts = []; q = V(p); dd = V(d).normalized()
+        for j in range(n + 1): u = j / n; flare = 1 + (1.1 * math.exp(-u * 9) if depth == 0 else 0); k = rad * (1 - .42 * u) * flare; pts.append((q.copy(), k, k)); q = q + dd * ln / n; dd = (dd + V((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.1, .75))) * [.07, .20, .24, .22][depth]).normalized()
+        o = loft('limb', pts, sides, cap=False); ul = o.data.uv_layers.new(name='UVMap'); rep = max(1, round(rad * 6.28 / .7)); acc = 0
+        for f in o.data.polygons:
+            ring_, i = divmod(f.index, sides); us = (i, i + 1, i + 1, i); vsn = (ring_, ring_, ring_ + 1, ring_ + 1)
+            for l, a, b in zip(f.loop_indices, us, vsn): ul.data[l].uv = (a / sides * rep, b / n * ln / 1.1)
+        wood.append(o); end = pts[-1][0]
+        if depth == 3: leaves.append((end, dd.copy(), r.uniform(.50, .72)))
+        if depth >= 2: [leaves.append((pts[k][0].copy(), (dd + V((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.2, .6)))).normalized(), r.uniform(.42, .62))) for k in range(1, n)]
         if depth < 3:
-            for k in range([5, 3, 2][depth]):
-                a = r.uniform(0, 6.28) if depth else k * 1.257 + r.uniform(-.3, .3); u = r.uniform(.45, 1) if depth else .5 + k * .1; b = pts[min(n, int(u * n + .5))][0]; dn = (dd * .55 + V((math.cos(a), math.sin(a), r.uniform(.12, .5)))).normalized(); limb(b, dn, rad * [.45, .5, .5][depth], ln * [.58, .62, .62][depth], depth + 1)
-    limb((0, 0, -.4), (r.uniform(-.06, .06), r.uniform(-.06, .06), 1), .21 * big, 3.7 * big, 0)
-    for o in wood: paint(o, mat('bark', (.155, .12, .085), .95, 0, 'wood', (.07, .053, .038)))
-    w = join('trunk', *wood); vs, fs, uv, nr = [], [], [], []; cen = V((0, 0, 4.4 * big))
-    for c, s in leaves:
+            m = [6, 4, 3][depth]; a0 = r.uniform(0, 6.28)
+            for k in range(m):
+                a = a0 + k * 6.283 / m + r.uniform(-.35, .35); u = (.50 + .50 * k / (m - 1)) if depth == 0 else r.uniform(.4, 1); j = min(n, int(u * n + .5)); b = pts[j][0]; up_ = r.uniform(.05, .55) if depth == 0 else r.uniform(-.1, .5); dn = (dd * [.35, .7, .8][depth] + V((math.cos(a), math.sin(a), up_))).normalized(); limb(b, dn, pts[j][1] * [.52, .60, .62][depth], ln * [.62, .60, .60][depth], depth + 1)
+    limb((0, 0, -.35), (r.uniform(-.08, .08), r.uniform(-.08, .08), 1), .24 * big, 4.1 * big, 0); w = join('trunk', *wood); paint(w, mat('bark', (.8, .8, .8), .95, 0, 'plain', (.8, .8, .8))); vs, fs, uv = [], [], []; cen = sum((c for c, _, _ in leaves), V((0, 0, 0))) / len(leaves); far = max((c - cen).length for c, _, _ in leaves)
+    for c, d, s in leaves:
         for k in range(2):
-            a = r.uniform(0, 3.14); x = V((math.cos(a), math.sin(a), r.uniform(-.25, .25))).normalized(); y = (V((0, 0, 1)) + V((r.uniform(-.5, .5), r.uniform(-.5, .5), 0))).normalized(); i = len(vs); vs += [c - x * s - y * s, c + x * s - y * s, c + x * s + y * s, c - x * s + y * s]; fs.append((i, i + 1, i + 2, i + 3)); q = r.randrange(4); ux, uy = (q % 2) * .5, (q // 2) * .5; uv += [(ux, uy), (ux + .5, uy), (ux + .5, uy + .5), (ux, uy + .5)]
-    lf = mesh('leaf', vs, fs); ul = lf.data.uv_layers.new(name='UVMap'); 
-    for l in lf.data.loops: ul.data[l.index].uv = uv[l.vertex_index]
-    lf.data.normals_split_custom_set_from_vertices([((v.co - cen).normalized() * .8 + V((0, 0, .35))).normalized() for v in lf.data.vertices]); return w, lf
+            y = (d + V((r.uniform(-.35, .35), r.uniform(-.35, .35), r.uniform(-.2, .35)))).normalized(); x = y.cross(V((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1)))).normalized(); b = c - y * s * .18; i = len(vs); vs += [b - x * s, b + x * s, b + x * s + y * s * 2, b - x * s + y * s * 2]; fs.append((i, i + 1, i + 2, i + 3)); q = r.randrange(4); ux, uy = (q % 2) * .5, (q // 2) * .5; uv += [(ux, uy), (ux + .5, uy), (ux + .5, uy + .5), (ux, uy + .5)]
+    lf = mesh('leaf', vs, fs); ul = lf.data.uv_layers.new(name='UVMap'); [setattr(ul.data[l.index], 'uv', uv[l.vertex_index]) for l in lf.data.loops]; a = lf.data.color_attributes.new(name='Color', type='BYTE_COLOR', domain='POINT')
+    for v in lf.data.vertices: e = (v.co - cen); k = min(1, e.length / far); g = .34 + .66 * k ** 1.3 * (.72 + .28 * max(-1, min(1, e.z / far * 1.6))); a.data[v.index].color_srgb = (g, g, g, 1)
+    lf.data.normals_split_custom_set_from_vertices([((v.co - cen).normalized() * .85 + V((0, 0, .30))).normalized() for v in lf.data.vertices]); return w, lf
 def cart():
     p = [box('bed', (0, 0, .62), (2.5, 1.15, .07), bevel=.01)] + [box('side', (0, s * .56, .82), (2.5, .05, .30), bevel=.01) for s in (1, -1)] + [box('end', (s * 1.24, 0, .80), (.05, 1.1, .28), bevel=.01) for s in (1, -1)] + [box('pole', (1.95, s * .36, .55), (1.6, .07, .07), bevel=.01) for s in (1, -1)]
     for s in (1, -1):
@@ -112,13 +134,16 @@ def cart():
 def barrel():
     p = [paint(loft('b', [((0, 0, 0), .27, .27), ((0, 0, .18), .325, .325), ((0, 0, .46), .35, .35), ((0, 0, .74), .325, .325), ((0, 0, .92), .27, .27)], 18), mat('planks', (.23, .155, .09), .9, 0, 'wood', (.10, .065, .038)))]
     return p + [paint(loft('h', [((0, 0, z), r, r, (0, 0, 1)), ((0, 0, z + .05), r + .003, r + .003, (0, 0, 1))], 18, False), DARK()) for z, r in ((.10, .312), (.30, .348), (.58, .348), (.78, .312))]
-def column(H): return [block((0, 0, -.6 + k * .56 + .28), (.80 if k > 0 else 1.05, .80 if k > 0 else 1.05, .55), k) for k in range(int((H + .6) / .56))] + [paint(loft('sh', [((0, 0, .5), .36, .36, (0, 0, 1)), ((0, 0, H), .33, .33, (0, 0, 1))], 14), stone())]
+def column(H):
+    M_ = mat('masonry', (.8, .8, .8), .95, 0, 'plain', (.8, .8, .8)); o = loft('col', [((0, 0, -.6), .46, .46, (0, 0, 1)), ((0, 0, .10), .46, .46, (0, 0, 1)), ((0, 0, .16), .42, .42, (0, 0, 1)), ((0, 0, .24), .43, .43, (0, 0, 1)), ((0, 0, .32), .34, .34, (0, 0, 1))] + [((.012 * math.sin(z * 9), .010 * math.cos(z * 7), z), .325 - .010 * (k % 2), .325 - .010 * (k % 2), (0, 0, 1)) for k, z in enumerate(np.arange(.42, H, .24))] + ([((0, 0, H), .34, .34, (0, 0, 1)), ((0, 0, H + .10), .44, .44, (0, 0, 1)), ((0, 0, H + .26), .47, .47, (0, 0, 1))] if H > 3 else [((.05, .03, H + .06), .24, .20, (.2, .1, 1))]), 18); dense(o, 1)
+    for v in o.data.vertices: a = math.atan2(v.co.y, v.co.x); k = 1 - .035 * (v.co.z > .4) * (v.co.z < H) * abs(math.sin(a * 5)) + .03 * noise.noise(v.co * 5); v.co.x *= k; v.co.y *= k; v.co.z += (.10 * noise.noise(V((v.co.x * 5, v.co.y * 5, H))) if v.co.z > H - .02 and H < 3 else 0)
+    smooth(o); e = o.modifiers.new('e', 'EDGE_SPLIT'); e.split_angle = .6; apply(o); return [paint(o, M_)]
 def bridge(L, W):
     p = []; n = int(L / .27)
     for k in range(n): o = box('pl', (0, 0, 0), (W * 2 + R.uniform(-.12, .12), .245, .07), bevel=.012); o.data.transform(Matrix.Translation(V((R.uniform(-.05, .05), -L / 2 + (k + .5) * L / n, R.uniform(-.012, .012)))) @ Matrix.Rotation(R.uniform(-.03, .03), 4, 'Z')); p.append(paint(o, mat('planks', (.25, .18, .11), .92, 0, 'wood', (.12, .085, .05))))
     for s in (1, -1): p.append(paint(box('beam', (s * W * .72, 0, -.13), (.2, L, .2), bevel=.02), WOOD())); p += [paint(loft('post', [((s * W * .98, y, -2.0), .085, .085), ((s * W * .98, y, .95), .07, .07)], 8), WOOD()) for y in (-L / 2 + .3, -L / 6, L / 6, L / 2 - .3)]; p.append(paint(box('rail', (s * W * .98, 0, .82), (.07, L - .3, .09), bevel=.012), WOOD()))
     return p
-def cross(): return [block((0, 0, .35), (.24, .15, 1.5), 1), block((0, 0, .78), (.62, .14, .2), 2)]
+def cross(): return [ragged('cross', [(-.12, .12, -.4, 1.12), (-.33, .33, .70, .92)], .16, .035, .012, 420)]
 def pole(): return [paint(loft('p', [((0, 0, -.6), .04, .04), ((0, 0, 3.6), .028, .028)], 8), WOOD()), paint(ball('k', (0, 0, 3.64), .055, 10, 8), BRASS()), paint(loft('bar', [((-.02, 0, 3.45), .018, .018), ((1.05, 0, 3.45), .014, .014)], 6), WOOD())]
 def fire(): return [paint(loft('log', [((math.cos(a) * .42, math.sin(a) * .42, .05), .06, .06), ((-math.cos(a) * .06, -math.sin(a) * .06, .30), .045, .045)], 7), mat('char', (.045, .036, .03), .97, 0, 'wood')) for a in (0, 1.05, 2.1, 3.14, 4.19, 5.24)] + [paint(o, stone((.25, .24, .23), 7)) for k in range(9) for o in [ball('st', (math.cos(k * .698) * .62, math.sin(k * .698) * .62, .06), (.14, .11, .10), 8, 6)]]
 def vcol(o):
@@ -140,10 +165,10 @@ if __name__ == '__main__':
         for n, f, z in (('sword', lambda: sword(), S), ('fancy', lambda: sword(1.08, True), S), ('long', longsword, S), ('knife', knife, 128), ('spear', spear, S), ('axe', poleaxe, S), ('bow', bow, S), ('arrow', arrow, 64), ('shield0', lambda: heater((.27, .022, .020), (.13, .01, .01), ('cross', (.60, .54, .42))), 512), ('shield1', lambda: heater((.030, .075, .105), (.012, .032, .048), ('bend', (.60, .47, .16))), 512)):
             ps = f(); done.append(only(ps, lambda: baked(n, ps, z)))
     else:
-        walls = [(4.8, 3.6, .35), (6, 2.4, .8), (6, 2.6, .7), (4, 4.2, .4), (10.9, 5.4, .3), (3, 4.4, .25), (3.4, 3.2, .5)]
-        jobs = [(f'wall{i}', lambda L=L, H=H, b=b, i=i: wall(L, .9, H, b, i == 4)) for i, (L, H, b) in enumerate(walls)] + [('low0', lambda: wall(5.4, .62, .95, .25)), ('low1', lambda: wall(4.8, .62, .95, .35)), ('low2', lambda: wall(4.4, .62, .95, .3)), ('rock0', lambda: rock(1, 3)), ('rock1', lambda: rock(1, 9)), ('cart', cart), ('barrel', barrel), ('col0', lambda: column(3.2)), ('col1', lambda: column(1.3)), ('col2', lambda: column(2.2)), ('bridge', lambda: bridge(11, 1.45)), ('cross', cross), ('pole', pole), ('fire', fire)]
+        walls = [(4.8, 3.9, .50), (6, 2.6, .85), (6, 3.0, .75), (4, 4.6, .55), (10.9, 5.9, .45), (3, 4.7, .45), (3.4, 3.6, .65)]
+        win = {0: [(.2, .8, 1.3, 2.2)], 3: [(0, .85, 1.4, 2.6)], 4: [(-3.1, .85, 1.5, 2.7), (0, 1.25, 1.3, 3.3), (3.1, .85, 1.5, 2.7)], 2: [(-1.2, .8, 1.2, 1.9)]}; jobs = [(f'wall{i}', lambda L=L, H=H, b=b, i=i: wall(L, .9, H, b, False, win.get(i, ()))) for i, (L, H, b) in enumerate(walls)] + [('low0', lambda: wall(5.4, .62, .95, .25)), ('low1', lambda: wall(4.8, .62, .95, .35)), ('low2', lambda: wall(4.4, .62, .95, .3)), ('rock0', lambda: rock(1, 3)), ('rock1', lambda: rock(1, 9)), ('cart', cart), ('barrel', barrel), ('col0', lambda: column(3.2)), ('col1', lambda: column(1.3)), ('col2', lambda: column(2.2)), ('bridge', lambda: bridge(11, 1.45)), ('cross', cross), ('pole', pole), ('fire', fire)]
         for n, f in jobs: ps = f(); o = join(n, *ps); done.append(only([o], lambda: vcol(o)))
-        for k in range(3): w, lf = tree(11 + k * 5, 1); w.name = f'trunk{k}'; done.append(only([w], lambda: vcol(w))); lf.name = f'leaf{k}'; done.append(lf)
+        for k in range(3): w, lf = tree((11, 23, 42)[k], 1); w.name = f'trunk{k}'; done.append(only([w], lambda: vcol(w))); lf.name = f'leaf{k}'; done.append(lf)
     for q in done: q.hide_set(False); q.hide_render = False; select(q); bpy.ops.object.shade_smooth() if part == 'weapons' else None
     keep = set(done); [bpy.data.objects.remove(q) for q in list(bpy.data.objects) if q not in keep]
     [q.data.color_attributes.remove(a) for q in done if part == 'weapons' for a in list(q.data.color_attributes)]; export(part)
