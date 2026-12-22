@@ -8,7 +8,7 @@ import { Valley, ValleyState } from './valley';
 
 /** An enemy who got away. He comes back, and he remembers. */
 export interface Veteran { name: string; kind: string; book: number[][]; met: number; scar: boolean }
-export type Mode = 'ford' | 'duel' | 'spar' | 'valley';
+export type Mode = 'ford' | 'duel' | 'spar' | 'valley' | 'ring';
 export interface Setup { seed: number; net: Float32Array; mode?: Mode; rung?: number; weapon?: string; returning?: Veteran[]; mercy?: number; level?: number; men?: string[]; valley?: ValleyState }
 /** The men you meet one at a time, each harder than the last. */
 export const LADDER: { kind: string; name: string; title: string; react: number; tempo: number; temp: number; hp: number; slow: number; says: string }[] = [
@@ -50,6 +50,7 @@ export class Battle {
     const w = this.world, mode = this.cfg.mode || 'ford', V = this.valley; if (V) { this.sweep(dt, V); return; } for (const s of this.squads) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
     for (const f of w.fighters) if (f !== w.captain) this.squads[f.side].drive(f, dt); if (this.script) this.script(dt);
     const from = w.events.length; w.step(dt); for (let k = from; k < w.events.length; k++) { const e = w.events[k]; if (e.k !== 'bark') for (const s of this.squads) s.hear(e); }
+    if (mode === 'ring') { const f = w.fighters[1]; f.morale = 1; f.fleeing = false; }                                  // the training ground: nobody wins, nobody runs
     if (mode === 'duel' && !this.over) { const f = w.fighters[1]; f.morale = 1; f.fleeing = false; if (this.cap.phase === 'down' || this.cap.phase === 'dead') { this.over = 2; this.overT = w.time; } else if (!f.up) { this.over = 1; this.overT = w.time; } }
     if (!this.over && mode === 'ford') {
       const them = w.fighters.filter(f => f.side === 1 && f.up); this.flee = them.length && them.every(f => f.fleeing) ? this.flee + dt : 0;

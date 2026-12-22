@@ -21,7 +21,29 @@
   <form id="speak" hidden><label for="say">Tell your men, in your own words</label><div><input id="say" autocomplete="off" maxlength="200" placeholder="Hob and Wat, go round by the bridge"><button id="mic" type="button" hidden>Speak</button><button type="submit">Say it</button></div><p id="sayNote"></p></form>
   <div id="touch" hidden><div id="stick"><i></i></div><button id="tA">Strike</button><button id="tB">Block</button><button id="tD">Dodge</button><button id="tS">Shove</button><button id="tF">Fury</button></div>
 </div>
-<nav id="tabs" aria-label="Pages" hidden><button id="tabPlay" aria-current="page">Play</button><button id="tabLab">Animation room</button></nav>
+<nav id="tabs" aria-label="Pages" hidden><button id="tabPlay" aria-current="page">Play</button><button id="tabRing">Battle ground</button><button id="tabLab">Animation room</button></nav>
+<section id="ring" hidden aria-label="Battle ground">
+  <div id="rgTop"><div class="row"><button id="rgFreeze"><kbd>P</kbd><span>Freeze</span></button><button id="rgStep"><kbd>.</kbd>One step</button><span id="rgSpeeds" role="group" aria-label="Speed, keys [ and ]"></span><button id="rgHide"><kbd>H</kbd><span>Hide panels</span></button></div><p id="rgNote" role="status"></p></div>
+  <div id="rgOpen"><button id="rgOpenL">Controls</button><button id="rgOpenR">His mind</button></div>
+  <div id="rgL" class="rg">
+    <label class="wide">Opponent<select id="rgWho"></select></label>
+    <h2>What he may do</h2><div id="rgDo" role="group" aria-label="What he may do"></div>
+    <h2>Make him do it now</h2><div id="rgTell"></div>
+    <label class="wide"><span>He notices you after <b id="rgEyeT"></b></span><input id="rgEye" type="range" min="0.1" max="0.7" step="0.01"></label>
+    <label class="wide"><span>Rest between attacks: <b id="rgRestT"></b></span><input id="rgRest" type="range" min="0.2" max="3" step="0.05"></label>
+    <div id="rgTicks"><label><input id="rgSafe" type="checkbox">Nobody dies</label><label><input id="rgLearn" type="checkbox">He learns you</label><label><input id="rgReach" type="checkbox">Show reach</label><label><input id="rgRings" type="checkbox">His distances</label><label><input id="rgStop" type="checkbox">Pause on a hit</label></div>
+    <h2>What happened</h2><ol id="rgLog"></ol>
+  </div>
+  <div id="rgR" class="rg">
+    <h2>His mind</h2><p id="rgSay"></p><p id="rgAge"></p>
+    <div id="rgP"></div>
+    <h2>What tipped it</h2><div id="rgWhy"></div>
+    <div class="pair"><figure><svg id="rgS1" viewBox="-78 -58 156 118" aria-hidden="true"></svg><figcaption>Where he would strike</figcaption></figure><figure><svg id="rgS2" viewBox="-78 -58 156 118" aria-hidden="true"></svg><figcaption>Where he guards</figcaption></figure></div><p id="rgCombo"></p>
+    <h2>What he sees</h2><dl><dt>He thinks you are</dt><dd id="rgSaw"></dd><dt>Really you are</dt><dd id="rgReal"></dd><dt>He sees it</dt><dd id="rgLate"></dd><dt>Distance</dt><dd id="rgDist"></dd><dt>His guard</dt><dd id="rgGuard"></dd><dt>May attack</dt><dd id="rgNext"></dd></dl>
+    <h2>What he has learned <button id="rgForget">Make him forget</button></h2><dl><dt>You strike</dt><dd id="rgB0"></dd><dt>You answer with</dt><dd id="rgB1"></dd></dl>
+  </div>
+  <canvas id="rgT" aria-label="The last four seconds"></canvas>
+</section>
 <section id="lab" hidden aria-label="Animation room">
   <div id="labSide">
     <div class="pair"><label>Attacker<select id="labA"></select></label><label>Other man<select id="labB"></select></label></div><label>Weapon<select id="labW"></select></label>

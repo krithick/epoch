@@ -170,7 +170,8 @@ export class Squad {
     const x = (c.x + t.x) / 2, z = (c.z + t.z) / 2, R = hyp(c, t) / 2 + 3.9, d = Math.hypot(f.x - x, f.z - z) || 0.1; if (d >= R) return; const k = Math.min(1, (R - d) / 1.1), ux = (f.x - x) / d, uz = (f.z - z) / d, i = f.intent; i.mx = i.mx * (1 - k) + ux * k; i.mz = i.mz * (1 - k) + uz * k; if (d < R - 1.2 && f.st > 15) i.sprint = true; if (isNaN(i.yaw)) i.yaw = Math.atan2(-ux, -uz);
   }
   private act(f: Fighter, dt: number) {
-    const w = this.w, now = w.time, i = (f.intent = idle()); i.guard = f.guardTo; if (!f.up) return; f.shotT -= dt; const foes = this.foes(); let close: Fighter | null = null, cd = 99; for (const e of foes) { const d = hyp(e, f); if (d < cd) { cd = d; close = e; } } f.hurry = this.side === 0 && (w as any).wide && cd > 13 && hyp(f, w.captain!) > 7;
+    const w = this.w, now = w.time, i = (f.intent = idle()); i.guard = f.guardTo; if (!f.up) return;
+    if (f.leash && w.captain) { const c = w.captain, d = hyp(c, f); i.yaw = Math.atan2(c.x - f.x, c.z - f.z); if (d < 4.6 || f.leash !== 'attack') { f.target = c.id; duel(this.net, f, c, w, dt, true); return; } } f.shotT -= dt; const foes = this.foes(); let close: Fighter | null = null, cd = 99; for (const e of foes) { const d = hyp(e, f); if (d < cd) { cd = d; close = e; } } f.hurry = this.side === 0 && (w as any).wide && cd > 13 && hyp(f, w.captain!) > 7;
     if (f.fleeing) { if (close && cd < 2.2 && f.st > 20) { duel(this.net, f, close, w, dt, false, DEFENCE); if (f.plan === A.back || f.plan === A.wait) { const a = this.away(f, close); this.go(f, a.x, a.z, true); } } else { const a = this.away(f, close); this.go(f, a.x, a.z, true); } return; }
     if (f.help >= 0) { this.helping(f, dt, close, cd); return; }
     if (f.archer) { this.archery(f, dt, foes, close, cd); return; }

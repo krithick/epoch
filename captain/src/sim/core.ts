@@ -47,6 +47,8 @@ export class Fighter {
   // mind
   target = -1; order: Order = { do: 'follow', t: 0 }; role = 'line'; slot = 0; token = false; plan = 0; planT = 0; planDur = 0; planZone: Zone = 1; side2 = 1; rest = 0; grace = 0; tempo = 1; eye = 0.28; eyeKey = -1; parrying = false; raisedAt = -9; guess: Zone = 1; guessKey = 0;
   react = 0.28; temp = 1; bold = 0.5; morale = 0.8; fleeing = false; why = ''; book = newBook(); path: { x: number; z: number }[] = []; pathT = -9; pathX = 0; pathZ = 0; jam = -9; jamT = -9; jamX = 0; jamZ = 0; jamS = 1; help = -1; helpT = 0; shotT = 0; dragBy = -1; met = 0; scar = false;
+  /** Set only in the training ground: what he may do, one order to carry out, and somebody listening to his thoughts. */
+  leash: '' | 'still' | 'block' | 'attack' = ''; told: { a: number; z: Zone } | null = null; tap: ((t: any) => void) | null = null;
   intent: Intent = idle(); deathless = false; rising = false; arming = false; floored = false;       // thrown on his back: he lies a moment, then has to get up
   /** Fury fills with good blows, 0 to 100; furyT is how much of it is left once let loose. `lost` is what has been cut off him, `leak` how fast he bleeds from it, `wood` what his shield can still take. */
   fury = 0; furyT = 0; lost: Part[] = []; leak = 0; wood = 100; swept: number[] = []; eager = false;
@@ -70,7 +72,7 @@ export class World {
   onCaptain: ((ctx: number, c: number) => void) | null = null;
   constructor(public map: GameMap, public rng: Rng) { this.cuts = new Rng(4711); }
   add(f: Fighter, x: number, z: number, yaw: number) { f.x = f.px = x; f.z = f.pz = z; f.yaw = yaw; this.fighters.push(f); return f; }
-  ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (!this.quiet) this.events.push({ k, id: f.id, x: f.x, z: f.z, ...more }); }
+  ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (!this.quiet) this.events.push({ k, id: f.id, x: f.x, z: f.z, T: this.time, ...more }); }
   by(id: number) { return id < 0 ? null : this.fighters.find(f => f.id === id) || null; }
   dist(a: Fighter, b: Fighter) { return Math.hypot(a.x - b.x, a.z - b.z); }
 

@@ -29,9 +29,21 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 - `tools/` trains and measures the fighters. `motion.ts` plays every blow without graphics and measures what the eye would complain about. `states.ts` does the same for everything between blows: every weapon, standing, walking, running, guarding, getting up. `seat.ts` and `blows.sh` fit hands and elbows to the poses, so weapons lie in the fist and wrists bend like wrists; run them after changing `poses.ts`.
 - `../.claude/agents/plain-words.md` is an agent that turns everyday feedback ("I can't feel the hit") into a technical brief.
 
+## The battle ground
+
+A tab in the game: one opponent, one against one, with everything he does and thinks laid open while you fight him.
+
+- **What he may do** (keys 1 to 4): stand still, only block, only attack, think for himself. Keys 5 to 0 and the buttons make him do one thing now. Sliders set how late he notices you and how long he rests between attacks.
+- **His mind:** the chance he gave each of his eleven moves, which were impossible and why, what he picked, where he would strike and guard, what he believes you are doing next to what you are really doing, and what he has learned about your habits.
+- **What tipped it** is worked out, not guessed: one thing he noticed is taken away, the same network is asked again, and the drop in the chance of his choice is shown.
+- **The strip** at the bottom shows the last four seconds: you, what he sees of you (late), what he wants, what he does.
+- **Time:** P freezes, `.` moves one step, `[` and `]` change speed. Esc frees the mouse, H hides the panels. The coloured wedge on the ground is exactly the area the rules test for a hit.
+
+The recorder sits inside `duel()` in `brain.ts` and never draws a random number, so a fight is the same with or without it. `node dist/mind.cjs` checks that, and compares the chances shown with what he then did. The page is `src/client/ring.ts`.
+
 ## The animation room
 
-The second tab in the game. Pick two men, a weapon and a move, and choose whether it lands, is blocked, parried or misses. Slow it down, step frame by frame, drag the timeline, turn the camera, show the skeleton and the blade's path, and switch each part of the rig on or off. It drives the same fight and the same bodies as the game.
+A tab in the game. Pick two men, a weapon and a move, and choose whether it lands, is blocked, parried or misses. Slow it down, step frame by frame, drag the timeline, turn the camera, show the skeleton and the blade's path, and switch each part of the rig on or off. It drives the same fight and the same bodies as the game.
 
 ## Where things come from
 
