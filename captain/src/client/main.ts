@@ -20,6 +20,8 @@ import { Gore } from './gore';
 import { Journey } from './journey';
 import { Lab } from './lab';
 import { Loose } from './loose';
+import { type Arm, Crowd } from './crowd';
+import gCrowd from '../../assets/crowd.bin';
 import { EXECS, victim, within } from '../sim/deeds';
 import { Ring } from './ring';
 import { Scraps } from './scraps';
@@ -90,6 +92,10 @@ function strung(f: Fighter, b: Body) { if (!f.archer) { if (b.nock) b.nock.visib
 function doff(f: Fighter, dir: THREE.Vector3) { const b = bodies.get(f.id); if (!b || !G.doff(b, dir)) return false; const L = faces.get(f.id)!; if (!HOODED.has(modelOf(f))) { HD.wig(b, L, models[modelOf(f)].bind); b.skinU!.stub.value.z = L.hair === 'crop' ? 0.94 : 0.9; } snd.play('helm', f.x, f.z, 1.1); return true; }
 /** And take it away, with everything that was made only for him. */
 function forget(id: number) { const b = bodies.get(id); if (!b) return; for (const i of B.world.items) if (i.from === id) i.from = -1; S.scene.remove(b.root); if (b.cape) S.scene.remove(b.cape.mesh); b.root.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { (m.material as THREE.Material).dispose(); m.customDepthMaterial?.dispose(); m.skeleton.dispose(); } }); bodies.delete(id); for (let i = barks.length - 1; i >= 0; i--) if (barks[i].f.id === id) { barks[i].e.remove(); barks.splice(i, 1); } tags.get(id)?.remove(); tags.delete(id); }
+/** The light soldiers, made ready the first time a big battle needs them. */
+let CR: Crowd | null = null; async function crowd(tell: (p: number) => Promise<void>) {
+  if (CR) return CR; const c = new Crowd(S.scene, await unzip(gCrowd)); await c.record((k: Arm) => { const f = new Fighter(9990, 0, k === 'bow' ? 'archer' : k, 'Tom', WEAPONS[k === 'bow' ? 'knife' : k], 100, 4); embody(f); const V = bodies.get(9990)!; V.root.visible = false; return { f, V, done: () => forget(9990) }; }, tell); return (CR = c);
+}
 const arrivals: Fighter[] = [];
 let warm = false, gateK = 1;
 /** Stop the world while a page is open over it. */
@@ -437,5 +443,5 @@ for (const [id, k] of [['oSpeed', 'speed'], ['oImpact', 'impact']] as const) { c
 $<HTMLInputElement>('sens').value = String(save.sens); $('sens').oninput = () => { save.sens = +$<HTMLInputElement>('sens').value; keep(); }; $<HTMLInputElement>('snd').checked = save.snd; $('snd').onchange = () => { save.snd = $<HTMLInputElement>('snd').checked; snd.mute(save.snd); keep(); };
 if (save.away.length) { $('back').hidden = false; $('back').textContent = `${save.away.map(a => a.name + (a.scar ? ', scarred' : '')).join('; ')}: back at the ford, and they remember how you fight.`; }
 document.addEventListener('visibilitychange', () => { if (document.hidden && act()) { if (ring.on) ring.freeze(true); else pause(true); } }); addEventListener('pagehide', () => { if (running && B.valley) stash(); }); void PLACES;
-(window as any).__cap = { get troubles() { return troubles; }, snd, lab, tab, lesson: lessonStart, floor, get R() { return R; }, get B() { return B; }, bodies, cam, begin, get S() { return S; }, get G() { return G; }, J, arrivals, get mode() { return mode; }, ring, get lock() { return lock; }, get zone() { return zone; }, get step() { return step; }, LESSONS, want, mouse, key, film(n: number, draw = true) { manual = true; for (let i = 0; i < n; i++) { mt += 1 / 60; blind = !draw || i < n - 1; frame(1 / 60, 1000 + mt); } }, set(o: any) { if ('zone' in o) zone = o.zone; if ('eye' in o) eye = o.eye; if ('blind' in o) blind = o.blind; if ('yaw' in o) camYaw = o.yaw; if ('pitch' in o) camPitch = o.pitch; }, state: () => ({ running, paused, ended, speaking, demo, q, scaleQ }), save, order, go(mx: number, mz: number, yaw: number, n: number, more = {}) { for (let i = 0; i < n; i++) { B.cap.intent = Object.assign(idle(), { mx, mz, yaw }, more); B.tick(1 / 60); } react(); }, run(n: number) { for (let i = 0; i < n; i++) { B.tick(1 / 60); } react(); } };   // for automated checks
+(window as any).__cap = { crowd, get CR() { return CR; }, helmOf: (look: string, name: string) => helmFor(look, name), get troubles() { return troubles; }, snd, lab, tab, lesson: lessonStart, floor, get R() { return R; }, get B() { return B; }, bodies, cam, begin, get S() { return S; }, get G() { return G; }, J, arrivals, get mode() { return mode; }, ring, get lock() { return lock; }, get zone() { return zone; }, get step() { return step; }, LESSONS, want, mouse, key, film(n: number, draw = true) { manual = true; for (let i = 0; i < n; i++) { mt += 1 / 60; blind = !draw || i < n - 1; frame(1 / 60, 1000 + mt); } }, set(o: any) { if ('zone' in o) zone = o.zone; if ('eye' in o) eye = o.eye; if ('blind' in o) blind = o.blind; if ('yaw' in o) camYaw = o.yaw; if ('pitch' in o) camPitch = o.pitch; }, state: () => ({ running, paused, ended, speaking, demo, q, scaleQ }), save, order, go(mx: number, mz: number, yaw: number, n: number, more = {}) { for (let i = 0; i < n; i++) { B.cap.intent = Object.assign(idle(), { mx, mz, yaw }, more); B.tick(1 / 60); } react(); }, run(n: number) { for (let i = 0; i < n; i++) { B.tick(1 / 60); } react(); } };   // for automated checks
 void boot();
