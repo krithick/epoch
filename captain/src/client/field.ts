@@ -42,16 +42,18 @@ export class Field {
 
   // ---------- the men ----------
   draw(alpha: number, dt: number) {
-    if (!this.on) return; const H = this.host, C = this.h.crowd(), cam = this.h.cam, p = cam.position, e = cam.matrixWorld.elements, fx = -e[8], fy = -e[9], fz = -e[10], near = this.h.low() ? 7 : 13, over = H.over; this.clock += dt; C.begin();
+    if (!this.on) return; const H = this.host, C = this.h.crowd(), cam = this.h.cam, p = cam.position, e = cam.matrixWorld.elements, fx = -e[8], fy = -e[9], fz = -e[10], near = this.h.low() ? 7 : 13, over = H.over, cap = this.h.battle().cap, lx = cap.x - p.x, lz = cap.z - p.z, ll = lx * lx + lz * lz || 1; this.clock += dt; C.begin();
     for (const m of H.men) {
       if (m.gone || (m.real && this.h.seen(m.real.id))) { m.clip = ''; continue; } const x = m.px + (m.x - m.px) * alpha, z = m.pz + (m.z - m.pz) * alpha, y = floor(x, z); let dy = m.yaw - m.pyaw; if (dy > Math.PI) dy -= 6.2832; else if (dy < -Math.PI) dy += 6.2832; const yaw = m.pyaw + dy * alpha, d = Math.hypot(x - p.x, y + 1 - p.y, z - p.z);
       let clip: string, t: number; const v = m.vx * Math.sin(yaw) + m.vz * Math.cos(yaw), sp = Math.hypot(m.vx, m.vz); if (m.dead) { clip = 'die' + m.k; t = m.t; } else if (m.act === 'atk') { clip = 'atk' + m.k; t = m.t; } else if (m.act === 'hit') { clip = 'hit' + m.k; t = m.t; } else if (m.act === 'shoot' && m.t >= 0) { clip = 'shoot'; t = m.t; }
       else { const calm = m.sees > 9 && !m.co.engaged; if (sp > 2.5) { clip = m.co.broken ? 'flee' : 'run'; m.ct += dt * sp / 3.9; } else if (sp > 0.3 && (this.moves(m) || sp > 0.7)) { clip = calm || m.kind === 'bow' ? 'walk' : 'press'; m.ct += dt * Math.max(0.5, sp) / (clip === 'walk' ? 1.45 : 1.1) * (v < -0.2 ? -1 : 1); } else { clip = over && over === m.side + 1 ? 'cheer' : m.co.order === 'wall' && m.kind !== 'bow' && m.kind !== 'axe' ? 'wall' : calm ? 'idle' : 'guard'; m.ct += dt; } t = m.ct; }
-      if (clip !== m.clip) { if (m.clip) { m.from = m.row; m.mix = 1; } m.clip = clip; if (!m.act && !m.dead) t = m.ct = m.nerve * 2.3; } if (m.mix > 0) m.mix = Math.max(0, m.mix - dt / 0.17); if ((x - p.x) * fx + (y + 1 - p.y) * fy + (z - p.z) * fz < -3 && d > 5 || d < 1.7) { m.row = this.row(C, m, clip, t); continue; }
+      if (clip !== m.clip) { if (m.clip) { m.from = m.row; m.mix = 1; } m.clip = clip; if (!m.act && !m.dead) t = m.ct = m.nerve * 2.3; } if (m.mix > 0) m.mix = Math.max(0, m.mix - dt / 0.17); if ((x - p.x) * fx + (y + 1 - p.y) * fy + (z - p.z) * fz < -3 && d > 5 || d < 1.7 || !m.side && !this.view && d < 5 && this.blocks((x - p.x) * lx + (z - p.z) * lz, (x - p.x) * lz - (z - p.z) * lx, ll)) { m.row = this.row(C, m, clip, t); continue; }
       const u = m.mix, w = u * u * (3 - 2 * u); m.row = C.put(look(m) + m.kind, m.kind as Arm, d < near ? 0 : 1, x, y, z, yaw, m.size, clip, t, m.from, w, m.variant, m.tint[0], m.tint[1], m.tint[2], m.blood);
     }
     C.end(); for (const f of this.flags) this.bear(f, dt);
   }
+  /** Does a friend stand between the camera and the captain? */
+  private blocks(along: number, across: number, ll: number) { const u = along / ll; return u > 0 && u < 0.86 && Math.abs(across) / Math.sqrt(ll) < 0.5; }
   private row(C: Crowd, m: Soldier, clip: string, t: number) { const c = C.clips[m.kind as Arm][clip] || C.clips[m.kind as Arm].guard, f = t * 30; return c.row + (c.loop ? ((f % c.n) + c.n) % c.n : Math.max(0, Math.min(c.n - 1, f))); }
   private moves(m: Soldier) { return !!m.co.to || m.co.order === 'charge' || m.co.order === 'follow' || !!m.foe; }
   /** The flag goes with whoever stands in the middle of the first rank. */

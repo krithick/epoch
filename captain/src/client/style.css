@@ -115,3 +115,5 @@ body.touch #armyOurs { width: 116px; top: 8px; gap: 3px; } body.touch #armyOurs 
 @media (orientation: portrait) { body.touch #armyBar { top: 62px; left: auto; right: 10px; transform: none; } body.touch #armyBar i { width: 16vw; } body.touch #hud.army #fieldO { top: 92px; width: calc(100vw - 148px); } body.touch #hud.army #hint { top: 300px; width: 82vw; } }
 
 .above #armyBar { top: auto; bottom: 26px; padding: 7px 14px; background: var(--dark); border-radius: 3px; }
+body.touch #hud.above #hint { top: 150px !important; } #end { background: linear-gradient(90deg, rgba(18, 15, 12, .93) 0, rgba(18, 15, 12, .86) min(860px, 74vw), rgba(18, 15, 12, .12)); }
+@media (max-width: 720px) { #end { background: rgba(18, 15, 12, .78); } }

@@ -41,6 +41,20 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 - `tools/` trains and measures the fighters. `motion.ts` plays every blow without graphics and measures what the eye would complain about. `states.ts` does the same for everything between blows: every weapon, standing, walking, running, guarding, getting up. `seat.ts` and `blows.sh` fit hands and elbows to the poses, so weapons lie in the fist and wrists bend like wrists; run them after changing `poses.ts`.
 - `../.claude/agents/plain-words.md` is an agent that turns everyday feedback ("I can't feel the hit") into a technical brief.
 
+### Besides striking
+
+`G` throws whatever is in hand (a spear stays in the man it hits), `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
+
+## Command an army
+
+Two armies on the meadow by the old road: 40, 90 or 150 men a side, in four companies (spears, swords, archers, axes). `1` to `6` are orders for everyone, `Z` chooses one company, `T` takes an order in plain words, and `C` shows the field from above, where time nearly stands still: click a company, then the ground or an enemy, or drag to draw the line it should stand in. Each win brings a bigger enemy.
+
+- **Every man is one man** (`src/sim/host.ts`): a place in the line, a foe, wounds, a nerve. Shields, a shield wall, spears against runners, flanks, height, breath and morale decide a blow; a company that has lost too many or is struck from behind runs, and may gather again. The captain's presence and his war cry hold them.
+- **The other general** follows one of three plans (a straight attack, a hook round one side, or waiting), braces his spears when he sees a charge, keeps his axes back and sends them where you are weakest. He sees the field, not your orders.
+- **Near the captain** men become full fighters with the trained brain, and go back into the crowd afterwards.
+- **Drawing them** (`src/client/crowd.ts`): `node tools/crowd.cjs` reduces the real models to about 3,900 and 1,000 triangles (`assets/crowd.bin`). When the first battle starts, a real body acts out every movement once; its bones are kept in a picture and played back by the graphics card. 300 men cost about 3.5 ms a frame on one core and about sixteen draw calls.
+- `node dist/army.cjs 6 90` fights army against army without a captain; `node dist/lead.cjs 6 90 0.5 led` puts a stand-in captain in command.
+
 ## The battle ground
 
 A tab in the game: one to eight opponents, with everything they do and think laid open while you fight them. The panel follows the man you face.
