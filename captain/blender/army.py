@@ -408,14 +408,16 @@ def bury(m, reach=.045):
     vs, fs, own = [], [], []
     for k, o in enumerate(m.parts):
         n = len(vs); vs += [v.co[:] for v in o.data.vertices]; fs += [tuple(n + i for i in f.vertices) for f in o.data.polygons]; own += [k] * len(o.data.polygons)
-    cover = {'coat', 'skirt', 'mail', 'mailskirt', 'surcoat', 'skirts', 'cuirass', 'boot', 'foot', 'rere', 'vam', 'cuisse', 'greave', 'coif', 'h', 'glove'}; tree = BVHTree.FromPolygons(vs, [f for f, k in zip(fs, own) if m.parts[k].name.split('.')[0] in cover]); gone = tot = 0
+    cover = {'coat', 'mail', 'surcoat', 'cuirass', 'boot', 'foot', 'rere', 'vam', 'cuisse', 'greave', 'coif', 'h', 'glove'}; pick = lambda names: BVHTree.FromPolygons(vs, [f for f, k in zip(fs, own) if m.parts[k].name.split('.')[0] in names]); tree = pick(cover); sleeve = pick({'coat', 'mail'})
+    def bends(c): ax = abs(c.x); return c.z > 1.18 and (.12 < ax < .34 or .39 < ax < .55) or c.z > 1.42 and ax < .22 or .42 < c.z < .64      # shoulders, elbows, neck, knees: what lies on top slides away when they move
+    gone = tot = 0
     for k, o in enumerate(m.parts):
         if o is m.head or o.name.split('.')[0] in ('eye', 'iris', 'pupil', 'riv', 'buckle', 'hole', 'slit', 'brow', 'hair', 'plume', 'fur', 'skirts', 'surcoat', 'belt', 'pouch', 'scab', 'loc', 'paul', 'cop', 'fan', 'lam', 'knee', 'wing'): continue
         bm = bmesh.new(); bm.from_mesh(o.data); dead = []
         for f in bm.faces:
-            c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True
+            c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True; T = sleeve if bends(c) else tree
             for d in (n, (n + t * .75).normalized(), (n - t * .75).normalized(), (n + b * .75).normalized(), (n - b * .75).normalized()):
-                h = tree.ray_cast(c + n * .0012, d, reach)
+                h = T.ray_cast(c + n * .0012, d, reach)
                 if h[0] is None: hid = False; break
             if hid: dead.append(f)
         tot += len(bm.faces); gone += len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free()

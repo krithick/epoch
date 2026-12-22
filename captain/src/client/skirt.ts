@@ -14,17 +14,17 @@ export class Skirt {
   }
   root(i: number, H: V3, Q: THREE.Quaternion, S: number, o: V3) { return o.copy(this.rest[`sk${i}0`]).sub(this.hips).multiplyScalar(S).applyQuaternion(Q).add(H); }
   /** H and Q: the hips in the world. */
-  step(dt: number, H: V3, Q: THREE.Quaternion, S: number, rods: Rod[], ground: number, wind: number) {
-    const { p, o, a, b, c, d } = this, n = Math.max(1, Math.min(4, Math.ceil(dt / 0.009))), h = Math.min(0.04, dt) / n; this.t += dt; const target = (k: number, out: V3) => out.copy(this.home[k]).multiplyScalar(S).applyQuaternion(Q).add(H);
+  step(dt: number, H: V3, Q: THREE.Quaternion, S: number, rods: Rod[], ground: number, wind: number, far = false) {
+    const { p, o, a, b, c, d } = this, n = far ? 1 : Math.max(1, Math.min(3, Math.ceil(dt / 0.0125))), rounds = far ? 1 : 3, h = Math.min(0.04, dt) / n; this.t += dt; const target = (k: number, out: V3) => out.copy(this.home[k]).multiplyScalar(S).applyQuaternion(Q).add(H);
     if (!this.on || p[1].distanceTo(H) > 1.6) { for (let k = 0; k < p.length; k++) { target(k, p[k]); o[k].copy(p[k]); } this.on = true; this.fresh = 0.3; } if (h <= 0) return; this.fresh = Math.max(0, this.fresh - dt);
     for (let k = 0; k < p.length; k++) this.out[k].copy(this.home[k]).setY(0).normalize().applyQuaternion(Q);
     for (let s = 0; s < n; s++) {
       for (let k = 0; k < p.length; k++) { const q = p[k], j = k % LINKS; a.copy(q).sub(o[k]).multiplyScalar(0.965); const l = a.length(); if (l > 0.09) a.multiplyScalar(0.09 / l); o[k].copy(q); q.add(a); q.y -= 9.8 * h * h; const g = wind * (0.5 + 0.5 * Math.sin(this.t * 2.1 + q.x * 2.3 + q.z * 1.7)) * (j + 1) * 0.12; q.x += g * h * h * 4; target(k, b); q.lerp(b, (j === 0 ? 0.11 : j === 1 ? 0.05 : 0.028) * (this.fresh > 0 ? 3 : 1)); }
-      for (let it = 0; it < 3; it++) {
+      for (let it = 0; it < rounds; it++) {
         for (let i = 0; i < RING; i++) for (let j = 0; j < LINKS; j++) {                                   // links keep their length; neighbours neither tear apart nor cross
           const k = i * LINKS + j, q = p[k], up = j ? p[k - 1] : this.root(i, H, Q, S, c); a.copy(q).sub(up); const l = a.length() || 1e-5; q.copy(up).addScaledVector(a, this.len[k] * S / l); if (i === 7) continue; const m = ((i + 1) % RING) * LINKS + j, r = p[m]; a.copy(r).sub(q); const g = a.length() || 1e-5, G = this.gapLen[k] * S, w = g > G * 1.35 ? (g - G * 1.35) / g : g < G * 0.55 ? (g - G * 0.55) / g : 0; if (w) { q.addScaledVector(a, w * 0.5); r.addScaledVector(a, -w * 0.5); }
         }
-        for (const R of rods) { d.copy(R.b).sub(R.a); const L = d.lengthSq() || 1e-6; for (let k = 0; k < p.length; k++) for (const f of k % LINKS ? MID2 : END) { const q = p[k]; if (f < 1) b.copy(p[k - 1]).lerp(q, f); else b.copy(q); const u = clamp(a.copy(b).sub(R.a).dot(d) / L), rad = (R.ra + (R.rb - R.ra) * u) * S; c.copy(R.a).addScaledVector(d, u); a.copy(b).sub(c); let dist = a.length(); const away = this.out[k]; if (a.dot(away) < 0 && dist < rad * 1.6) { a.addScaledVector(away, -a.dot(away) + rad * 0.4); dist = 0; a.normalize().multiplyScalar(1e-3); } if (dist < rad) { const m = a.length() || 1e-5; b.copy(c).addScaledVector(a, rad / m); if (f < 1) { b.sub(c.copy(p[k - 1]).lerp(q, f)); q.add(b); p[k - 1].addScaledVector(b, 0.6); } else q.copy(b); } } }
+        for (const R of rods) { d.copy(R.b).sub(R.a); const L = d.lengthSq() || 1e-6, hi = Math.max(R.a.y, R.b.y) + 0.16 * S, lo = Math.min(R.a.y, R.b.y) - 0.16 * S; for (let k = 0; k < p.length; k++) if (p[k].y < hi && (p[k].y > lo || (k % LINKS && p[k - 1].y > lo))) for (const f of k % LINKS ? MID2 : END) { const q = p[k]; if (f < 1) b.copy(p[k - 1]).lerp(q, f); else b.copy(q); const u = clamp(a.copy(b).sub(R.a).dot(d) / L), rad = (R.ra + (R.rb - R.ra) * u) * S; c.copy(R.a).addScaledVector(d, u); a.copy(b).sub(c); let dist = a.length(); const away = this.out[k]; if (a.dot(away) < 0 && dist < rad * 1.6) { a.addScaledVector(away, -a.dot(away) + rad * 0.4); dist = 0; a.normalize().multiplyScalar(1e-3); } if (dist < rad) { const m = a.length() || 1e-5; b.copy(c).addScaledVector(a, rad / m); if (f < 1) { b.sub(c.copy(p[k - 1]).lerp(q, f)); q.add(b); p[k - 1].addScaledVector(b, 0.6); } else q.copy(b); } } }
         for (const q of p) if (q.y < ground + 0.02) q.y = ground + 0.02;
       }
     }
