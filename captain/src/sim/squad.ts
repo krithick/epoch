@@ -1,6 +1,6 @@
 // The squad mind: who fights whom, who goes round the back, who drags the wounded out, when to bait, when to run,
 // and what the enemy learns about the captain. Both sides use this same code.
-import { ANGLE, CHOICES, CONTEXTS, Choice, Fighter, Order, World, idle, newBook } from './core';
+import { ANGLE, Fighter, Order, World, idle } from './core';
 import { A, duel } from './brain';
 import { BRIDGE, EDGE, PLACES } from './map';
 import { LINES } from './barks';
@@ -12,7 +12,7 @@ const DEFENCE = (a: number) => a === A.wait || a === A.back || a === A.left || a
 
 export class Squad {
   thinkT = 0; tactic = 'guard'; tacticT = 0; heading = 0; anchor: P = { x: 0, z: 0 }; alarmed = false; syncT = 0; syncOn = 0; ambush: P | null = null; baitId = -1; lessons: Lesson[] = []; pending: (Lesson & { at: number })[] = [];
-  private said: Record<string, number> = {}; private lastSay = -9; private queue: { at: number; id: number; kind: string; v: any }[] = []; lost = 0; maxTokens = 2; mercy = 0.5; lastTogether = 0; passive = 0;
+  private said: Record<string, number> = {}; private lastSay = -9; private queue: { at: number; id: number; kind: string; v: any }[] = []; lost = 0; maxTokens = 1; mercy = 0.5; lastTogether = 0; passive = 0;
   constructor(public side: 0 | 1, public w: World, public net: Float32Array) {}
   get foe(): Squad { return (this.w as any).squads[1 - this.side]; }
   men() { return this.w.fighters.filter(f => f.side === this.side && f.up); }
@@ -30,10 +30,10 @@ export class Squad {
 
   // ---------- learning the captain ----------
   /** Called when the captain does something. Every enemy who can see it remembers it. */
-  witness(ctx: number, c: Choice) {
+  witness(ctx: number, c: number) {
     const cap = this.w.captain!, w = this.w; for (const f of this.men()) {
-      if (hyp(f, cap) > 13 || !w.map.sight(f.x, f.z, cap.x, cap.z)) continue; const row = f.book[ctx]; for (let k = 0; k < 5; k++) row[k] *= 0.95; row[c]++; f.seenN++;
-      const n = row.reduce((a, b) => a + b, 0), p = row[c] / n; if (n < 4.4 || p < 0.56 || this.lessons.some(l => l.ctx === ctx && l.choice === c) || this.pending.length) continue;
+      if (hyp(f, cap) > 13 || !w.map.sight(f.x, f.z, cap.x, cap.z)) continue; const row = f.book[ctx]; for (let k = 0; k < 4; k++) row[k] *= 0.95; row[c]++;
+      const n = row.reduce((a, b) => a + b, 0), p = row[c] / n; if (n < 4.4 || p < (ctx ? 0.7 : 0.54) || this.lessons.some(l => l.ctx === ctx && l.choice === c) || this.pending.length) continue;
       this.pending.push({ ctx, choice: c, by: f.name, id: f.id, at: w.time + 0.9 });
     }
   }
@@ -41,7 +41,7 @@ export class Squad {
     const now = this.w.time; for (const l of this.pending.splice(0)) {
       if (now < l.at) { this.pending.push(l); continue; } const f = this.w.by(l.id); if (!f || !f.up) { this.w.ev('lessonLost', f || { id: l.id, x: 0, z: 0 }, { by: l.by }); continue; }
       this.lessons = this.lessons.filter(o => o.ctx !== l.ctx); this.lessons.push(l); this.say(f, `L${l.ctx}${l.choice}`, {}, 1, true); this.w.ev('lesson', f, { ctx: l.ctx, choice: l.choice, by: l.by });
-      for (const o of this.men()) if (o !== f && hyp(o, f) < 24) for (let k = 0; k < 5; k++) o.book[l.ctx][k] = Math.max(o.book[l.ctx][k], f.book[l.ctx][k]);
+      for (const o of this.men()) if (o !== f && hyp(o, f) < 24) for (let k = 0; k < 4; k++) o.book[l.ctx][k] = Math.max(o.book[l.ctx][k], f.book[l.ctx][k]);
     }
   }
 
@@ -107,7 +107,7 @@ export class Squad {
     for (const m of list) {
       const o = m.order; let best: Fighter | null = null, bs = -6; if (m.role === 'bait') { m.target = -1; continue; }
       for (const e of foes) {
-        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? 4 : 3)) continue;
+        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? (this.maxTokens > 1 || foes.length === 1 ? 3 : 2) : 2)) continue;
         if (this.side === 0) {
           const lead = cap && cap.up ? cap : m, threatensCap = cap && e.target === cap.id && hyp(e, cap) < 4.5; if (threatensCap) s += 0.7;
           if (o.do === 'follow' && !(d < 4.5 || hyp(e, lead) < 7.5)) continue; if (o.do === 'hold' && !(d < 3.6 || Math.hypot(e.x - o.x!, e.z - o.z!) < 5.5)) continue; if (o.do === 'back' && d > 3) continue;
@@ -123,7 +123,7 @@ export class Squad {
     // round each opponent: one man in front holds his attention, the others work round to his back
     this.w.fighters.forEach(e => {
       if (e.side === this.side || !e.up) return; const on = list.filter(m => m.target === e.id && hyp(m, e) < 6); if (!on.length) return;
-      const off = (m: Fighter) => ANGLE(Math.atan2(m.x - e.x, m.z - e.z) - e.yaw); on.sort((a, b) => Math.abs(off(a)) - Math.abs(off(b))); const busy = e.phase === 'act' || e.phase === 'rec' || e.phase === 'stagger' || (e.phase === 'wind' && e.move === 'heavy'), max = e.kind === 'captain' ? this.maxTokens : 2; let tok = 0;
+      const off = (m: Fighter) => ANGLE(Math.atan2(m.x - e.x, m.z - e.z) - e.yaw); on.sort((a, b) => Math.abs(off(a)) - Math.abs(off(b))); const busy = e.phase === 'act' || e.phase === 'rec' || e.phase === 'stagger' || (e.phase === 'wind' && e.move === 'power'), max = e.kind === 'captain' ? this.maxTokens : 2; let tok = 0;
       const canAsk = e.target !== on[0].id;
       on.forEach((m, k) => { const a = off(m); if (k === 0) { m.slot = 0; m.token = true; tok++; if (m.role !== 'cover') m.role = 'front'; return; } const s = k === 1 ? Math.sign(a) || 1 : -(Math.sign(off(on[1])) || 1); m.slot = s * (k > 2 ? Math.PI : 2.1); const was = m.role; if (m.role !== 'cover') m.role = 'flanker'; if (was === 'front' || was === 'line') { if (e.kind === 'captain') this.say(m, 'flanker', {}, 11); } m.token = (Math.abs(a) > 1.25 || busy || now < this.syncOn || canAsk) && tok < max + (now < this.syncOn ? 1 : 0); if (m.token) tok++; });
       if (on.length > 1 && e.kind === 'captain' && now - this.lastTogether > 6 && w.rng.chance(0.12)) { this.lastTogether = now; this.syncOn = now + 1; this.say(on[0], 'together', {}, 8); w.ev('together', on[0]); }
@@ -142,17 +142,17 @@ export class Squad {
 
   // ---------- acting (every tick) ----------
   drive(f: Fighter, dt: number) {
-    const w = this.w, now = w.time, i = (f.intent = idle()); if (!f.up) return; f.shotT -= dt; const foes = this.foes(); let close: Fighter | null = null, cd = 99; for (const e of foes) { const d = hyp(e, f); if (d < cd) { cd = d; close = e; } }
+    const w = this.w, now = w.time, i = (f.intent = idle()); i.guard = f.guardTo; if (!f.up) return; f.shotT -= dt; const foes = this.foes(); let close: Fighter | null = null, cd = 99; for (const e of foes) { const d = hyp(e, f); if (d < cd) { cd = d; close = e; } }
     if (f.fleeing) { if (close && cd < 2.2 && f.st > 20) { duel(this.net, f, close, w, dt, false, DEFENCE); if (f.plan === A.back || f.plan === A.wait) this.go(f, f.x, this.side ? EDGE : -EDGE, true); } else this.go(f, Math.max(-20, Math.min(20, f.x)), this.side ? EDGE : -EDGE, true); return; }
     if (f.help >= 0) { this.helping(f, dt, close, cd); return; }
     if (f.archer) { this.archery(f, dt, foes, close, cd); return; }
     if (f.role === 'cover') { const h = w.by(f.slot); if (!h || h.help < 0) f.role = 'line'; else if (cd > 4.5) { const t = close || { x: h.x, z: h.z + (this.side ? -3 : 3) }, d = hyp(t, h) || 1; this.go(f, h.x + (t.x - h.x) / d * 1.8, h.z + (t.z - h.z) / d * 1.8, false); if (close) i.yaw = Math.atan2(close.x - f.x, close.z - f.z); f.why = `is covering ${h.name}`; return; } }
     const t = w.by(f.target); if (t && t.up) {
       const d = hyp(t, f); if (d < 4.6 && w.map.clear(f.x, f.z, t.x, t.z)) {
-        const s = t.seen(now, f.react), atMe = s.phase === 'wind' && Math.abs(ANGLE(Math.atan2(f.x - t.x, f.z - t.z) - t.yaw)) < 0.8;
+        const s = t.seen(now, f.eye), atMe = s.phase === 'wind' && Math.abs(ANGLE(Math.atan2(f.x - t.x, f.z - t.z) - t.yaw)) < 0.8;
         if (f.token) { this.fight(f, t, dt); f.why = f.role === 'flanker' ? `strikes while ${who(t)} looks the other way` : `is fighting ${who(t)}`; }
-        else if (atMe && d < t.w.light.reach + 1) { duel(this.net, f, t, w, dt, false, DEFENCE); f.why = `sees the blow coming and defends`; }
-        else { this.orbit(f, t, d); this.reflex(f); f.why = `is circling to get behind ${who(t)}`; }
+        else if (atMe && d < t.w.reach + 1) { duel(this.net, f, t, w, dt, false, DEFENCE); f.why = `sees the blow coming and defends`; }
+        else { this.orbit(f, t, d); f.why = `is circling to get behind ${who(t)}`; }
         return;
       }
       this.go(f, t.x, t.z, d > 6); f.why = `is going for ${who(t)}`; if (d < 9) i.yaw = Math.atan2(t.x - f.x, t.z - f.z); return;
@@ -160,25 +160,13 @@ export class Squad {
     if (close && cd < 2.8) { f.target = close.id; this.fight(f, close, dt); return; }
     const p = this.post(f, foes); if (p) { this.go(f, p.x, p.z, p.run); if (hyp(f, p) < 0.8) { i.mx = i.mz = 0; i.yaw = p.yaw; } if (close && cd < 14 && hyp(f, p) < 3) i.yaw = Math.atan2(close.x - f.x, close.z - f.z); if (p.guard && close && cd < 20) i.block = f.w.shield && foes.some(e => e.archer) && hyp(f, p) < 1.2; }
   }
-  /** Trade blows, but breathe between them: a man does not swing every instant he could, and that is what makes a fight readable. */
+  /** Fight one man. Against the captain only one enemy strikes at a time, unless they have just agreed to strike together. */
   private fight(f: Fighter, t: Fighter, dt: number) {
-    const w = this.w, now = w.time, open = t.phase === 'stagger' || (t.phase === 'rec' && t.move === 'heavy'), cap = t === w.captain, wait = cap && now < this.gap && !open; duel(this.net, f, t, w, dt, (now >= f.rest || open) && !wait);
-    this.reflex(f);
-    if (f.intent.light || f.intent.heavy || f.intent.shove) { const again = w.rng.chance(f.kind === "leader" ? 0.45 : 0.22); f.rest = now + (again ? 0.4 : w.rng.range(1.9, 3.7) * (f.kind === 'leader' || f.met ? 0.7 : 1) * (now < this.syncOn ? 0.5 : 1)); if (cap) this.gap = now + (now < this.syncOn ? 0.12 : this.maxTokens > 2 ? 0.45 : 0.7); }
+    const w = this.w, now = w.time, cap = t === w.captain, open = t.phase === 'stagger' || now < f.riposte, mine = f.token || this.side === 0; duel(this.net, f, t, w, dt, mine && (!cap || now >= this.gap || this.gapBy === f.id || open)); const i = f.intent; if (cap && (i.strike || i.power || i.shove)) { this.gapBy = f.id; this.gap = now + (now < this.syncOn ? 0.35 : i.power ? 1.5 : 1.05); }
   }
-  private gap = 0;
-  /** See a blow coming from the front and get the shield up, or not: decided once per blow. Knowing the captain's habits makes it more likely. */
-  private reflex(f: Fighter) {
-    const w = this.w, now = w.time, i = f.intent; if (f.phase !== 'free' || i.dodge) return;
-    for (const e of w.fighters) {
-      if (e.side === f.side || (e.phase !== 'wind' && e.phase !== 'act') || e.move === 'shot' || e.move === 'shove' || hyp(e, f) > e.spec().reach + 0.9) continue; const s = e.seen(now, f.react); if (s.phase !== 'wind' && s.phase !== 'act') continue;
-      const dir = Math.atan2(e.x - f.x, e.z - f.z); if (Math.abs(ANGLE(Math.atan2(f.x - e.x, f.z - e.z) - e.yaw)) > 0.9 || Math.abs(ANGLE(dir - f.yaw)) > 1.5) continue; const key = e.id * 1e4 + Math.round(e.t0 * 100) % 1e4;
-      if (f.guardKey !== key) { f.guardKey = key; let p = (f.w.shield ? 0.74 : f.w.two ? 0.5 : 0.3) + (f.kind === 'leader' ? 0.1 : 0) - (1 - f.st / 100) * 0.35; if (e === w.captain) { const row = f.book[w.context(e)], n = row.reduce((a, b) => a + b, 0), k = e.move === 'heavy' ? 1 : 0; p = p * 0.62 + (n > 4 ? Math.max(0, row[k] / n - 0.3) * 0.7 : 0); } f.guardOn = w.rng.chance(p); }
-      if (f.guardOn) { i.block = true; i.light = i.heavy = i.shove = false; i.yaw = dir; return; }
-    }
-  }
+  private gap = 0; private gapBy = -1;
   private orbit(f: Fighter, t: Fighter, d: number) {
-    const i = f.intent, now = Math.atan2(f.x - t.x, f.z - t.z), want = t.yaw + f.slot, da = ANGLE(want - now), R = 2.9, s = Math.sign(da), k = Math.min(1, Math.abs(da) * 1.6), ux = (f.x - t.x) / d, uz = (f.z - t.z) / d; i.mx = uz * s * k + ux * (R - d) * 0.8; i.mz = -ux * s * k + uz * (R - d) * 0.8; i.yaw = Math.atan2(-ux, -uz); i.block = f.w.shield && d < 3 && Math.abs(da) < 0.3; if (Math.abs(da) > 1) i.sprint = true;
+    const i = f.intent, now = Math.atan2(f.x - t.x, f.z - t.z), want = t.yaw + f.slot, da = ANGLE(want - now), R = t === this.w.captain ? 3.5 : 3, s = Math.sign(da), k = Math.min(1, Math.abs(da) * 1.6), ux = (f.x - t.x) / d, uz = (f.z - t.z) / d; i.mx = uz * s * k + ux * (R - d) * 0.8; i.mz = -ux * s * k + uz * (R - d) * 0.8; i.yaw = Math.atan2(-ux, -uz); i.block = f.w.shield && d < 3 && Math.abs(da) < 0.3; if (Math.abs(da) > 1) i.sprint = true;
   }
   /** Where a man with nobody to fight should stand. */
   private post(f: Fighter, foes: Fighter[]): (P & { yaw: number; run: boolean; guard?: boolean }) | null {
@@ -224,7 +212,7 @@ export class Squad {
   /** A man tied up by a comrade lives, but is out of the fight. Only the captain can put him back on his feet to fight on; and the captain always gets up. */
   lift(d: Fighter, by: Fighter) {
     const w = this.w; if (d !== w.captain && by !== w.captain) { d.set('out', 9, w.time); d.rescued = true; w.ev('saved', d, { by: by.id }); this.say(by, 'saved', { who: d.name }, 4, true); return; }
-    d.hp = d.maxHp * (d === w.captain ? 0.6 : 0.45); if (d === w.captain) d.rest = w.time + 2.5; d.st = 70; d.rescued = true; d.set('free', 0, w.time); d.morale = 0.85; d.fleeing = false; w.ev('up', d, { by: by.id }); if (d === w.captain) this.say(by, 'capup', {}, 1, true); else { this.later(0.8, d, 'thanks'); for (const m of this.men()) m.morale = Math.min(1, m.morale + 0.05); }
+    d.hp = d.maxHp * (d === w.captain ? 0.6 : 0.45); if (d === w.captain) d.grace = w.time + 2.5; d.st = 70; d.rescued = true; d.set('stagger', 1.25, w.time); d.rising = true; d.morale = 0.85; d.fleeing = false; w.ev('up', d, { by: by.id }); if (d === w.captain) this.say(by, 'capup', {}, 1, true); else { this.later(0.8, d, 'thanks'); for (const m of this.men()) m.morale = Math.min(1, m.morale + 0.05); }
   }
   go(f: Fighter, x: number, z: number, run: boolean) {
     const w = this.w, now = w.time, i = f.intent; if (!f.path.length || now - f.pathT > 0.8 + (f.id % 5) * 0.1 || Math.hypot(x - f.pathX, z - f.pathZ) > 2.5) { f.path = w.map.path(f.x, f.z, x, z); f.pathT = now; f.pathX = x; f.pathZ = z; }
@@ -236,7 +224,7 @@ export class Squad {
     const w = this.w, v = w.by(e.id); if (!v) return; const mine = v.side === this.side;
     if ((e.k === 'down' || e.k === 'die') && mine) { this.lost++; if (v !== w.captain) { const big = v.kind === 'leader'; for (const f of this.men()) if (hyp(f, v) < 12) f.morale -= big ? 0.14 : 0.03; this.later(0.4, this.near(v, v), big ? 'leaddead' : 'down', { who: v.name }); if (e.k === 'die' && !big) this.later(2, this.near(v, v), 'grief', { who: v.name }); } else for (const f of this.men()) f.morale -= 0.1; }
     if ((e.k === 'down' || e.k === 'die') && !mine && e.by >= 0 && w.by(e.by)?.kind === 'captain' && w.rng.chance(0.5)) this.later(0.7, this.near(v), 'cheer'); if (!mine && (e.k === 'down' || e.k === 'die')) for (const f of this.men()) if (hyp(f, v) < 12) f.morale += 0.03;
-    if (e.k === 'parry' && !mine && v === w.captain) for (const f of this.men()) if (hyp(f, v) < 8) f.morale -= 0.02;
+    if (e.k === 'perfect' && !mine && v === w.captain) for (const f of this.men()) if (hyp(f, v) < 8) f.morale -= 0.02;
     if (e.k === 'murder') { this.mercy = mine ? Math.max(0, this.mercy - 0.35) : this.mercy; if (mine) for (const f of this.men()) f.morale += 0.05; }
     if (e.k === 'hit' && mine && v !== w.captain && v.up && w.rng.chance(0.25)) this.say(v, 'hurt', {}, 9);
   }
@@ -247,4 +235,3 @@ const who = (t: Fighter) => t.kind === 'captain' ? 'you' : t.name;
 const WEDGE: [number, number][] = [[-1.9, 0.5], [1.9, 0.5], [-3.3, 0.1], [3.3, 0.1], [-4.7, -0.5], [4.7, -0.5], [-2.8, -1.7], [2.8, -1.7], [-4.2, -2.6], [4.2, -2.6], [-5.8, -1.8]];
 const CLOSE: [number, number][] = [[-1.2, 0.8], [1.2, 0.8], [-1.6, -0.6], [1.6, -0.6], [0, 1.7], [-2.6, 0.2], [2.6, 0.2], [-2.6, -1.6], [2.6, -1.6], [-3.6, -0.6], [3.6, -0.6]];
 const GUARD: [number, number][] = [[-1.4, 6], [1.6, 6.2], [-4.6, 7.4], [5.2, 7], [0.4, 9], [-7, 11.4], [8.6, 9.4], [2, 12.4], [-2.6, 11], [4.4, 11.6], [0.6, 16], [3, 16.6]];
-export { CHOICES, CONTEXTS, newBook };

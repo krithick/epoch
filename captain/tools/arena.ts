@@ -1,22 +1,20 @@
-// Whole fights at the ford with a stand-in captain, to see that the squad behaviour really happens.
+// Whole fights at the ford with a stand-in captain, to see that the squad behaviour really happens, and the duel ladder.
 import { readFileSync } from 'node:fs';
-import { Battle } from '../src/sim/battle';
-import { idle, ANGLE, Fighter } from '../src/sim/core';
-import { A, duel, load } from '../src/sim/brain';
-const net = load(JSON.parse(readFileSync('assets/brain.json', 'utf8')).net), N = +(process.argv[2] || 10), v = process.argv[3] === 'v', style = process.argv[4] || 'smart';
-const ev: Record<string, number> = {}, tac: Record<string, number> = {}; let wins = 0, tm = 0, stuck = 0; const t0 = performance.now(); let ticks = 0;
-for (let g = 0; g < N; g++) {
-  const b = new Battle({ seed: 1000 + g * 77, net }), w = b.world, c = b.cap; let stage = 0, still = 0; const last = new Map<number, [number, number]>(); let alt = 0;
-  while (!b.over && w.time < 240) {
-    const foes = w.fighters.filter(f => f.side === 1 && f.up && !f.fleeing), i = (c.intent = idle()); let t: Fighter | null = null, bd = 99; for (const f of foes) { const d = w.dist(f, c); if (d < bd) { bd = d; t = f; } }
-    if (c.up && t) { if (bd < 4.5) { if (style === 'smart') duel(net, c, t, w, 1 / 60); else { i.yaw = Math.atan2(t.x - c.x, t.z - c.z); if (bd > 1.6) { i.mx = Math.sin(i.yaw); i.mz = Math.cos(i.yaw); } else if (c.phase === 'free' && c.st > 30) { i.heavy = alt++ % 3 > 0; i.light = !i.heavy; } } } else if (stage || w.time > 3) b.squads[0].go(c, t.x, t.z, true); }
-    if (!stage && w.time > 9) { stage = 1; b.order(null, { do: g % 3 === 0 ? 'charge' : 'follow' }); if (g % 3 === 1) b.order(w.fighters.filter(f => f.side === 0 && f.kind === 'sword').slice(0, 3).map(f => f.id), { do: 'flank', side: 1 }); }
-    b.tick(1 / 60); ticks++;
-    if (Math.floor(w.time * 60) % 180 === 0) for (const f of w.fighters) if (f.up) { const q = last.get(f.id), m = Math.hypot(f.intent.mx, f.intent.mz); if (q && m > 0.5 && Math.hypot(q[0] - f.x, q[1] - f.z) < 0.15 && f.phase === 'free' && w.fighters.every(o => o.side === f.side || !o.up || w.dist(o, f) > 5)) { stuck++; if (v) console.log('   STUCK', f.name, f.side, f.role, f.why, f.x.toFixed(1), f.z.toFixed(1)); } last.set(f.id, [f.x, f.z]); }
-    for (const e of w.events) { ev[e.k] = (ev[e.k] || 0) + 1; if (e.k === 'tactic') tac[e.tactic] = (tac[e.tactic] || 0) + 1; if (v && (e.k === 'bark' || ['tactic', 'down', 'die', 'up', 'yield', 'flee', 'rally', 'gone', 'lesson', 'lessonLost', 'murder'].includes(e.k))) { const f = w.by(e.id); console.log(`${w.time.toFixed(1).padStart(6)} ${f ? (f.side ? 'THEM ' : 'us   ') + f.name.padEnd(9) : ''} ${e.k === 'bark' ? '"' + e.text + '"' : '* ' + e.k + ' ' + (e.tactic || (e.k === 'lesson' ? e.ctx + '/' + e.choice : ''))}`); } }
-    w.events.length = 0; void still; void ANGLE; void A;
-  }
-  const r = b.report(), n = (s: number, f: string) => r.men.filter(m => m.side === s && m.fate === f).length; if (r.won) wins++; tm += r.time;
-  console.log(`#${g} ${r.won ? 'WON ' : b.over ? 'lost' : 'TIME'} ${r.time.toFixed(0)}s  ours: ${n(0, 'standing')} up ${n(0, 'wounded')} wounded ${n(0, 'dead')} dead  theirs: ${n(1, 'dead')} dead ${n(1, 'wounded')} wounded ${n(1, 'prisoner')} yielded ${n(1, 'escaped')} escaped ${n(1, 'standing')} up   captain kills ${c.kills} lessons ${r.lessons.length}`);
+import { Battle, LADDER } from '../src/sim/battle';
+import { Fighter, MIRROR, Zone, idle } from '../src/sim/core';
+import { load } from '../src/sim/brain';
+const net = load(JSON.parse(readFileSync('assets/brain.json', 'utf8')).net), N = +(process.argv[2] || 10), v = process.argv[3] === 'v', skill = +(process.argv[4] || 0.5), only = process.argv[5];
+/** A person of middling skill: sees late, blocks most blows, usually strikes an open side. */
+function play(b: Battle, m: any, dt: number) {
+  const w = b.world, c = b.cap, r = b.rng, i = (c.intent = idle()); i.guard = c.guardTo; if (!c.up) return; const foes = w.fighters.filter(f => f.side === 1 && f.up && !f.fleeing); let t: Fighter | null = null, bd = 99; for (const f of foes) { const d = w.dist(f, c) - (f.id === c.target ? 1 : 0); if (d < bd) { bd = d; t = f; } } if (!t) return; const d = w.dist(t, c), ux = (t.x - c.x) / d, uz = (t.z - c.z) / d; if (d > 5.5) { if (w.time > 2) b.squads[0].go(c, t.x, t.z, true); return; } c.target = t.id; i.yaw = Math.atan2(ux, uz); i.zone = m.z ?? 1; m.rest = (m.rest ?? 0.4) - dt;
+  const th = foes.find(f => f.target === c.id && (f.phase === 'wind' || (f.phase === 'act' && !f.done)) && f.move !== 'shot' && w.dist(f, c) < 3.6 && w.time - f.t0 > 0.3); if (th) { if (m.saw !== th.t0) { m.saw = th.t0; m.does = r.chance(0.35 + skill * 0.5); m.at = r.chance(skill * 0.7) ? 0.15 : 9; } const left = th.phase === 'wind' ? th.dur - th.t + th.w.act / 2 : th.w.act / 2 - th.t; if (m.does) { i.yaw = Math.atan2(th.x - c.x, th.z - c.z); i.block = left < m.at; return; } }
+  if (d > c.w.reach * 1.05) { i.mx = ux; i.mz = uz; } if ((c.phase === 'free' || c.phase === 'rec') && (m.rest <= 0 || w.time < c.riposte) && d < c.w.reach + 1 && c.st > 22) { const n = c.next(w.time); m.z = r.int(4) as Zone; if (n && r.chance(skill)) m.z = n.zone; else if (t.blocking && r.chance(skill + 0.2)) { let q = 0; while (m.z === MIRROR[t.guard] && q++ < 5) m.z = r.int(4) as Zone; } i.zone = m.z; if (r.chance(0.12)) i.power = true; else i.strike = true; m.rest = r.range(0.25, 1.2 - skill * 0.5); }
 }
-console.log(`won ${wins}/${N}, average ${(tm / N).toFixed(0)} s, stuck checks failed ${stuck}, ${((performance.now() - t0) / ticks).toFixed(3)} ms per tick`); console.log('tactics', JSON.stringify(tac)); console.log('events', JSON.stringify(ev));
+if (only !== 'ford') for (let k = 0; k < LADDER.length; k++) { let w = 0, t = 0, hits = 0, blk = 0, got = 0, perf = 0; const M = N * 4; for (let g = 0; g < M; g++) { const b = new Battle({ seed: 500 + g * 31 + k, net, mode: 'duel', rung: k }), m = {}; while (!b.over && b.world.time < 90) { play(b, m, 1 / 60); b.tick(1 / 60); for (const e of b.world.events) { if (e.k === 'hit') { if (e.by === 0) hits++; else got++; } if (e.k === 'block') blk++; if (e.k === 'perfect') perf++; } b.world.events.length = 0; } if (b.over === 1) w++; t += b.world.time; } console.log(`duel ${LADDER[k].name.padEnd(8)} won ${(w / M * 100).toFixed(0).padStart(3)}%  ${(t / M).toFixed(0)} s  landed ${(hits / M).toFixed(1)}  taken ${(got / M).toFixed(1)}  blocks ${(blk / M).toFixed(1)}  perfect ${(perf / M).toFixed(1)}`); }
+if (only !== 'duel') {
+  const ev: Record<string, number> = {}, tac: Record<string, number> = {}; let wins = 0, tm = 0, ticks = 0; const t0 = performance.now(); let near = 0, nt = 0;
+  for (let g = 0; g < N; g++) {
+    const b = new Battle({ seed: 1000 + g * 77, net }), w = b.world, c = b.cap, m = {}; let st = 0; while (!b.over && w.time < 240) { play(b, m, 1 / 60); if (!st && w.time > 9) { st = 1; b.order(null, { do: g % 3 === 0 ? 'charge' : 'follow' }); } b.tick(1 / 60); ticks++; if (w.time > 12) { nt++; near += w.fighters.filter(f => f.side === 1 && f.up && w.dist(f, c) < 3.2).length; } for (const e of w.events) { ev[e.k] = (ev[e.k] || 0) + 1; if (e.k === 'tactic') tac[e.tactic] = (tac[e.tactic] || 0) + 1; if (v && e.k === 'bark') console.log(w.time.toFixed(1), w.by(e.id)?.name, e.text); } w.events.length = 0; }
+    const r = b.report(), n = (s: number, f: string) => r.men.filter(q => q.side === s && q.fate === f).length; if (r.won) wins++; tm += r.time; console.log(`#${g} ${r.won ? 'WON ' : b.over ? 'lost' : 'TIME'} ${r.time.toFixed(0)}s  ours ${n(0, 'standing')} up ${n(0, 'wounded')} wounded ${n(0, 'dead')} dead | theirs ${n(1, 'dead')} dead ${n(1, 'wounded')} wounded ${n(1, 'prisoner')} yielded ${n(1, 'escaped')} escaped ${n(1, 'standing')} up | captain ${c.kills} kills, lessons ${r.lessons.length}`);
+  } console.log(`won ${wins}/${N}, ${(tm / N).toFixed(0)} s, ${(near / nt).toFixed(1)} enemies near the captain, ${((performance.now() - t0) / ticks).toFixed(3)} ms per tick`, JSON.stringify(tac)); console.log(JSON.stringify(ev));
+}

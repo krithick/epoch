@@ -1,56 +1,63 @@
-// The fight itself: bodies, swings, blocks, parries, wounds and arrows.
-// The player and every NPC send the same Intent and obey the same rules.
+// The fight itself. Every strike comes from one of four sides; a guard covers one side at a time.
+// The player and every NPC send the same Intent. Sides are always as the striker sees them.
 import { Rng } from './rng';
 import { GameMap } from './map';
 
 export type Phase = 'free' | 'wind' | 'act' | 'rec' | 'stagger' | 'dodge' | 'down' | 'dead' | 'yield' | 'gone' | 'out';
-export type Move = 'light' | 'heavy' | 'shove' | 'shot';
-export interface MoveSpec { wind: number; act: number; rec: number; arc: number; dmg: number; st: number; reach: number }
-export interface Weapon { key: string; shield: boolean; two: boolean; light: MoveSpec; heavy: MoveSpec; shove: MoveSpec }
-const m = (wind: number, act: number, rec: number, arc: number, dmg: number, st: number, reach: number): MoveSpec => ({ wind, act, rec, arc: arc * Math.PI / 180, dmg, st, reach });
-const SHOVE = m(0.2, 0.1, 0.34, 80, 4, 14, 1.35);
+export type Move = 'strike' | 'power' | 'shove' | 'shot';
+/** 0 from above, 1 from the right, 2 from the left, 3 a thrust from below. */
+export type Zone = 0 | 1 | 2 | 3;
+export const ZONES = ['high', 'right', 'left', 'thrust'] as const;
+/** A blow from my right arrives on his left. */
+export const MIRROR: Zone[] = [0, 2, 1, 3];
+export interface Weapon { key: string; shield: boolean; two: boolean; reach: number; wind: number; power: number; act: number; rec: number; dmg: number; st: number }
 export const WEAPONS: Record<string, Weapon> = {
-  sword: { key: 'sword', shield: true, two: false, light: m(0.24, 0.14, 0.24, 115, 24, 11, 1.8), heavy: m(0.56, 0.16, 0.46, 95, 48, 24, 2.0), shove: SHOVE },
-  spear: { key: 'spear', shield: true, two: false, light: m(0.3, 0.12, 0.32, 30, 22, 12, 2.7), heavy: m(0.64, 0.14, 0.5, 34, 42, 23, 3.0), shove: SHOVE },
-  axe: { key: 'axe', shield: false, two: true, light: m(0.36, 0.16, 0.34, 130, 34, 15, 2.05), heavy: m(0.78, 0.18, 0.58, 110, 66, 29, 2.25), shove: SHOVE },
-  knife: { key: 'knife', shield: false, two: false, light: m(0.22, 0.12, 0.26, 90, 15, 9, 1.3), heavy: m(0.5, 0.14, 0.44, 80, 28, 18, 1.4), shove: SHOVE },
+  sword: { key: 'sword', shield: true, two: false, reach: 1.95, wind: 0.32, power: 0.74, act: 0.22, rec: 0.42, dmg: 34, st: 12 },
+  spear: { key: 'spear', shield: true, two: false, reach: 2.55, wind: 0.36, power: 0.78, act: 0.22, rec: 0.5, dmg: 30, st: 12 },
+  axe: { key: 'axe', shield: false, two: true, reach: 2.15, wind: 0.42, power: 0.86, act: 0.24, rec: 0.54, dmg: 44, st: 15 },
+  knife: { key: 'knife', shield: false, two: false, reach: 1.45, wind: 0.26, power: 0.6, act: 0.18, rec: 0.36, dmg: 20, st: 9 },
 };
-export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; light: boolean; heavy: boolean; hold: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; shoot: boolean }
-export const idle = (): Intent => ({ mx: 0, mz: 0, sprint: false, yaw: NaN, light: false, heavy: false, hold: false, shove: false, block: false, dodge: false, feint: false, shoot: false });
+/** How much of a blow the armour takes, by side struck: high, his right, his left, low. */
+export const ARMOUR: Record<string, number[]> = { captain: [0.12, 0.42, 0.42, 0.3], sword: [0.5, 0.22, 0.22, 0.12], spear: [0.32, 0.08, 0.08, 0.06], axe: [0.5, 0.24, 0.24, 0.12], archer: [0.28, 0.04, 0.04, 0.04], leader: [0.6, 0.46, 0.46, 0.16], hob: [0.2, 0.2, 0.2, 0.2] };
+export const PERFECT = 0.21, GUARD_TIME = 0.14, RIPOSTE = 0.95;
+/** Three blows that follow on from each other. The third is a finisher that cannot be blocked. */
+export const COMBOS: { name: string; seq: [Zone, Zone, Zone] }[] = [{ name: 'Crosscut', seq: [1, 2, 0] }, { name: 'Gutter', seq: [2, 1, 3] }, { name: 'Hammerfall', seq: [3, 0, 1] }, { name: 'Reaper', seq: [0, 3, 2] }];
 
-export type Choice = 0 | 1 | 2 | 3 | 4;            // what the captain did: light, heavy, shove, block, dodge
-export const CHOICES = ['light', 'heavy', 'shove', 'block', 'dodge'] as const;
-export const CONTEXTS = ['open', 'threat', 'hurt'] as const;   // starting a fight, facing a raised weapon, just been hit
-export const newBook = () => CONTEXTS.map(() => [0, 0, 0, 0, 0]);
+export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; zone: Zone; guard: Zone; strike: boolean; hold: boolean; power: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; cancel: boolean; shoot: boolean }
+export const idle = (): Intent => ({ mx: 0, mz: 0, sprint: false, yaw: NaN, zone: 1, guard: 1, strike: false, hold: false, power: false, shove: false, block: false, dodge: false, feint: false, cancel: false, shoot: false });
 
+// What the enemy can learn: which side the captain strikes from, and how he answers a raised weapon or a wound.
+export const CONTEXTS = ['strike', 'threat', 'hurt'] as const, ANSWERS = ['block', 'strike', 'dodge', 'shove'] as const;
+export const newBook = () => CONTEXTS.map(() => [0, 0, 0, 0]);
 export interface Order { do: 'follow' | 'hold' | 'charge' | 'flank' | 'guard' | 'back' | 'target'; x?: number; z?: number; side?: number; target?: number; t: number }
 export const ANGLE = (a: number) => { while (a > Math.PI) a -= 6.2831853; while (a < -Math.PI) a += 6.2831853; return a; };
 
 export class Fighter {
-  x = 0; z = 0; vx = 0; vz = 0; yaw = 0; px = 0; pz = 0; kx = 0; kz = 0;     // position, velocity, last position, knock-back
-  hp: number; st = 100; phase: Phase = 'free'; move: Move = 'light'; t = 0; dur = 0; t0 = 0;
-  prevPhase: Phase = 'free'; prevMove: Move = 'light'; prevT0 = 0;
-  combo = 0; hits: number[] = []; blocking = false; blockT = 0; charging = false; feint = false; lunge = 0; dodgeX = 0; dodgeZ = 0; idleSt = 0; helped = 0;
-  lastHurt = -9; lastBlocked = -9; lastAct = -9; hurtBy = -1; bleed = 0; rescued = false; kills = 0; parries = 0; dealt = 0;
+  x = 0; z = 0; vx = 0; vz = 0; yaw = 0; px = 0; pz = 0; kx = 0; kz = 0;
+  hp: number; st = 100; phase: Phase = 'free'; move: Move = 'strike'; zone: Zone = 1; t = 0; dur = 0; t0 = 0; done = false; bounced = false;
+  prevPhase: Phase = 'free'; prevMove: Move = 'strike'; prevZone: Zone = 1; prevT0 = 0;
+  guard: Zone = 1; guardTo: Zone = 1; guardT = 1; blocking = false; blockT = 0; holding = false; feint = false; riposte = -9; finisher = false; chain: Zone[] = []; chainT = -9; combo = ''; lunge = 0; dodgeX = 0; dodgeZ = 0; idleSt = 0; helped = 0; streak = 0; wounds = [0, 0, 0, 0];
+  lastHurt = -9; lastBlocked = -9; lastAct = -9; lastZone: Zone = 1; hurtBy = -1; bleed = 0; rescued = false; kills = 0; parries = 0; dealt = 0; landed = 0;
   // mind
-  target = -1; order: Order = { do: 'follow', t: 0 }; role = 'line'; slot = 0; token = false; think = 0; plan = 0; planT = 0; planDur = 0; side2 = 1;
-  react = 0.26; temp = 1; bold = 0.5; morale = 0.8; fleeing = false; why = ''; book = newBook(); seenN = 0; told: string[] = [];
-  path: { x: number; z: number }[] = []; pathT = -9; pathX = 0; pathZ = 0; help = -1; helpT = 0; shotT = 0; sinceSeen = 9; dragBy = -1; rest = 0; met = 0; guardKey = 0; guardOn = false; scar = false;
-  intent: Intent = idle();
-  constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public armor: number, public speed: number, public slowArm = 1.35) { this.hp = maxHp; }
+  target = -1; order: Order = { do: 'follow', t: 0 }; role = 'line'; slot = 0; token = false; plan = 0; planT = 0; planDur = 0; planZone: Zone = 1; side2 = 1; rest = 0; grace = 0; tempo = 1; eye = 0.28; eyeKey = -1; parrying = false; raisedAt = -9; guess: Zone = 1; guessKey = 0;
+  react = 0.28; temp = 1; bold = 0.5; morale = 0.8; fleeing = false; why = ''; book = newBook(); path: { x: number; z: number }[] = []; pathT = -9; pathX = 0; pathZ = 0; help = -1; helpT = 0; shotT = 0; dragBy = -1; met = 0; scar = false;
+  intent: Intent = idle(); deathless = false; rising = false;
+  constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public speed: number, public slowArm = 1.3) { this.hp = maxHp; }
   get up() { return this.phase !== 'down' && this.phase !== 'dead' && this.phase !== 'yield' && this.phase !== 'gone' && this.phase !== 'out'; }
   get archer() { return this.kind === 'archer'; }
-  spec(mv: Move = this.move): MoveSpec { return mv === 'shot' ? this.w.light : this.w[mv]; }
-  set(ph: Phase, dur: number, now: number) { this.prevPhase = this.phase; this.prevMove = this.move; this.prevT0 = this.t0; this.phase = ph; this.t = 0; this.dur = dur; this.t0 = now; }
+  get armour() { return ARMOUR[this.kind] || ARMOUR.sword; }
+  set(ph: Phase, dur: number, now: number) { this.prevPhase = this.phase; this.prevMove = this.move; this.prevZone = this.zone; this.prevT0 = this.t0; this.phase = ph; this.rising = false; this.t = 0; this.dur = dur; this.t0 = now; }
   /** What another man can see of this one, given how fast he reacts. */
-  seen(now: number, react: number) { return now - this.t0 >= react ? { phase: this.phase, move: this.move, t: now - this.t0 - react } : { phase: this.prevPhase, move: this.prevMove, t: now - this.prevT0 }; }
+  seen(now: number, react: number) { return now - this.t0 >= react ? { phase: this.phase, move: this.move, zone: this.zone, t: now - this.t0 - react } : { phase: this.prevPhase, move: this.prevMove, zone: this.prevZone, t: now - this.prevT0 }; }
+  /** The third side of a combo, if two blows of one have just been struck. */
+  next(now: number): { zone: Zone; name: string } | null { if (this.chain.length < 2 || now - this.chainT > 1.5) return null; const [a, b] = this.chain.slice(-2), c = COMBOS.find(c => c.seq[0] === a && c.seq[1] === b); return c ? { zone: c.seq[2], name: c.name } : null; }
 }
 export interface Arrow { x: number; z: number; y: number; vx: number; vz: number; vy: number; by: number; side: number; life: number; id: number }
 export type Ev = { k: string; id: number; x: number; z: number; [key: string]: any };
 
 export class World {
-  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; events: Ev[] = []; private nextArrow = 1; captain: Fighter | null = null; quiet = false; capCtxT = -9; ease = false;
-  onCaptain: ((ctx: number, c: Choice) => void) | null = null;
+  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; events: Ev[] = []; private nextArrow = 1; captain: Fighter | null = null; quiet = false; ease = false; soft = 1; private capT = -9;
+  onCaptain: ((ctx: number, c: number) => void) | null = null;
   constructor(public map: GameMap, public rng: Rng) {}
   add(f: Fighter, x: number, z: number, yaw: number) { f.x = f.px = x; f.z = f.pz = z; f.yaw = yaw; this.fighters.push(f); return f; }
   ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (!this.quiet) this.events.push({ k, id: f.id, x: f.x, z: f.z, ...more }); }
@@ -61,9 +68,8 @@ export class World {
     this.time += dt; const now = this.time;
     for (const f of this.fighters) { f.px = f.x; f.pz = f.z; if (f.phase === 'dead' || f.phase === 'gone') continue; this.body(f, dt, now); }
     const fs = this.fighters, n = fs.length;
-    // shoulders do not pass through shoulders
-    for (let i = 0; i < n; i++) { const a = fs[i]; if (!a.up) continue; for (let j = i + 1; j < n; j++) { const b = fs[j]; if (!b.up) continue; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz; if (d2 < 0.64 && d2 > 1e-6) { const d = Math.sqrt(d2), p = (0.8 - d) * 0.5; a.x -= dx / d * p; a.z -= dz / d * p; b.x += dx / d * p; b.z += dz / d * p; } } }
-    for (const f of fs) if (f.up || f.phase === 'down') { const r = f as { x: number; z: number }; this.map.resolve(r, 0.36); if (this.map.deep(f.x, f.z)) { if (!this.map.deep(f.px, f.z)) f.x = f.px; else if (!this.map.deep(f.x, f.pz)) f.z = f.pz; else { f.x = f.px; f.z = f.pz; } } }
+    for (let i = 0; i < n; i++) { const a = fs[i]; if (!a.up) continue; for (let j = i + 1; j < n; j++) { const b = fs[j]; if (!b.up) continue; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, close = a.move === 'shove' && a.phase !== 'free' || b.move === 'shove' && b.phase !== 'free', R = a.side === b.side ? 1.05 : close ? 0.9 : 1.42; if (d2 < R * R && d2 > 1e-6) { const d = Math.sqrt(d2), p = (R - d) * (a.side === b.side || d < 0.8 ? 0.5 : 0.12); a.x -= dx / d * p; a.z -= dz / d * p; b.x += dx / d * p; b.z += dz / d * p; } } }
+    for (const f of fs) if (f.up || f.phase === 'down') { this.map.resolve(f, 0.36); if (this.map.deep(f.x, f.z)) { if (!this.map.deep(f.px, f.z)) f.x = f.px; else if (!this.map.deep(f.x, f.pz)) f.z = f.pz; else { f.x = f.px; f.z = f.pz; } } }
     if (this.arrows.length) this.fly(dt);
   }
 
@@ -71,136 +77,109 @@ export class World {
     const i = f.intent; f.t += dt; f.idleSt += dt;
     if (f.phase === 'down') { f.bleed -= dt; if (f.bleed <= 0) { f.set('dead', 9, now); this.ev('die', f, { bled: true }); } return; }
     if (f.phase === 'yield' || f.phase === 'out') return;
-    if (f === this.captain && now - f.lastHurt > 5 && f.hp < f.maxHp * 0.6) f.hp += 4 * dt;
-    if (f.idleSt > 0.5) f.st = Math.min(100, f.st + (f.blocking ? 9 : 24) * dt);
-    const wantBlock = i.block && f.phase === 'free' && f.st > 2;
-    if (wantBlock && !f.blocking) { f.blocking = true; f.blockT = 0; this.capDid(f, 3); } else if (!wantBlock) f.blocking = false;
-    if (f.blocking) f.blockT += dt;
-    // phases
+    if (f === this.captain && now - f.lastHurt > 6 && f.hp < f.maxHp * 0.6) f.hp += 3 * dt;
+    if (f.idleSt > 0.55) f.st = Math.min(100, f.st + (f.blocking ? 11 : 26) * dt); if (now - f.lastHurt > 1.6) f.streak = 0;
+    // the guard: it takes a moment to carry a shield from one side to another
+    if (i.guard !== f.guardTo) { f.guardTo = i.guard; f.guardT = 0; } if (f.guard !== f.guardTo) { f.guardT += dt; if (f.guardT >= GUARD_TIME * (f.w.two ? 1.2 : 1)) f.guard = f.guardTo; }
+    const want = i.block && f.phase === 'free' && f.st > 1; if (want && !f.blocking) { f.blocking = true; f.blockT = now - f.raisedAt < 0.7 ? PERFECT : 0; f.raisedAt = now; if (f === this.captain) this.answer(f, 0); } else if (!want) f.blocking = false; if (f.blocking) f.blockT += dt;
     if (f.phase === 'free') {
-      if (i.dodge && f.st > 12) { this.startDodge(f, i, now); }
-      else if (i.shove && f.st > 10) this.start(f, 'shove', now);
-      else if (i.shoot) this.start(f, 'shot', now);
-      else if ((i.light || i.heavy) && f.st > 8) { this.start(f, i.heavy ? 'heavy' : 'light', now); f.charging = i.light && i.hold; f.feint = i.feint; }
-    } else if (f.phase === 'wind') {
-      if (f.charging) {                                             // a held button turns a cut into a heavy blow
-        if (!i.hold) { f.charging = false; if (f.move === 'heavy' && f.t < f.dur) { /* released early: finish the wind-up */ } }
-        else if (f.move === 'light' && f.t > 0.2) { f.move = 'heavy'; f.dur = f.w.heavy.wind * f.slowArm; this.capDid(f, 1); }
-      }
-      if (i.dodge && f.st > 12 && f.t < f.dur * 0.6) { this.startDodge(f, i, now); }
-      else if (f.feint && f.t > f.dur * 0.5) { f.feint = false; f.st -= 6; f.idleSt = 0; f.set('free', 0, now); this.ev('feint', f); }
-      else if (f.t >= f.dur && !(f.charging && f.move === 'heavy' && f.t < f.dur + 0.5)) {
-        const s = f.spec(); if (f.move === 'light' && f === this.captain) this.capDid(f, 0);
-        f.set('act', f.move === 'shot' ? 0.12 : s.act, now); f.hits.length = 0; f.charging = false; f.st -= f.move === 'shot' ? 6 : s.st; f.idleSt = 0; f.lastAct = now; f.lunge = this.lungeFor(f, s);
-        if (f.move === 'shot') this.loose(f); else this.ev('swing', f, { move: f.move, combo: f.combo, w: f.w.key });
-      }
-    } else if (f.phase === 'act') {
-      if (f.move !== 'shot') this.sweep(f, now);
-      if (f.t >= f.dur) f.set('rec', f.move === 'shot' ? 0.4 : f.spec().rec * (f.slowArm > 1 ? 1.15 : 1), now);
+      if (i.dodge && f.st > 12) this.dodge(f, i, now); else if (i.shove && f.st > 10) this.start(f, 'shove', i.zone, now); else if (i.shoot) this.start(f, 'shot', 0, now); else if ((i.strike || i.power) && f.st > 6) this.start(f, i.power ? 'power' : 'strike', i.zone, now);
+    } else if (f.phase === 'wind') this.wind(f, i, now);
+    else if (f.phase === 'act') {
+      if (!f.done && f.t >= f.dur * 0.5) { f.done = true; if (f.move !== 'shot') this.contact(f, now); }
+      if (f.phase === 'act' && f.t >= f.dur) f.set('rec', f.move === 'shot' ? 0.4 : f.w.rec * (f.move === 'power' ? 1.25 : 1) * (f.move === 'shove' ? 0.8 : 1), now);
     } else if (f.phase === 'rec') {
-      // a quick man can chain cuts, or dodge out of the end of a swing
-      if (f.t > f.dur * 0.55 && i.light && f.move !== 'shot' && f.st > 8) { this.start(f, 'light', now); f.charging = i.hold; }
-      else if (f.t > f.dur * 0.6 && i.dodge && f.st > 12) this.startDodge(f, i, now);
-      else if (f.t >= f.dur) { f.set('free', 0, now); }
+      // follow one blow with another: quicker if it comes from a new side
+      const early = f.bounced ? 0.8 : 0.42; if (f.t > f.dur * early && i.strike && f.move !== 'shot' && f.st > 6) this.start(f, 'strike', i.zone, now, true); else if (f.t > f.dur * 0.5 && i.dodge && f.st > 12) this.dodge(f, i, now); else if (f.t >= f.dur) { f.bounced = false; f.set('free', 0, now); }
     } else if (f.t >= f.dur) f.set('free', 0, now);
     // turning
-    if (!isNaN(i.yaw)) { const rate = f.phase === 'free' ? (f.slowArm > 1 ? 8 : 14) : f.phase === 'wind' ? 5 : f.phase === 'rec' ? 3 : f.phase === 'act' ? 1 : 0; const d = ANGLE(i.yaw - f.yaw), s = rate * dt; f.yaw = ANGLE(f.yaw + (Math.abs(d) < s ? d : Math.sign(d) * s)); }
+    if (!isNaN(i.yaw)) { const rate = f.phase === 'free' ? (f.slowArm > 1 ? 9 : 14) : f.phase === 'wind' ? 7 : f.phase === 'rec' ? 4 : f.phase === 'act' ? (f.done ? 1 : 4) : f.phase === 'stagger' ? 1.5 : 0, d = ANGLE(i.yaw - f.yaw), s = rate * dt; f.yaw = ANGLE(f.yaw + (Math.abs(d) < s ? d : Math.sign(d) * s)); }
     // moving
-    let mul = this.map.slow(f.x, f.z); if (f.phase === 'wind') mul *= 0.45; else if (f.phase === 'act') mul *= 0.1; else if (f.phase === 'rec') mul *= 0.4; else if (f.phase === 'stagger') mul = 0; else if (f.blocking) mul *= 0.5;
-    if (f.st < 6) mul *= 0.75;
-    const len = Math.hypot(i.mx, i.mz), k = len > 1 ? 1 / len : 1; let sp = f.speed * mul * (i.sprint && f.phase === 'free' && !f.blocking ? 1.35 : 1);
-    if (len > 0.05) { const c = (i.mx * Math.sin(f.yaw) + i.mz * Math.cos(f.yaw)) / len; if (c < 0) sp *= 0.72; else if (c < 0.6) sp *= 0.85; }
-    let tx = i.mx * k * sp, tz = i.mz * k * sp;
-    if (f.phase === 'dodge') { const v = 7.4 * (1 - f.t / f.dur) + 1.2; tx = f.dodgeX * v; tz = f.dodgeZ * v; f.vx = tx; f.vz = tz; }
-    if (f.phase === 'act' && f.lunge > 0) { const v = f.lunge / f.dur; f.x += Math.sin(f.yaw) * v * dt; f.z += Math.cos(f.yaw) * v * dt; }
-    const a = Math.min(1, 12 * dt); f.vx += (tx - f.vx) * a; f.vz += (tz - f.vz) * a;
-    f.x += (f.vx + f.kx) * dt; f.z += (f.vz + f.kz) * dt; const kd = Math.exp(-7 * dt); f.kx *= kd; f.kz *= kd;
+    let mul = this.map.slow(f.x, f.z) * (1 - 0.1 * Math.min(2, f.wounds[3])); if (f.phase === 'wind') mul *= 0.5; else if (f.phase === 'act') mul *= 0.12; else if (f.phase === 'rec') mul *= 0.4; else if (f.phase === 'stagger') mul = 0; else if (f.blocking) mul *= 0.62; if (f.st < 6) mul *= 0.75;
+    const len = Math.hypot(i.mx, i.mz), k = len > 1 ? 1 / len : 1; let sp = f.speed * mul * (i.sprint && f.phase === 'free' && !f.blocking ? 1.32 : 1); if (len > 0.05) { const c = (i.mx * Math.sin(f.yaw) + i.mz * Math.cos(f.yaw)) / len; if (c < 0) sp *= 0.68; else if (c < 0.6) sp *= 0.8; }
+    let tx = i.mx * k * sp, tz = i.mz * k * sp; if (f.phase === 'dodge') { const v = 6.8 * (1 - f.t / f.dur) + 1; tx = f.dodgeX * v; tz = f.dodgeZ * v; f.vx = tx; f.vz = tz; }
+    if (f.lunge > 0 && ((f.phase === 'wind' && f.t > f.dur * 0.55) || (f.phase === 'act' && !f.done))) { const span = f.move === 'strike' && f.phase === 'wind' ? f.dur * 0.45 + f.w.act * 0.5 : f.w.act * 0.5 + 0.1, v = Math.min(6, f.lunge / span); f.x += Math.sin(f.yaw) * v * dt; f.z += Math.cos(f.yaw) * v * dt; f.lunge = Math.max(0, f.lunge - v * dt); }
+    const a = Math.min(1, 11 * dt); f.vx += (tx - f.vx) * a; f.vz += (tz - f.vz) * a; f.x += (f.vx + f.kx) * dt; f.z += (f.vz + f.kz) * dt; const kd = Math.exp(-7 * dt); f.kx *= kd; f.kz *= kd;
   }
-  private start(f: Fighter, mv: Move, now: number) {
-    f.move = mv; f.blocking = false; f.feint = false; f.charging = false; f.combo = mv === 'heavy' ? 2 : f.combo === 0 && now - f.lastAct < 1.2 ? 1 : 0;
-    f.set('wind', mv === 'shot' ? 0.95 : f.spec(mv).wind * f.slowArm * (mv === 'shove' ? 1.1 : 1) * (this.ease && f.target === this.captain?.id && f !== this.captain ? 1.28 : 1), now);
-    if (mv === 'heavy') this.capDid(f, 1); if (mv === 'shove') this.capDid(f, 2); this.ev('wind', f, { move: mv });
+  private start(f: Fighter, mv: Move, z: Zone, now: number, chained = false) {
+    f.move = mv; f.blocking = false; f.feint = false; f.done = false; f.bounced = false; f.finisher = false; f.combo = ''; if (mv !== 'shot') f.zone = z;
+    const rip = now < f.riposte && mv !== 'shot', nx = f.next(now); if (nx && nx.zone === z && mv !== 'shove' && mv !== 'shot') { f.finisher = true; f.combo = nx.name; }
+    let w = mv === 'shot' ? 0.95 : mv === 'shove' ? 0.24 : mv === 'power' ? f.w.power : f.w.wind; w *= mv === 'shot' ? 1 : f.slowArm; if (rip) w *= 0.55; else if (chained) w *= z === f.lastZone ? 1.15 : 0.8;
+    f.holding = mv === 'strike' && f.intent.hold && !rip; f.set('wind', w, now); if (f === this.captain) { if (mv === 'shove') this.answer(f, 3); else this.answer(f, 1); } this.aim(f, mv); this.ev('wind', f, { move: mv, zone: z, chained, riposte: rip });
+    if (this.ease && f !== this.captain && f.target === this.captain?.id && !rip) f.dur *= 1.12;
   }
-  private startDodge(f: Fighter, i: Intent, now: number) {
-    let x = i.mx, z = i.mz; const l = Math.hypot(x, z); if (l < 0.1) { x = -Math.sin(f.yaw); z = -Math.cos(f.yaw); } else { x /= l; z /= l; }
-    f.dodgeX = x; f.dodgeZ = z; f.blocking = false; f.st -= 16; f.idleSt = 0; f.set('dodge', 0.36, now); this.capDid(f, 4); this.ev('dodge', f);
-  }
-  private lungeFor(f: Fighter, s: MoveSpec) {
-    let best = 9; for (const o of this.fighters) { if (o.side === f.side || !o.up) continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d < best && Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)) < 0.7) best = d; }
-    return best > 8 ? 0.35 : Math.max(0, Math.min(f.move === 'heavy' ? 1.3 : 0.95, best - s.reach * 0.72));
-  }
-  /** Any enemy the captain is fighting sees what he chooses and in what situation. */
-  private capDid(f: Fighter, c: Choice) {
-    if (f !== this.captain || !this.onCaptain) return; const now = this.time;
-    if (now - this.capCtxT < 0.12) return; this.capCtxT = now; this.onCaptain(this.context(f), c);
-  }
-  context(f: Fighter) {
-    if (this.time - f.lastHurt < 0.9) return 2;
-    for (const o of this.fighters) if (o.side !== f.side && o.phase === 'wind' && o.move !== 'shot' && this.dist(o, f) < 3.6 && Math.abs(ANGLE(Math.atan2(f.x - o.x, f.z - o.z) - o.yaw)) < 0.6) return 1;
-    return 0;
-  }
-  private sweep(f: Fighter, now: number) {
-    const s = f.spec(), p = Math.min(1, f.t / f.dur), sgn = f.combo === 1 ? 1 : -1, thrust = s.arc < 0.7, front = thrust || f.move !== 'light' ? 9 : -sgn * s.arc / 2 + sgn * s.arc * p;
-    for (const o of this.fighters) {
-      if (o.side === f.side || o.phase === 'dead' || o.phase === 'gone' || o.phase === 'down' || o.phase === 'out' || f.hits.includes(o.id)) continue;
-      const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d - 0.34 > s.reach) continue;
-      const a = ANGLE(Math.atan2(dx, dz) - f.yaw), pad = 0.34 / Math.max(0.5, d); if (Math.abs(a) > s.arc / 2 + pad) continue;
-      if (front !== 9 && sgn * a > sgn * front + pad) continue;            // the blade has not come round to him yet
-      if (f.move === 'heavy' && !thrust && p < 0.35) continue;
-      if (o.phase === 'dodge' && o.t > 0.03 && o.t < 0.29) { if (!f.hits.includes(-o.id - 1)) { f.hits.push(-o.id - 1); this.ev('evade', o, { by: f.id }); } continue; }
-      if (!this.map.sight(f.x, f.z, o.x, o.z)) continue;
-      f.hits.push(o.id); this.land(f, o, now);
+  private wind(f: Fighter, i: Intent, now: number) {
+    if (i.cancel && f.t < f.dur * 0.8) { f.st -= 4; f.idleSt = 0; f.set('free', 0, now); this.ev('feint', f, { zone: f.zone }); return; }
+    if (i.dodge && f.st > 12 && f.t < f.dur * 0.6) { this.dodge(f, i, now); return; }
+    if (f.move !== 'shot' && f.move !== 'shove' && i.zone !== f.zone) {
+      if (f === this.captain && !f.holding) { if (f.t < 0.12) f.zone = i.zone; }                          // a late choice of side, not a trick
+      else if (f.t > 0.1 && f.t < f.dur * 0.9 && (f === this.captain || i.feint)) {                       // changing side with the weapon up is a feint: he has to answer all over again, and has less time for it
+        const from = f.zone; f.zone = i.zone; f.prevPhase = 'wind'; f.prevZone = from; f.prevT0 = f.t0; f.t = Math.max(Math.min(f.t, f.dur - 0.22), f.dur * 0.3); f.t0 = now; f.st -= 4; f.finisher = false; this.ev('feint', f, { zone: i.zone, from });
+      }
     }
+    if (f.holding && !i.hold) f.holding = false;
+    if (f.holding && f.move === 'strike') { if (f.t > f.dur * 0.92) { f.move = 'power'; f.dur = f.w.power * f.slowArm; this.ev('load', f, {}); } }
+    if (f.t < f.dur || (f.holding && f.move === 'power' && f.t < f.dur + 0.9)) return;
+    f.done = false; f.set('act', f.move === 'shot' ? 0.12 : f.w.act * (f.move === 'shove' ? 0.8 : 1), now); f.holding = false; f.st -= f.move === 'shot' ? 5 : f.move === 'shove' ? 12 : f.w.st * (f.move === 'power' ? 1.9 : 1); f.idleSt = 0; f.lastAct = now;
+    if (f.move === 'shot') { this.loose(f); return; } if (f === this.captain && f.move !== 'shove') this.tell(0, f.zone); this.ev('swing', f, { move: f.move, zone: f.zone, w: f.w.key, finisher: f.finisher });
   }
-  /** One blow arrives: blocked, parried, or it bites. */
+  private dodge(f: Fighter, i: Intent, now: number) { let x = i.mx, z = i.mz; const l = Math.hypot(x, z); if (l < 0.1) { x = -Math.sin(f.yaw); z = -Math.cos(f.yaw); } else { x /= l; z /= l; } f.dodgeX = x; f.dodgeZ = z; f.blocking = false; f.st -= 15; f.idleSt = 0; f.set('dodge', 0.38, now); if (f === this.captain) this.answer(f, 2); this.ev('dodge', f); }
+  /** Step in as far as the blow needs. */
+  private aim(f: Fighter, mv: Move) { const v = this.pick(f, mv === 'shove' ? 2.6 : f.w.reach + 1.1, 0.8); f.lunge = 0; if (!v) return; const want = mv === 'shove' ? 0.95 : f.w.reach * (f.zone === 3 ? 0.88 : 0.82), d = this.dist(f, v); f.lunge = Math.max(0, Math.min(mv === 'power' ? 1.5 : 1.25, d - want)); }
+  /** Whom a blow is meant for: the man he is fighting if he can reach him, otherwise whoever stands in front. */
+  private pick(f: Fighter, reach: number, arc: number) { let b: Fighter | null = null, bs = 99; for (const o of this.fighters) { if (o.side === f.side || !(o.up || o.phase === 'yield')) continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz), a = Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)); if (d - 0.3 > reach || a > arc + 0.3 / Math.max(0.5, d)) continue; const s = d + a * 1.4 - (o.id === f.target ? 2.5 : 0) + (o.phase === 'yield' ? 3 : 0); if (s < bs) { bs = s; b = o; } } return b; }
+
+  // ---------- learning ----------
+  private tell(ctx: number, c: number) { if (this.onCaptain) this.onCaptain(ctx, c); }
+  private answer(f: Fighter, c: number) { const now = this.time; if (!this.onCaptain || now - this.capT < 0.15) return; const ctx = this.context(f); if (ctx) { this.capT = now; this.onCaptain(ctx, c); } }
+  context(f: Fighter) { for (const o of this.fighters) if (o.side !== f.side && o.phase === 'wind' && o.move !== 'shot' && this.dist(o, f) < 3.6 && Math.abs(ANGLE(Math.atan2(f.x - o.x, f.z - o.z) - o.yaw)) < 0.6) return 1; return this.time - f.lastHurt < 0.9 ? 2 : 0; }
+
+  // ---------- the moment of contact ----------
+  private contact(f: Fighter, now: number) {
+    const mv = f.move, side = f.zone === 1 || f.zone === 2, v = this.pick(f, mv === 'shove' ? 1.55 : f.w.reach + (f.zone === 3 ? 0.22 : 0), mv === 'shove' ? 0.8 : side ? 0.95 : 0.5);
+    if (!v || (v.phase !== 'yield' && !this.map.sight(f.x, f.z, v.x, v.z))) { f.chain.length = 0; this.ev('miss', f, { zone: f.zone, move: mv }); return; }
+    if (v.phase === 'dodge' && v.t > 0.02 && v.t < 0.32) { f.chain.length = 0; this.ev('evade', v, { by: f.id }); f.set('rec', f.w.rec * 1.9, now); return; }      // he swung at nothing and is off balance
+    this.land(f, v, now);
+  }
   land(a: Fighter, v: Fighter, now: number) {
-    const s = a.spec(), dir = Math.atan2(a.x - v.x, a.z - v.z), off = Math.abs(ANGLE(dir - v.yaw)), heavy = a.move === 'heavy', shove = a.move === 'shove';
-    const front = off < (v.w.shield ? 1.2 : 0.85), nx = Math.sin(a.yaw), nz = Math.cos(a.yaw);
+    const shove = a.move === 'shove', power = a.move === 'power', z = a.zone, at = MIRROR[z], dir = Math.atan2(a.x - v.x, a.z - v.z), off = Math.abs(ANGLE(dir - v.yaw)), front = off < 1.15, nx = Math.sin(a.yaw), nz = Math.cos(a.yaw), cap = v === this.captain, rip = now < a.riposte; a.riposte = -9;
     if (v.phase === 'yield') { v.hp = 0; v.set('dead', 9, now); a.kills++; this.ev('murder', v, { by: a.id }); return; }
-    if (v.blocking && front) {
-      if (shove) { v.blocking = false; v.set('stagger', 0.72, now); v.kx += nx * 7; v.kz += nz * 7; v.lastHurt = now; this.ev('break', v, { by: a.id, shove: true }); return; }
-      if (v.blockT < 0.17) { a.set('stagger', heavy ? 1.15 : 0.9, now); a.st -= 18; a.lastBlocked = now; v.st = Math.min(100, v.st + 14); v.parries++; this.ev('parry', v, { by: a.id }); return; }
-      const cost = s.dmg * (heavy ? 0.95 : 0.6) * (v.w.shield ? 0.62 : 1.05); v.st -= cost; v.idleSt = 0; a.lastBlocked = now; v.kx += nx * (heavy ? 5 : 1.6); v.kz += nz * (heavy ? 5 : 1.6);
-      if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 0.95, now); this.ev('break', v, { by: a.id }); return; }
-      if (heavy) this.wound(a, v, s.dmg * 0.16, now, true);
-      a.dur += heavy ? 0 : 0.12; this.ev('block', v, { by: a.id, heavy, shield: v.w.shield }); return;
+    const guard = v.blocking && front && !a.finisher && !(rip && !shove);
+    if (guard && shove) { v.blocking = false; v.set('stagger', 0.95, now); v.kx += nx * 5; v.kz += nz * 5; v.st -= 10; this.ev('open', v, { by: a.id }); return; }
+    if (guard) {
+      const covers = cap || v.guard === at, perfect = v.blockT < PERFECT && (cap || (covers && v.parrying));
+      if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.ev('perfect', v, { by: a.id, zone: z }); return; }
+      if (covers) {
+        const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; v.kx += nx * (power ? 5 : 1.8); v.kz += nz * (power ? 5 : 1.8); if (a.chain.length) a.chain.pop();
+        if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 1.15, now); this.ev('open', v, { by: a.id, spent: true }); return; }
+        if (power) { v.blocking = false; v.set('stagger', 0.36, now); } this.ev('block', v, { by: a.id, zone: z, power, shield: v.w.shield }); return;
+      }
     }
-    if (shove) { if (v.phase === 'wind' && v.move === 'heavy' && v.w.two && v.t > v.dur * 0.6) { this.wound(a, v, s.dmg, now, false); return; } v.set('stagger', 0.45, now); v.kx += nx * 10; v.kz += nz * 10; this.wound(a, v, s.dmg, now, false); this.ev('shoved', v, { by: a.id }); return; }
-    const rear = off > 2, dmg = s.dmg * (1 - v.armor) * (rear ? 1.45 : 1) * (v.phase === 'stagger' ? 1.25 : 1) * this.rng.range(0.9, 1.1);
-    const armour = v.phase === 'wind' && v.move === 'heavy' && v.w.two && v.t > v.dur * 0.55 && !heavy;      // a poleaxe already coming down does not stop for a scratch
-    this.wound(a, v, dmg, now, false);
-    this.ev('hit', v, { by: a.id, heavy, rear, dmg, w: a.w.key });
-    if (v.up && !armour) { v.set('stagger', heavy ? 0.62 : v === this.captain ? 0.24 : 0.33, now); v.kx += nx * (heavy ? 7.5 : 2.6); v.kz += nz * (heavy ? 7.5 : 2.6); }
+    if (shove) { v.set('stagger', 0.42, now); v.kx += nx * 7; v.kz += nz * 7; v.lastHurt = now; this.hurt(a, v, 3, now); this.ev('shoved', v, { by: a.id }); return; }
+    const arm = v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1), rear = off > 2, dmg = a.w.dmg * (power ? 1.75 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
+    a.landed++; if (now - a.chainT > 1.5) a.chain.length = 0; a.chain.push(z); a.chainT = now; a.lastZone = z; if (a.finisher) a.chain.length = 0;
+    const heavy = power || a.finisher || rip, shrug = !heavy && !cap && (v.streak >= 2 || (v.phase === 'wind' && v.move === 'power' && v.w.two && v.t > v.dur * 0.5)); v.streak++; v.wounds[at === 0 ? 0 : at === 3 ? 3 : 2] += dmg > 16 ? 1 : 0.5;
+    const real = this.hurt(a, v, dmg, now); this.ev('hit', v, { by: a.id, zone: z, heavy, rear, dmg: real, arm, w: a.w.key, finisher: a.finisher, combo: a.combo, riposte: rip, shrug });
+    if (at === 0 && v.up) v.st -= heavy ? 22 : 10; if (v.up && !shrug) { v.blocking = false; v.set('stagger', heavy ? 0.78 : cap ? 0.3 : 0.44, now); v.kx += nx * (heavy ? 6 : 2.6); v.kz += nz * (heavy ? 6 : 2.6); } 
   }
-  wound(a: Fighter | null, v: Fighter, dmg: number, now: number, _chip: boolean) {
-    // in a full battle blows between NPCs wear men down more slowly, so there is time for the captain to matter
-    if (this.ease && a && a !== this.captain) dmg *= v === this.captain ? (now < v.rest ? 0.1 : 0.36) : a.side === 0 ? 0.5 : 0.42;
-    v.hp -= dmg; v.lastHurt = now; if (a) { v.hurtBy = a.id; a.dealt += dmg; } if (v.hp > 0) return;
-    v.hp = 0; v.blocking = false; v.bleed = v === this.captain ? 16 : 34; if (a) a.kills++;
-    const grave = v.rescued || (v !== this.captain && dmg > 42); v.set(grave ? 'dead' : 'down', 9, now); this.ev(grave ? 'die' : 'down', v, { by: a ? a.id : -1 });
+  hurt(a: Fighter | null, v: Fighter, dmg: number, now: number) {
+    if (this.ease && a && a !== this.captain) dmg *= v === this.captain ? (now < v.grace ? 0.1 : 0.52) : a.side === 0 ? 0.34 : 0.29; dmg *= this.soft; if (v.deathless) dmg = Math.min(dmg, v.hp - 1);
+    v.hp -= dmg; v.lastHurt = now; if (a) { v.hurtBy = a.id; a.dealt += dmg; } if (v.hp > 0) return dmg;
+    v.hp = 0; v.blocking = false; v.bleed = v === this.captain ? 16 : 34; if (a) a.kills++; const grave = v.rescued || (v !== this.captain && !!a && (a.finisher || a.move === 'power')); v.set(grave ? 'dead' : 'down', 9, now); this.ev(grave ? 'die' : 'down', v, { by: a ? a.id : -1, zone: a ? a.zone : 0 }); return dmg;
   }
   private loose(f: Fighter) {
-    const v = this.by(f.target); if (!v) return; const d = Math.hypot(v.x - f.x, v.z - f.z), sp = 30, tt = d / sp, miss = this.rng.gauss() * (0.012 + d * 0.0011) * (1.6 - f.bold);
-    const ax = v.x + v.vx * tt * 0.8 - f.x, az = v.z + v.vz * tt * 0.8 - f.z, a = Math.atan2(ax, az) + miss; f.yaw = a;
+    const v = this.by(f.target); if (!v) return; const d = Math.hypot(v.x - f.x, v.z - f.z), sp = 30, tt = d / sp, miss = this.rng.gauss() * (0.012 + d * 0.0011) * (1.6 - f.bold), ax = v.x + v.vx * tt * 0.8 - f.x, az = v.z + v.vz * tt * 0.8 - f.z, a = Math.atan2(ax, az) + miss; f.yaw = a;
     this.arrows.push({ id: this.nextArrow++, x: f.x + Math.sin(a) * 0.6, z: f.z + Math.cos(a) * 0.6, y: 1.5, vx: Math.sin(a) * sp, vz: Math.cos(a) * sp, vy: 4.9 * tt, by: f.id, side: f.side, life: 0 }); this.ev('loose', f, { to: v.id });
   }
   private fly(dt: number) {
     for (const a of this.arrows) {
-      const n = 3, h = dt / n; a.life += dt;
-      for (let k = 0; k < n && a.life < 9; k++) {
-        a.x += a.vx * h; a.z += a.vz * h; a.y += a.vy * h; a.vy -= 9.8 * h; let done = a.y < 0;
-        for (const c of [0]) { void c; if (!done && a.life > 0.05 && !this.map.flat && this.map.solid(a.x, a.z, 0) && a.y < 3) { done = true; } }
-        if (done) { this.ev('stuck', { id: a.by, x: a.x, z: a.z }, { y: Math.max(0, a.y), vx: a.vx, vz: a.vz }); a.life = 99; break; }
+      const n = 3, h = dt / n; a.life += dt; for (let k = 0; k < n && a.life < 9; k++) {
+        a.x += a.vx * h; a.z += a.vz * h; a.y += a.vy * h; a.vy -= 9.8 * h; if (a.y < 0 || (a.life > 0.05 && !this.map.flat && a.y < 3 && this.map.solid(a.x, a.z, 0))) { this.ev('stuck', { id: a.by, x: a.x, z: a.z }, { y: Math.max(0, a.y), vx: a.vx, vz: a.vz }); a.life = 99; break; }
         for (const v of this.fighters) {
-          if (v.id === a.by || !v.up || a.y > 1.95 || (v.x - a.x) ** 2 + (v.z - a.z) ** 2 > 0.13) continue; if (v.side === a.side && a.life < 0.12) continue;
-          const by = this.by(a.by), now = this.time; if (v.phase === 'dodge' && v.t < 0.29) continue;
-          const off = Math.abs(ANGLE(Math.atan2(-a.vx, -a.vz) - v.yaw));
-          if (v.blocking && v.w.shield && off < 1.2) { v.st -= 7; this.ev('shieldArrow', v, { vx: a.vx, vz: a.vz }); }
-          else { this.wound(by, v, 40 * (1 - v.armor) * (off > 2 ? 1.25 : 1), now, false); this.ev('arrowHit', v, { by: a.by, friend: v.side === a.side, vx: a.vx, vz: a.vz }); if (v.up && v.phase !== 'act') v.set('stagger', 0.26, now); }
-          a.life = 99; break;
+          if (v.id === a.by || !v.up || a.y > 1.95 || (v.x - a.x) ** 2 + (v.z - a.z) ** 2 > 0.13) continue; if (v.side === a.side && a.life < 0.12) continue; const by = this.by(a.by), now = this.time; if (v.phase === 'dodge' && v.t < 0.3) continue; const off = Math.abs(ANGLE(Math.atan2(-a.vx, -a.vz) - v.yaw));
+          if (v.blocking && v.w.shield && off < 1.2) { v.st -= 5; this.ev('shieldArrow', v, { vx: a.vx, vz: a.vz }); } else { this.hurt(by, v, 38 * (1 - v.armour[3]) * (off > 2 ? 1.25 : 1), now); this.ev('arrowHit', v, { by: a.by, friend: v.side === a.side, vx: a.vx, vz: a.vz }); if (v.up && v.phase !== 'act') v.set('stagger', 0.3, now); } a.life = 99; break;
         }
       }
-    }
-    this.arrows = this.arrows.filter(a => a.life < 6);
+    } this.arrows = this.arrows.filter(a => a.life < 6);
   }
 }

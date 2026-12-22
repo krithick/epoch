@@ -12,7 +12,7 @@ function games(net: Float32Array, league: Float32Array[], seed: number, n: numbe
   for (let g = 0; g < n; g++) {
     const k = r.next(), foe: Brain = r.chance(0.2) ? { net: league[0] } : { net: r.pick(league) }, s = r.int(1e9), dude: Brain = { human: randomHuman(r) };
     const pred = r.chance(0.6), hum = pred ? predictable(r) : null, told = pred && r.chance(0.75) ? hum : null; if (hum) (dude as any).human = hum;
-    let q; if (k < 0.24) q = match([me], [foe], s); else if (k < 0.36) q = match([me, me], [foe, foe], s); else if (k < 0.8) q = match([me], [dude], s, true, 22, told); else if (k < 0.94) q = match([me, me], [dude], s, true, 22, told); else q = match([me], [foe, foe], s);
+    let q; if (k < 0.24) q = match([me], [foe], s); else if (k < 0.36) q = match([me, me], [foe, foe], s); else if (k < 0.8) q = match([me], [dude], s, true, 30, told); else if (k < 0.94) q = match([me, me], [dude], s, true, 30, told); else q = match([me], [foe, foe], s);
     sum += q.win * 0.6 + (q.dealt - q.taken) + (q.win === 0 ? -0.7 : 0) - (q.win > 0 ? q.time * 0.008 : 0);
   }
   return sum / n;
