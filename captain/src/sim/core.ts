@@ -4,7 +4,9 @@ import { Rng } from './rng';
 import { GameMap } from './map';
 
 export type Phase = 'free' | 'wind' | 'act' | 'rec' | 'stagger' | 'dodge' | 'down' | 'dead' | 'yield' | 'gone' | 'out';
-export type Move = 'strike' | 'power' | 'shove' | 'shot';
+export type Move = 'strike' | 'power' | 'shove' | 'shot' | 'whirl';
+/** What a blade can take off a man. L and R are his own left and right. */
+export type Part = 'head' | 'armL' | 'armR' | 'legL' | 'legR' | 'waist';
 /** 0 from above, 1 from the right, 2 from the left, 3 a thrust from below. */
 export type Zone = 0 | 1 | 2 | 3;
 export const ZONES = ['high', 'right', 'left', 'thrust'] as const;
@@ -21,11 +23,13 @@ export const WEAPONS: Record<string, Weapon> = {
 /** How much of a blow the armour takes, by side struck: high, his right, his left, low. */
 export const ARMOUR: Record<string, number[]> = { captain: [0.12, 0.42, 0.42, 0.3], sword: [0.5, 0.22, 0.22, 0.12], spear: [0.32, 0.08, 0.08, 0.06], axe: [0.5, 0.24, 0.24, 0.12], archer: [0.28, 0.04, 0.04, 0.04], leader: [0.6, 0.46, 0.46, 0.16], hob: [0.2, 0.2, 0.2, 0.2] };
 /** How long after raising his guard a man's blade can still turn a blow aside: the captain gets a little longer. */
+/** The captain's fury: how long it lasts, what one more whirl costs, and how long the whirl itself takes: arm back, all the way round, recover. */
+export const FURY = 8, WHIRL_COST = 2.4, WHIRL = { wind: 0.3, act: 0.5, rec: 0.38 }, WHIRL_FROM = 1.75;
 export const PERFECT = 0.2, PARRY = 0.27, GUARD_TIME = 0.12, RIPOSTE = 0.95;
 /** Three blows that follow on from each other. The third is a finisher that cannot be blocked. */
 export const COMBOS: { name: string; seq: [Zone, Zone, Zone] }[] = [{ name: 'Crosscut', seq: [1, 2, 0] }, { name: 'Gutter', seq: [2, 1, 3] }, { name: 'Hammerfall', seq: [3, 0, 1] }, { name: 'Reaper', seq: [0, 3, 2] }];
 
-export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; zone: Zone; guard: Zone; strike: boolean; hold: boolean; power: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; cancel: boolean; shoot: boolean }
+export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; zone: Zone; guard: Zone; strike: boolean; hold: boolean; power: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; cancel: boolean; shoot: boolean; fury?: boolean }
 export const idle = (): Intent => ({ mx: 0, mz: 0, sprint: false, yaw: NaN, zone: 1, guard: 1, strike: false, hold: false, power: false, shove: false, block: false, dodge: false, feint: false, cancel: false, shoot: false });
 
 // What the enemy can learn: which side the captain strikes from, and how he answers a raised weapon or a wound.
@@ -44,6 +48,8 @@ export class Fighter {
   target = -1; order: Order = { do: 'follow', t: 0 }; role = 'line'; slot = 0; token = false; plan = 0; planT = 0; planDur = 0; planZone: Zone = 1; side2 = 1; rest = 0; grace = 0; tempo = 1; eye = 0.28; eyeKey = -1; parrying = false; raisedAt = -9; guess: Zone = 1; guessKey = 0;
   react = 0.28; temp = 1; bold = 0.5; morale = 0.8; fleeing = false; why = ''; book = newBook(); path: { x: number; z: number }[] = []; pathT = -9; pathX = 0; pathZ = 0; help = -1; helpT = 0; shotT = 0; dragBy = -1; met = 0; scar = false;
   intent: Intent = idle(); deathless = false; rising = false; arming = false;
+  /** Fury fills with good blows, 0 to 100; furyT is how much of it is left once let loose. `lost` is what has been cut off him, `leak` how fast he bleeds from it, `wood` what his shield can still take. */
+  fury = 0; furyT = 0; lost: Part[] = []; leak = 0; wood = 100; swept: number[] = []; eager = false;
   constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public speed: number, public slowArm = 1.42) { this.hp = maxHp; }
   get up() { return this.phase !== 'down' && this.phase !== 'dead' && this.phase !== 'yield' && this.phase !== 'gone' && this.phase !== 'out'; }
   get archer() { return this.kind === 'archer'; }
@@ -58,9 +64,9 @@ export interface Arrow { x: number; z: number; y: number; vx: number; vz: number
 export type Ev = { k: string; id: number; x: number; z: number; [key: string]: any };
 
 export class World {
-  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; events: Ev[] = []; private nextArrow = 1; captain: Fighter | null = null; quiet = false; ease = false; soft = 1; private capT = -9;
+  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; events: Ev[] = []; private nextArrow = 1; captain: Fighter | null = null; quiet = false; ease = false; hard = 0; soft = 1; private capT = -9; private cuts: Rng; private edge = false;
   onCaptain: ((ctx: number, c: number) => void) | null = null;
-  constructor(public map: GameMap, public rng: Rng) {}
+  constructor(public map: GameMap, public rng: Rng) { this.cuts = new Rng(4711); }
   add(f: Fighter, x: number, z: number, yaw: number) { f.x = f.px = x; f.z = f.pz = z; f.yaw = yaw; this.fighters.push(f); return f; }
   ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (!this.quiet) this.events.push({ k, id: f.id, x: f.x, z: f.z, ...more }); }
   by(id: number) { return id < 0 ? null : this.fighters.find(f => f.id === id) || null; }
@@ -79,6 +85,9 @@ export class World {
     const i = f.intent; f.t += dt; f.idleSt += dt;
     if (f.phase === 'down') { f.bleed -= dt; if (f.bleed <= 0) { f.set('dead', 9, now); this.ev('die', f, { bled: true }); } return; }
     if (f.phase === 'yield' || f.phase === 'out') return;
+    if (f.furyT > 0) { f.furyT -= dt; f.st = Math.min(100, f.st + 22 * dt); if (f.furyT <= 0 && !(f.move === 'whirl' && (f.phase === 'wind' || f.phase === 'act'))) { f.furyT = 0; this.ev('furyEnd', f); } }
+    if (f.leak && f.up) { f.hp -= f.leak * dt; if (f.hp <= 0) { f.hp = 0; f.blocking = false; f.set('dead', 9, now); this.ev('die', f, { by: f.hurtBy, bled: true }); return; } }
+    if (i.fury && (f.phase === 'free' || f.phase === 'rec' || f.phase === 'wind' || (f.phase === 'stagger' && !f.arming))) this.rage(f, now);
     if (f === this.captain && now - f.lastHurt > 6 && f.hp < f.maxHp * 0.6) f.hp += 3 * dt;
     if (f.idleSt > 0.55) f.st = Math.min(100, f.st + (f.blocking ? 11 : 26) * dt); if (now - f.lastHurt > 1.6) f.streak = 0;
     // the guard: it takes a moment to carry a shield from one side to another
@@ -88,16 +97,16 @@ export class World {
       if (i.dodge && f.st > 12) this.dodge(f, i, now); else if (i.shove && f.st > 10) this.start(f, 'shove', i.zone, now); else if (i.shoot) this.start(f, 'shot', 0, now); else if ((i.strike || i.power) && f.st > 6) this.start(f, i.power ? 'power' : 'strike', i.zone, now);
     } else if (f.phase === 'wind') this.wind(f, i, now);
     else if (f.phase === 'act') {
-      if (!f.done && f.t >= f.dur * 0.5) { f.done = true; if (f.move !== 'shot') this.contact(f, now); }
-      if (f.phase === 'act' && f.t >= f.dur) f.set('rec', f.move === 'shot' ? 0.4 : f.w.rec * (f.move === 'power' ? 1.25 : 1) * (f.move === 'shove' ? 0.8 : 1), now);
+      if (f.move === 'whirl') this.sweep(f, now); else if (!f.done && f.t >= f.dur * 0.5) { f.done = true; if (f.move !== 'shot') this.contact(f, now); }
+      if (f.phase === 'act' && f.t >= f.dur) f.set('rec', f.move === 'shot' ? 0.4 : f.move === 'whirl' ? WHIRL.rec : f.w.rec * (f.furyT > 0 ? 0.72 : 1) * (f.move === 'power' ? 1.25 : 1) * (f.move === 'shove' ? 0.8 : 1), now);
     } else if (f.phase === 'rec') {
       // follow one blow with another: quicker if it comes from a new side
-      const early = f.bounced ? 0.8 : 0.42; if (f.t > f.dur * early && i.strike && f.move !== 'shot' && f.st > 6) this.start(f, 'strike', i.zone, now, true); else if (f.t > f.dur * 0.5 && i.dodge && f.st > 12) this.dodge(f, i, now); else if (f.t >= f.dur) { f.bounced = false; f.set('free', 0, now); }
+      const early = f.bounced ? 0.8 : f === this.captain ? 0.3 : 0.42; if (f.t > f.dur * early && i.strike && f.move !== 'shot' && f.st > 6) this.start(f, 'strike', i.zone, now, true); else if (f.t > f.dur * 0.5 && i.dodge && f.st > 12) this.dodge(f, i, now); else if (f.t >= f.dur) { f.bounced = false; f.set('free', 0, now); }
     } else if (f.t >= f.dur) f.set('free', 0, now);
     // turning
-    if (!isNaN(i.yaw)) { const rate = f.phase === 'free' ? (f.slowArm > 1 ? 9 : 14) : f.phase === 'wind' ? 7 : f.phase === 'rec' ? 4 : f.phase === 'act' ? (f.done ? 1 : 4) : f.phase === 'stagger' ? 1.5 : 0, d = ANGLE(i.yaw - f.yaw), s = rate * dt; f.yaw = ANGLE(f.yaw + (Math.abs(d) < s ? d : Math.sign(d) * s)); }
+    if (!isNaN(i.yaw) && !(f.move === 'whirl' && f.phase === 'act')) { const rate = f.phase === 'free' ? (f.slowArm > 1 ? 9 : 14) : f.phase === 'wind' ? 7 : f.phase === 'rec' ? 4 : f.phase === 'act' ? (f.done ? 1 : 4) : f.phase === 'stagger' ? 1.5 : 0, d = ANGLE(i.yaw - f.yaw), s = rate * dt; f.yaw = ANGLE(f.yaw + (Math.abs(d) < s ? d : Math.sign(d) * s)); }
     // moving
-    let mul = this.map.slow(f.x, f.z) * (1 - 0.1 * Math.min(2, f.wounds[3])); if (f.phase === 'wind') mul *= 0.5; else if (f.phase === 'act') mul *= 0.12; else if (f.phase === 'rec') mul *= 0.4; else if (f.phase === 'stagger') mul = 0; else if (f.blocking) mul *= 0.62; if (f.st < 6) mul *= 0.75;
+    let mul = this.map.slow(f.x, f.z) * (1 - 0.1 * Math.min(2, f.wounds[3])); if (f.phase === 'wind') mul *= 0.5; else if (f.phase === 'act') mul *= f.move === 'whirl' ? 0.85 : 0.12; else if (f.phase === 'rec') mul *= 0.4; else if (f.phase === 'stagger') mul = 0; else if (f.blocking) mul *= 0.62; if (f.st < 6) mul *= 0.75;
     const len = Math.hypot(i.mx, i.mz), k = len > 1 ? 1 / len : 1; let sp = f.speed * mul * (i.sprint && f.phase === 'free' && !f.blocking ? 1.32 : 1); if (len > 0.05) { const c = (i.mx * Math.sin(f.yaw) + i.mz * Math.cos(f.yaw)) / len; if (c < 0) sp *= 0.68; else if (c < 0.6) sp *= 0.8; }
     let tx = i.mx * k * sp, tz = i.mz * k * sp; if (f.phase === 'dodge') { const v = 6.8 * (1 - f.t / f.dur) + 1; tx = f.dodgeX * v; tz = f.dodgeZ * v; f.vx = tx; f.vz = tz; }
     if (f.lunge > 0 && ((f.phase === 'wind' && f.t > f.dur * 0.55) || (f.phase === 'act' && !f.done))) { const span = f.move === 'strike' && f.phase === 'wind' ? f.dur * 0.45 + f.w.act * 0.5 : f.w.act * 0.5 + 0.1, v = Math.min(6, f.lunge / span); f.x += Math.sin(f.yaw) * v * dt; f.z += Math.cos(f.yaw) * v * dt; f.lunge = Math.max(0, f.lunge - v * dt); }
@@ -106,14 +115,14 @@ export class World {
   private start(f: Fighter, mv: Move, z: Zone, now: number, chained = false) {
     f.move = mv; f.blocking = false; f.feint = false; f.done = false; f.bounced = false; f.finisher = false; f.combo = ''; if (mv !== 'shot') f.zone = z;
     const rip = now < f.riposte && mv !== 'shot', nx = f.next(now); if (nx && nx.zone === z && mv !== 'shove' && mv !== 'shot') { f.finisher = true; f.combo = nx.name; }
-    let w = mv === 'shot' ? 0.95 : mv === 'shove' ? 0.24 : mv === 'power' ? f.w.power : f.w.wind; w *= mv === 'shot' ? 1 : f.slowArm; if (rip) w *= 0.55; else if (chained) w *= z === f.lastZone ? 1.15 : 0.8;
+    let w = mv === 'whirl' ? WHIRL.wind : mv === 'shot' ? 0.95 : mv === 'shove' ? 0.24 : mv === 'power' ? f.w.power : f.w.wind; w *= mv === 'shot' || mv === 'whirl' ? 1 : f.slowArm * (f.furyT > 0 ? 0.74 : 1); if (rip) w *= 0.55; else if (chained) w *= z === f.lastZone ? 1.15 : 0.8;
     f.holding = mv === 'strike' && f.intent.hold && !rip; f.set('wind', w, now); if (f === this.captain) { if (mv === 'shove') this.answer(f, 3); else this.answer(f, 1); } this.aim(f, mv); this.ev('wind', f, { move: mv, zone: z, chained, riposte: rip });
     if (this.ease && f !== this.captain && f.target === this.captain?.id && !rip) f.dur *= 1.12;
   }
   private wind(f: Fighter, i: Intent, now: number) {
     if (i.cancel && f.t < f.dur * 0.8) { f.st -= 4; f.idleSt = 0; f.set('free', 0, now); this.ev('feint', f, { zone: f.zone }); return; }
     if (i.dodge && f.st > 12 && f.t < f.dur * 0.6) { this.dodge(f, i, now); return; }
-    if (f.move !== 'shot' && f.move !== 'shove' && i.zone !== f.zone) {
+    if (f.move !== 'shot' && f.move !== 'shove' && f.move !== 'whirl' && i.zone !== f.zone) {
       if (f === this.captain && !f.holding) { if (f.t < 0.12) f.zone = i.zone; }                          // a late choice of side, not a trick
       else if (f.t > 0.1 && f.t < f.dur * 0.9 && (f === this.captain || i.feint)) {                       // changing side with the weapon up is a feint: he has to answer all over again, and has less time for it
         const from = f.zone; f.zone = i.zone; f.prevPhase = 'wind'; f.prevZone = from; f.prevT0 = f.t0; f.t = Math.max(Math.min(f.t, f.dur - 0.22), f.dur * 0.3); f.t0 = now; f.st -= 4; f.finisher = false; this.ev('feint', f, { zone: i.zone, from });
@@ -122,12 +131,12 @@ export class World {
     if (f.holding && !i.hold) f.holding = false;
     if (f.holding && f.move === 'strike') { if (f.t > f.dur * 0.92) { f.move = 'power'; f.dur = f.w.power * f.slowArm; this.ev('load', f, {}); } }
     if (f.t < f.dur || (f.holding && f.move === 'power' && f.t < f.dur + 0.9)) return;
-    f.done = false; f.set('act', f.move === 'shot' ? 0.12 : f.w.act * (f.move === 'shove' ? 0.8 : 1), now); f.holding = false; f.st -= f.move === 'shot' ? 5 : f.move === 'shove' ? 12 : f.w.st * (f.move === 'power' ? 1.9 : 1); f.idleSt = 0; f.lastAct = now;
+    f.done = false; f.swept.length = 0; f.set('act', f.move === 'whirl' ? WHIRL.act : f.move === 'shot' ? 0.12 : f.w.act * (f.move === 'shove' ? 0.8 : 1), now); f.holding = false; f.st -= f.move === 'whirl' ? 0 : f.move === 'shot' ? 5 : f.move === 'shove' ? 12 : f.w.st * (f.move === 'power' ? 1.9 : 1) * (f.furyT > 0 ? 0.3 : 1); f.idleSt = 0; f.lastAct = now;
     if (f.move === 'shot') { this.loose(f); return; } if (f === this.captain && f.move !== 'shove') this.tell(0, f.zone); this.ev('swing', f, { move: f.move, zone: f.zone, w: f.w.key, finisher: f.finisher });
   }
   private dodge(f: Fighter, i: Intent, now: number) { let x = i.mx, z = i.mz; const l = Math.hypot(x, z); if (l < 0.1) { x = -Math.sin(f.yaw); z = -Math.cos(f.yaw); } else { x /= l; z /= l; } f.dodgeX = x; f.dodgeZ = z; f.blocking = false; f.st -= 15; f.idleSt = 0; f.set('dodge', 0.38, now); if (f === this.captain) this.answer(f, 2); this.ev('dodge', f); }
   /** Step in as far as the blow needs. */
-  private aim(f: Fighter, mv: Move) { const v = this.pick(f, mv === 'shove' ? 2.6 : f.w.reach + 1.1, 0.8); f.lunge = 0; if (!v) return; const want = mv === 'shove' ? 0.95 : f.w.reach * (f.zone === 3 ? 0.88 : 0.82), d = this.dist(f, v); f.lunge = Math.max(0, Math.min(mv === 'power' ? 1.5 : 1.25, d - want)); }
+  private aim(f: Fighter, mv: Move) { const v = this.pick(f, mv === 'shove' ? 2.6 : f.w.reach + 1.1, 0.8); f.lunge = 0; if (!v || mv === 'whirl') return; const want = mv === 'shove' ? 0.95 : f.w.reach * (f.zone === 3 ? 0.88 : 0.82), d = this.dist(f, v); f.lunge = Math.max(0, Math.min(mv === 'power' ? 1.5 : 1.25, d - want)); }
   /** Whom a blow is meant for: the man he is fighting if he can reach him, otherwise whoever stands in front. */
   private pick(f: Fighter, reach: number, arc: number) { let b: Fighter | null = null, bs = 99; for (const o of this.fighters) { if (o.side === f.side || !(o.up || o.phase === 'yield')) continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz), a = Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)); if (d - 0.3 > reach || a > arc + 0.3 / Math.max(0.5, d)) continue; const s = d + a * 1.4 - (o.id === f.target ? 2.5 : 0) + (o.phase === 'yield' ? 3 : 0); if (s < bs) { bs = s; b = o; } } return b; }
 
@@ -145,34 +154,61 @@ export class World {
       v.done = true; for (const [m, o] of [[f, v], [v, f]]) { m.bounced = true; m.chain.length = 0; m.st -= 6; m.lastBlocked = now; m.set('rec', m.w.rec * 1.1, now); m.bounced = true; m.kx -= Math.sin(m.yaw) * 2.6; m.kz -= Math.cos(m.yaw) * 2.6; void o; } this.ev('clash', f, { by: v.id, zone: f.zone }); return;
     }
     this.land(f, v, now);
+    if (f === this.captain && mv !== 'shove' && f.zone !== 3 && f.w.key !== 'spear' && f.phase === 'act' && (side || mv === 'power' || f.furyT > 0)) for (const o of this.fighters.slice()) {        // the blade goes on into whoever stands beside him
+      if (o === v || o.side === f.side || !o.up) continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d - 0.35 > f.w.reach || Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)) > (side ? 1.35 : 0.65) || !this.map.sight(f.x, f.z, o.x, o.z) || (o.phase === 'dodge' && o.t < 0.32)) continue; this.land(f, o, now, mv === 'power' || f.furyT > 0 ? 0.85 : 0.6);
+    }
   }
+  /** Fury: a roar, and a cut that goes all the way round. While it lasts, each further press buys another. */
+  private rage(f: Fighter, now: number) {
+    if (f.move === 'whirl' && (f.phase === 'wind' || f.phase === 'act')) return;
+    if (f.furyT > 0) { if (f.furyT < 0.6) return; f.furyT = Math.max(0.05, f.furyT - WHIRL_COST); } else { if (f.fury < 100) return; f.fury = 0; f.furyT = FURY; f.st = 100; this.ev('fury', f); for (const o of this.fighters) if (o.side !== f.side && o.up && this.dist(o, f) < 4.2) { o.morale -= 0.12; o.blocking = false; if (o.phase !== 'stagger') { o.set('stagger', 0.45, now); const d = Math.max(0.3, this.dist(o, f)); o.kx += (o.x - f.x) / d * 1.6; o.kz += (o.z - f.z) / d * 1.6; } } }
+    f.riposte = -9; this.start(f, 'whirl', 1, now); f.lunge = 0;
+  }
+  /** The whirl strikes each man as the blade comes round to him. */
+  private sweep(f: Fighter, now: number) {
+    const gone = Math.min(1, f.t / f.dur) * 6.2831853; for (const o of this.fighters.slice()) { if (o.side === f.side || !o.up || f.swept.includes(o.id)) continue; const dx = o.x - f.x, dz = o.z - f.z; if (Math.hypot(dx, dz) - 0.35 > f.w.reach + 0.2) continue; let r = ANGLE(Math.atan2(dx, dz) - f.yaw) + WHIRL_FROM; if (r < 0) r += 6.2831853; if (gone >= r && this.map.sight(f.x, f.z, o.x, o.z)) { f.swept.push(o.id); f.zone = 1; this.land(f, o, now, 1.15); } }
+  }
+  private feed(f: Fighter, n: number) { if (f !== this.captain || f.furyT > 0) return; const was = f.fury; f.fury = Math.min(100, f.fury + n); if (was < 100 && f.fury >= 100) this.ev('furyReady', f); }
+  /** Which part of him this blow would take, if it takes one. */
+  private through(a: Fighter, at: Zone, heavy: boolean): Part {
+    const r = this.cuts.next(), S = at === 1 ? 'R' : at === 2 ? 'L' : this.cuts.next() < 0.5 ? 'R' : 'L'; if (a.move === 'whirl') return r < 0.42 ? 'head' : r < 0.74 ? 'waist' : (`arm${this.cuts.next() < 0.5 ? 'R' : 'L'}` as Part); if (at === 0) return r < 0.52 ? 'head' : (`arm${S}` as Part);
+    const half = heavy && (a.w.two || a.furyT > 0) ? 0.28 : heavy ? 0.12 : 0; return r < 0.40 ? 'head' : r < 0.40 + half ? 'waist' : r < 0.70 + half * 0.5 ? (`arm${S}` as Part) : (`leg${S}` as Part);
+  }
+  private sever(v: Fighter, part: Part, a: Fighter, kill: boolean) { v.lost.push(part); this.ev('sever', v, { part, by: a.id, zone: a.zone, whirl: a.move === 'whirl', kill, w: a.w.key }); }
   /** Change weapons: takes a moment, and leaves a man open. */
   arm(f: Fighter, key: string) { const w = WEAPONS[key]; if (!w || f.w === w || f.phase !== 'free') return false; f.w = w; f.blocking = false; f.chain.length = 0; f.move = 'strike'; f.zone = 1; f.set('stagger', 0.5, this.time); f.arming = true; this.ev('arm', f, { key }); return true; }
-  land(a: Fighter, v: Fighter, now: number) {
-    const shove = a.move === 'shove', power = a.move === 'power', z = a.zone, at = MIRROR[z], dir = Math.atan2(a.x - v.x, a.z - v.z), off = Math.abs(ANGLE(dir - v.yaw)), front = off < 1.15, nx = Math.sin(a.yaw), nz = Math.cos(a.yaw), cap = v === this.captain, rip = now < a.riposte; a.riposte = -9;
+  land(a: Fighter, v: Fighter, now: number, through = 0) {
+    const shove = a.move === 'shove', power = a.move === 'power', z = a.zone, at = MIRROR[z], dir = Math.atan2(a.x - v.x, a.z - v.z), off = Math.abs(ANGLE(dir - v.yaw)), front = off < 1.15, nx = Math.sin(a.yaw), nz = Math.cos(a.yaw), cap = v === this.captain, whirl = a.move === 'whirl', rip = now < a.riposte && !whirl; a.riposte = -9;
     if (v.phase === 'yield') { v.hp = 0; v.set('dead', 9, now); a.kills++; this.ev('murder', v, { by: a.id }); return; }
-    const guard = v.blocking && front && !a.finisher && !(rip && !shove);
+    const guard = v.blocking && front && !a.finisher && !whirl && !(rip && !shove);
     if (guard && shove) { v.blocking = false; v.set('stagger', 0.95, now); v.kx += nx * 5; v.kz += nz * 5; v.st -= 10; this.ev('open', v, { by: a.id }); return; }
     if (guard) {
-      const covers = cap || v.guard === at, perfect = v.blockT < (cap ? PARRY : PERFECT) && (cap || (covers && v.parrying));
-      if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.ev('parry', v, { by: a.id, zone: z }); return; }
+      const covers = cap || v.guard === at, perfect = !through && v.blockT < (cap ? PARRY : PERFECT) && (cap || (covers && v.parrying));
+      if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.feed(v, 24); this.ev('parry', v, { by: a.id, zone: z }); return; }
       if (covers) {
-        const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; v.kx += nx * (power ? 5 : 1.8); v.kz += nz * (power ? 5 : 1.8); if (a.chain.length) a.chain.pop();
+        const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; this.feed(v, 4); const fury = a.furyT > 0;
+        if (a === this.captain && v.w.shield && (v.wood -= power ? (a.w.two ? 58 : 46) : fury ? 40 : a.w.two ? 15 : 11) <= 0) { v.w = { ...v.w, shield: false }; v.blocking = false; v.st = Math.max(20, v.st); v.set('stagger', 1.15, now); v.kx += nx * 6; v.kz += nz * 6; this.feed(a, 18); this.ev('shatter', v, { by: a.id, zone: z }); if (a.chain.length) a.chain.pop(); return; }
+        if (!through && !(fury && !power)) { a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; } v.kx += nx * (power ? 5 : 1.8); v.kz += nz * (power ? 5 : 1.8); if (a.chain.length) a.chain.pop();
         if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 1.15, now); this.ev('open', v, { by: a.id, spent: true }); return; }
         if (power) { v.blocking = false; v.set('stagger', 0.36, now); } this.ev('block', v, { by: a.id, zone: z, power, shield: v.w.shield }); return;
       }
     }
     if (shove) { v.set('stagger', 0.42, now); v.kx += nx * 7; v.kz += nz * 7; v.lastHurt = now; this.hurt(a, v, 3, now); this.ev('shoved', v, { by: a.id }); return; }
-    const arm = v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1), rear = off > 2, dmg = a.w.dmg * (power ? 1.75 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
-    a.landed++; if (now - a.chainT > 1.5) a.chain.length = 0; a.chain.push(z); a.chainT = now; a.lastZone = z; if (a.finisher) a.chain.length = 0;
-    const heavy = power || a.finisher || rip, shrug = !heavy && !cap && (v.streak >= 2 || (v.phase === 'wind' && v.move === 'power' && v.w.two && v.t > v.dur * 0.5)); v.streak++; v.wounds[at === 0 ? 0 : at === 3 ? 3 : 2] += dmg > 16 ? 1 : 0.5;
-    const real = this.hurt(a, v, dmg, now); this.ev('hit', v, { by: a.id, zone: z, heavy, rear, dmg: real, arm, w: a.w.key, finisher: a.finisher, combo: a.combo, riposte: rip, shrug });
-    if (at === 0 && v.up) v.st -= heavy ? 22 : 10; if (v.up && !shrug) { v.blocking = false; v.set('stagger', heavy ? 0.78 : cap ? 0.3 : 0.44, now); v.kx += nx * (heavy ? 6 : 2.6); v.kz += nz * (heavy ? 6 : 2.6); } 
+    const arm = v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1), rear = off > 2, mine = a === this.captain, dmg = a.w.dmg * (power ? 1.75 : whirl ? 1.6 : 1) * (mine ? 1.16 : 1) * (a.furyT > 0 && !whirl ? 1.45 : 1) * (through || 1) * (cap && v.move === 'whirl' && v.phase !== 'free' ? 0.4 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
+    a.landed++; if (!through) { if (now - a.chainT > 1.5) a.chain.length = 0; a.chain.push(z); a.chainT = now; a.lastZone = z; if (a.finisher) a.chain.length = 0; }
+    const heavy = power || a.finisher || rip || whirl || (mine && a.furyT > 0), shrug = !heavy && !cap && (v.streak >= 2 || (v.phase === 'wind' && v.move === 'power' && v.w.two && v.t > v.dur * 0.5)); v.streak++; v.wounds[at === 0 ? 0 : at === 3 ? 3 : 2] += dmg > 16 ? 1 : 0.5;
+    const sharp = z !== 3 && a.w.key !== 'spear' && a.w.key !== 'knife' && !cap, clean = this.cuts.next(); this.edge = sharp && clean < (mine ? (heavy ? 1 : 0.86) : v.side === 1 ? 0.3 : heavy ? 0.35 : 0); const real = this.hurt(a, v, dmg, now), fell = !v.up; if (fell && this.edge && v.phase === 'dead') this.sever(v, this.through(a, at, heavy), a, true); this.edge = false; this.feed(a, fell ? 30 : heavy ? 19 : 13); if (cap) this.feed(v, 7);
+    this.ev('hit', v, { by: a.id, zone: z, heavy, rear, dmg: real, arm, w: a.w.key, finisher: a.finisher, combo: a.combo, riposte: rip, shrug, whirl, through: !!through });
+    if (at === 0 && v.up) v.st -= heavy ? 22 : 10; if (v.up && !shrug && !(v.furyT > 0 && (!heavy || v.move === 'whirl'))) { v.blocking = false; v.set('stagger', heavy ? 0.78 : cap ? 0.3 : 0.44, now); v.kx += nx * (heavy ? (mine ? 7.5 : 6) : 2.6); v.kz += nz * (heavy ? (mine ? 7.5 : 6) : 2.6); }
+    // a heavy cut on a man already half dead can cost him an arm: without the shield arm he fights on, bleeding; without the sword arm he is finished
+    if (mine && heavy && sharp && v.up && !v.deathless && !v.lost.length && v.hp < v.maxHp * 0.5 && this.cuts.next() < (a.furyT > 0 ? 0.8 : 0.5)) {
+      const S = !whirl && at === 1 ? 'R' : !whirl && at === 2 ? 'L' : this.cuts.next() < 0.5 ? 'R' : 'L'; v.leak = 5; v.morale -= 0.35; if (S === 'L' && !v.w.two) { v.w = { ...v.w, shield: false }; v.set('stagger', 1.5, now); this.sever(v, 'armL', a, false); } else { v.blocking = false; v.set('yield', 9, now); this.sever(v, S === 'L' ? 'armL' : 'armR', a, false); this.ev('yield', v, { maimed: true }); }
+    }
   }
   hurt(a: Fighter | null, v: Fighter, dmg: number, now: number) {
-    if (this.ease && a && a !== this.captain) dmg *= v === this.captain ? (now < v.grace ? 0.1 : 0.52) : a.side === 0 ? 0.34 : 0.29; dmg *= this.soft; if (v.deathless) dmg = Math.min(dmg, v.hp - 1);
+    if (this.ease && a && a !== this.captain) dmg *= v === this.captain ? (now < v.grace ? 0.1 : 0.54 + 0.05 * this.hard) : a.side === 0 ? 0.33 - 0.01 * this.hard : 0.29 + 0.015 * this.hard; dmg *= this.soft; if (v.deathless) dmg = Math.min(dmg, v.hp - 1);
     v.hp -= dmg; v.lastHurt = now; if (a) { v.hurtBy = a.id; a.dealt += dmg; } if (v.hp > 0) return dmg;
-    v.hp = 0; v.blocking = false; v.bleed = v === this.captain ? 16 : 34; if (a) a.kills++; const grave = v.rescued || (v !== this.captain && !!a && (a.finisher || a.move === 'power')); v.set(grave ? 'dead' : 'down', 9, now); this.ev(grave ? 'die' : 'down', v, { by: a ? a.id : -1, zone: a ? a.zone : 0 }); return dmg;
+    v.hp = 0; v.blocking = false; v.bleed = v === this.captain ? 16 : 34; if (a) a.kills++; const grave = v.rescued || (v !== this.captain && !!a && (a.finisher || a.move === 'power' || a.move === 'whirl' || this.edge)); v.set(grave ? 'dead' : 'down', 9, now); this.ev(grave ? 'die' : 'down', v, { by: a ? a.id : -1, zone: a ? a.zone : 0 }); return dmg;
   }
   private loose(f: Fighter) {
     const v = this.by(f.target); if (!v) return; const d = Math.hypot(v.x - f.x, v.z - f.z), sp = 30, tt = d / sp, miss = this.rng.gauss() * (0.012 + d * 0.0011) * (1.6 - f.bold), ax = v.x + v.vx * tt * 0.8 - f.x, az = v.z + v.vz * tt * 0.8 - f.z, a = Math.atan2(ax, az) + miss; f.yaw = a;

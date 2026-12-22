@@ -43,12 +43,16 @@ const BLOCK_W: Bits[] = [
 ];
 /** Where on the shaft the left hand holds, measured from the right one. */
 export const SECOND: Partial<Record<Kind, number>> = { two: -0.15, pole: -0.28 };
+/** The whirl: wound up low over the right hip, then the whole body turns with the weapon held out flat. */
+export const WHIRL: Record<Kind, [Pose, Pose]> = Object.fromEntries((['one', 'two', 'pole', 'spear', 'bow'] as Kind[]).map(k => { const two = k === 'two' || k === 'pole', G = GUARD[k]; return [k, [
+  make(G, { hip: [0, -0.17, -0.02], hr: [2, -30, 0], c: [9, -56, 0], r: two ? [-0.32, 1.12, 0.06] : [-0.46, 1.14, -0.10], b: [-0.80, 0.12, -0.58], e: [-0.7, -0.5, -0.5], l: [0.30, 1.16, 0.24], n: [0.6, 0, 0.8] }),
+  make(G, { hip: [0, -0.18, 0.01], hr: [4, -8, 0], c: [11, -16, -7], r: two ? [-0.28, 1.17, 0.38] : [-0.50, 1.19, 0.34], b: [-0.90, 0.05, 0.42], e: [-0.6, -0.8, -0.1], l: [0.46, 1.14, 0.06], n: [0.9, 0, 0.4], fl: [0.05, 0.02], fr: [-0.05, -0.02] })]]; })) as unknown as Record<Kind, [Pose, Pose]>;
 const plainBlock = (k: Kind, side: number): Pose => make(make(GUARD[k], (k === 'one' || k === 'spear' ? BLOCK_S : BLOCK_W)[side]), k === 'pole' && side === 2 ? { r: [0.10, 1.12, 0.47], b: [0.08, 0.98, 0.14] } : {});
 /** The held poses as written above, before the arms were fitted: what tools/seat.ts starts from. */
-export const PLAIN = Object.fromEntries((['one', 'two', 'pole', 'spear'] as Kind[]).map(k => [k, { guard: new Float32Array(GUARD[k]), ease: new Float32Array(EASE[k]), carry: new Float32Array(CARRY[k]), b0: plainBlock(k, 0), b1: plainBlock(k, 1), b2: plainBlock(k, 2), b3: plainBlock(k, 3) }])) as Record<string, Record<string, Pose>>;
+export const PLAIN = Object.fromEntries((['one', 'two', 'pole', 'spear'] as Kind[]).map(k => [k, { guard: new Float32Array(GUARD[k]), ease: new Float32Array(EASE[k]), carry: new Float32Array(CARRY[k]), b0: plainBlock(k, 0), b1: plainBlock(k, 1), b2: plainBlock(k, 2), b3: plainBlock(k, 3), w0: new Float32Array(WHIRL[k][0]), w1: new Float32Array(WHIRL[k][1]) }])) as Record<string, Record<string, Pose>>;
 // Hands and elbows fitted by tools/seat.ts, so that every weapon lies in the closed fist and no arm goes through the body.
 const FIT = seat as unknown as Record<string, Record<string, Bits>>, BLOCKS: Record<string, Pose[]> = {};
-for (const k of ['one', 'two', 'pole', 'spear'] as Kind[]) { BLOCKS[k] = [0, 1, 2, 3].map(i => make(PLAIN[k]['b' + i], FIT[k]?.['b' + i] ?? {})); GUARD[k].set(make(GUARD[k], FIT[k]?.guard ?? {})); EASE[k].set(make(EASE[k], FIT[k]?.ease ?? {})); CARRY[k].set(make(CARRY[k], FIT[k]?.carry ?? {})); }
+for (const k of ['one', 'two', 'pole', 'spear'] as Kind[]) { BLOCKS[k] = [0, 1, 2, 3].map(i => make(PLAIN[k]['b' + i], FIT[k]?.['b' + i] ?? {})); GUARD[k].set(make(GUARD[k], FIT[k]?.guard ?? {})); EASE[k].set(make(EASE[k], FIT[k]?.ease ?? {})); CARRY[k].set(make(CARRY[k], FIT[k]?.carry ?? {})); for (const i of [0, 1]) WHIRL[k][i].set(make(WHIRL[k][i], FIT[k]?.['w' + i] ?? {})); }
 export const block = (k: Kind, side: number): Pose => BLOCKS[k]?.[side] ?? plainBlock(k, side);
 /** The parry: the blade meets his on that side, then sweeps it out and away. */
 export const PARRY_MEET: Bits[] = [

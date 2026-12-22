@@ -107,13 +107,13 @@ export class Squad {
     for (const m of list) {
       const o = m.order; let best: Fighter | null = null, bs = -6; if (m.role === 'bait') { m.target = -1; continue; }
       for (const e of foes) {
-        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? (this.maxTokens > 1 || foes.length === 1 ? 3 : 2) : 2)) continue;
+        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? (this.maxTokens > 1 || foes.length === 1 ? 3 : 2) + (m.eager ? 1 : 0) : 2)) continue;
         if (this.side === 0) {
           const lead = cap && cap.up ? cap : m, threatensCap = cap && e.target === cap.id && hyp(e, cap) < 4.5; if (threatensCap) s += 0.7;
           if (o.do === 'follow' && !(d < 4.5 || hyp(e, lead) < 7.5)) continue; if (o.do === 'hold' && !(d < 3.6 || Math.hypot(e.x - o.x!, e.z - o.z!) < 5.5)) continue; if (o.do === 'back' && d > 3) continue;
           if (o.do === 'guard' && !(threatensCap || d < 3)) continue; if (o.do === 'target') { if (e.id === o.target) s += 6; else if (d > 3) continue; } if (m.role === 'flank1' && d > 3) continue;
         } else {
-          if (!this.alarmed) continue; if (m.role === 'flank1' && d > 3) continue; if (e.kind === 'captain') s += this.tactic === 'surround' ? 2.4 : 0.5;
+          if (!this.alarmed) continue; if (m.role === 'flank1' && d > 3) continue; if (e.kind === 'captain') s += this.tactic === 'surround' ? 2.4 : m.eager ? 2.6 : 0.5;
           if (this.tactic === 'holdbank' && d > 4.5 && e.z < 2.5) continue; if (this.tactic === 'regroup' && d > 5) continue; if (this.tactic === 'bait' && m.role === 'ambush') continue;
         }
         if (s > bs) { bs = s; best = e; }

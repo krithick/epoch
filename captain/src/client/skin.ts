@@ -15,24 +15,42 @@ export function surfaceOf(mesh: THREE.Mesh, matrix: THREE.Matrix4): Surface {
 export function restMatrix(m: THREE.SkinnedMesh) { return new THREE.Matrix4().multiplyMatrices(m.skeleton.bones[0].matrixWorld, m.skeleton.boneInverses[0]).multiply(m.bindMatrix); }
 
 const VERT = `
-uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade;
+uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw;
+#ifdef PIECE
+attribute vec3 aRest, aRestN;
+#endif
 #ifdef BODY
 attribute vec4 color; uniform vec3 sway; uniform float breath, puff, tm;
 #endif
 vec3 gOff;`, NORMAL = `
 vec3 objectNormal=vec3(normal);
-{ vec3 rp=(dq*vec4(position,1.)).xyz, rn=normalize(mat3(dq)*normal); vR=rp; vRn=rn; gOff=vec3(0.); vFace=0.; vMade=0.;
+#ifdef PIECE
+ vR=aRest; vRn=aRestN; gOff=vec3(0.); vFace=step(.5,color.g); vMade=color.b; vSw=color.r;
+#else
+{ vec3 rp=(dq*vec4(position,1.)).xyz, rn=normalize(mat3(dq)*normal); vR=rp; vRn=rn; gOff=vec3(0.); vFace=0.; vMade=0.; vSw=0.;
 #ifdef BODY
- float sw=color.r, fc=step(.5,color.g); vFace=fc; vMade=color.b;
+ float sw=color.r, fc=step(.5,color.g); vFace=fc; vMade=color.b; vSw=color.r;
  gOff+=sway*sw*(.82+.18*sin(rp.x*10.+tm*1.7)); vec2 rd=normalize(rp.xz+vec2(1e-4)); gOff.xz+=rd*sw*(puff+.010*sin(tm*3.3+rp.x*17.+rp.z*11.+rp.y*7.)); rn=normalize(rn+vec3(sin(rp.x*22.+tm*2.+rp.y*6.),0.,cos(rp.z*20.-tm*1.6))*sw*.16);
  if(sw<.01){ vec2 lx=rp.xz-vec2(sign(rp.x)*.089,0.); float lg=smoothstep(.57,.66,rp.y)*(1.-smoothstep(.90,.98,rp.y))*(1.-smoothstep(.19,.24,abs(rp.x))); gOff.xz-=lx*.42*lg; }
  float th=smoothstep(1.12,1.30,rp.y)*(1.-smoothstep(1.44,1.54,rp.y))*(1.-smoothstep(.20,.27,abs(rp.x))); gOff+=vec3(rp.x*.05,.004,rp.z*.10)*th*breath; gOff.y+=.009*breath*smoothstep(1.36,1.48,rp.y);
 #endif
  for(int i=0;i<${N};i++){ float dp=wD[i].w; if(dp<=0.) continue; vec3 d=rp-wP[i].xyz; float al=clamp(dot(d,wD[i].xyz),-wP[i].w,wP[i].w); d-=wD[i].xyz*al; float R=.055+dp*1.4, l=length(d); if(l<R){ float k=1.-l/R; k=k*k*(3.-2.*k); gOff-=rn*dp*k; rn=normalize(rn-d/max(l,1e-4)*(dp/R)*1.35*k*(1.-k)*4.); } }
  objectNormal=normalize(dqi*rn); }
+#endif
+`;
+/** Where a body can be parted, in its rest pose with the arms held out: the neck, either arm, either leg, the waist. cutAt: right arm, left arm, legs, waist. */
+const PARTS = `
+uniform int iLost, iKeep; uniform vec4 cutAt;
+float wob(vec3 p){ return .006*sin(p.x*71.+p.z*53.)+.005*sin(p.y*83.+p.z*37.+1.3)+.004*sin(p.x*131.-p.y*97.); }
+float toCut(vec3 p,int b){ float w=wob(p); if(b==1) return p.y+p.z*.25-1.518+w; if(b==2) return -p.x-cutAt.x+w; if(b==4) return p.x-cutAt.y+w; if(b==32) return p.y-cutAt.w+w; return cutAt.z-p.y+w; }
+bool limb(vec3 p,float sw,int b){ if(b==1) return abs(p.x)<.2&&p.y>1.40; if(b==2) return p.x<-.16&&p.y>1.18; if(b==4) return p.x>.16&&p.y>1.18; if(b==32) return true; return sw<.01&&p.y<.64&&p.z>-.21&&abs(p.x)<.21&&(b==8?p.x>0.:p.x<0.); }
+bool off(vec3 p,float sw,int b){ return limb(p,sw,b)&&toCut(p,b)>0.; }
+bool unseen(vec3 p,float sw){ if(iLost==0&&iKeep==0) return false; if(iKeep==0||iKeep==32){ for(int b=1;b<64;b*=2) if((iLost&b)!=0&&b!=iKeep&&off(p,sw,b)) return true; return iKeep==32&&!off(p,sw,32); } return !off(p,sw,iKeep); }
+float rim(vec3 p,float sw){ float d=9.; if(iKeep!=0) return abs(toCut(p,iKeep)); for(int b=1;b<64;b*=2) if((iLost&b)!=0&&limb(p,sw,b)) d=min(d,abs(toCut(p,b))); return d; }
 `, FRAG = `
-uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; float gFine=0.;
+uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw; float gFine=0.; uniform float soak, half2;
 #ifdef BODY
+${PARTS}
 float ring(vec2 p){ vec2 c=vec2(fract(p.x+.5*mod(floor(p.y),2.))-.5,fract(p.y)-.5); c.y*=.86; return (1.-smoothstep(.07,.17,abs(length(c)-.36)))*(.72+.56*c.x); }
 vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1); return normalize(abs(det)*N-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)); }
 #endif`, MADE = `
@@ -57,15 +75,42 @@ vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPositio
  float bb=smoothstep(.22,.42,vR.y)*bladeBlood*smoothstep(.62-.42*bladeBlood,.74-.30*bladeBlood,n1.r*.6+n2.g*.4); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.006,.005),bb); metalnessFactor*=1.-bb*.9; roughnessFactor=mix(roughnessFactor,.34,bb);
 #endif
 }`;
+/** Where he has been cut through: what is inside shows, and cloth and steel near the edge are soaked. Blood of others spatters whoever stands close. */
+const FLESH = `
+#ifdef BODY
+{ vec2 q=abs(vRn.y)>.7?vR.xz:abs(vRn.x)>abs(vRn.z)?vR.zy:vR.xy; vec4 a=texture2D(nt,q*2.3), c=texture2D(nt,q*9.);
+ if(soak>.001){ float k=smoothstep(1.02-soak*.62,1.10-soak*.62,a.r*.62+c.g*.42+(vR.y>1.2?.06:0.)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.008,.007)*(.5+c.r),k*.92); metalnessFactor*=1.-k*.9; roughnessFactor=mix(roughnessFactor,.28,k); }
+ if(iLost!=0||iKeep!=0){ float d=rim(vR,vSw); float w=(1.-smoothstep(.0,.035+.11*a.r,d))*.95; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.24,.006,.006)*(.45+c.r),w); metalnessFactor*=1.-w; roughnessFactor=mix(roughnessFactor,.22,w); if(!gl_FrontFacing&&d<.17){ diffuseColor.rgb=mix(vec3(.30,.018,.016),vec3(.12,.004,.005),c.g)*(1.1-d*4.); metalnessFactor=0.; roughnessFactor=.3; } } }
+#endif
+`, GONE = `
+#ifdef BODY
+if(unseen(vR,vSw)) discard;
+#endif
+#ifdef WOOD
+if(half2!=0.){ float j=vR.x+vR.y*.30+(texture2D(nt,vec2(vR.y*1.7,.37)).r-.5)*.16; if(j*half2<0.) discard; }
+#endif
+`;
+export const BIT: Record<string, number> = { head: 1, armR: 2, armL: 4, legL: 8, legR: 16, waist: 32 };
 interface U { [k: string]: { value: any } }
 export class Hide {
   u: U; private n = 0; private grow: number[] = new Array(N).fill(0); mats: THREE.MeshStandardMaterial[] = [];
   constructor(public surfs: Surface[], noise: THREE.Texture, kind: 'BODY' | 'WOOD' | 'BLADE') {
-    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 } }; this.kind = kind;
+    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 }, iLost: { value: 0 }, cutAt: { value: new THREE.Vector4(0.3, 0.3, 0.46, 1.09) }, soak: { value: 0 } }; this.kind = kind;
   }
   private kind: string;
   /** Give a material this body's damage. Every fighter needs his own copy of the material. */
-  wear(m: THREE.MeshStandardMaterial, part = 0) { const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi } }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; m.onBeforeCompile = s => { Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed+=dqi*gOff;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif'); }; m.customProgramCacheKey = () => 'hide-' + k; m.needsUpdate = true; this.mats.push(m); return m; }
+  wear(m: THREE.MeshStandardMaterial, part = 0, keep = 0, half = 0) {
+    const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi }, iKeep: { value: keep }, half2: { value: half } }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; if (keep) m.defines.PIECE = '';
+    m.onBeforeCompile = s => {
+      Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef PIECE\ntransformed+=dqi*gOff;\n#endif');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + GONE).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT + FLESH).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif');
+    }; m.customProgramCacheKey = () => 'hide-' + k + (keep ? '-piece' : ''); m.needsUpdate = true; this.mats.push(m); return m;
+  }
+  /** The same cuts for the shadow. */
+  shade(part = 0, keep = 0) {
+    const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), own = { dq: { value: this.surfs[part].dq }, iKeep: { value: keep } }; if (keep) m.defines = { ...(m.defines || {}), PIECE: '' };
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, { iLost: this.u.iLost, cutAt: this.u.cutAt }, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying vec4 vP; uniform mat4 dq;\n#ifdef PIECE\nattribute vec3 aRest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef PIECE\nvP=vec4(aRest,color.r);\n#else\nvP=vec4((dq*vec4(position,1.)).xyz,color.r);\n#endif'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vP;\n' + PARTS).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(unseen(vP.xyz,vP.w)) discard;'); }; m.customProgramCacheKey = () => 'shade' + (keep ? '-piece' : ''); return m;
+  }
   /** The point of the real surface nearest to `p` (in the rest pose) that faces `toward`. */
   nearest(p: THREE.Vector3, toward: THREE.Vector3, o: THREE.Vector3, nOut: THREE.Vector3) { let bd = 1e9, S: Surface | null = null, b = 0; for (const s of this.surfs) { const P = s.pos, Q = s.nor; for (let i = 0; i < P.length; i += 3) { const f = Q[i] * toward.x + Q[i + 1] * toward.y + Q[i + 2] * toward.z; if (f < 0.25) continue; const d = (P[i] - p.x) ** 2 + (P[i + 1] - p.y) ** 2 + (P[i + 2] - p.z) ** 2 - f * 0.002; if (d < bd) { bd = d; b = i; S = s; } } } if (!S) { o.copy(p); nOut.copy(toward); return false; } o.fromArray(S.pos, b); nOut.fromArray(S.nor, b); return true; }
   /** blood 0..1, cut 0..1, scrape 0..1, dent in metres. Old damage is only replaced when there is no room left. */
@@ -79,7 +124,7 @@ const M = new THREE.Matrix4(), R = new THREE.Matrix4(); export function toRest(p
 
 /** A cloak: a small sheet of points held at the shoulders, pulled by its weight, by the wind and by the man inside it. */
 export class Cape {
-  mesh: THREE.Mesh; private W = 12; private H = 14; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private g = new THREE.BufferGeometry(); private ready = false; private was = v(); private a = v(); private b = v();
+  mesh: THREE.Mesh; private W = 12; private H = 14; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private g = new THREE.BufferGeometry(); private ready = false; gone = false; private was = v(); private a = v(); private b = v();
   constructor(color: string, sign: string, cross: boolean, private len = 1.02) {
     const W = this.W, H = this.H, ix: number[] = [], uv: number[] = []; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { this.p.push(v()); this.o.push(v()); uv.push(i / (W - 1), 1 - j / (H - 1)); if (i < W - 1 && j < H - 1) { const k = j * W + i; ix.push(k, k + W, k + 1, k + 1, k + W, k + W + 1); } } this.g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(W * H * 3), 3)); this.g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.g.setIndex(ix);
     const c = document.createElement('canvas'); c.width = 512; c.height = 768; const q = c.getContext('2d')!; q.scale(2, 2); q.fillStyle = color; q.fillRect(0, 0, 256, 384); q.fillStyle = sign; if (cross) { q.fillRect(112, 60, 32, 210); q.fillRect(52, 118, 152, 30); } else { q.save(); q.translate(128, 180); q.rotate(-0.95); q.fillRect(-260, -18, 520, 36); q.restore(); } q.fillRect(0, 366, 256, 8); for (let i = 0; i < 2600; i++) { q.globalAlpha = 0.05; q.fillStyle = Math.random() < 0.6 ? '#000' : '#fff'; q.fillRect(Math.random() * 256, Math.random() * 384, 1 + Math.random() * 2, 4 + Math.random() * 26); } const gr = q.createLinearGradient(0, 250, 0, 384); gr.addColorStop(0, 'rgba(40,28,16,0)'); gr.addColorStop(1, 'rgba(40,28,16,.62)'); q.globalAlpha = 1; q.fillStyle = gr; q.fillRect(0, 0, 256, 384);
