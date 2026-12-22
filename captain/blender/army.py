@@ -214,8 +214,9 @@ def boots(m, top=.37, col=(.085, .050, .028), cuffs=True):
         sl.vertex_groups.clear(); sl.data.color_attributes.remove(sl.data.color_attributes['Tag']); m.add(paint(sl, mat('sole', (.035, .022, .014), .9, 0, 'leather')), W)
         if cuffs: m.add(paint(solid(loft('cuff', [((.089 * s, .030, top + .014), .068, .079), ((.089 * s, .029, top - .012), .073, .083), ((.089 * s, .028, top - .058), .073, .081), ((.089 * s, .028, top - .062), .066, .073)], 22, False), .005), mat('fold', tuple(min(1, x * 1.9) for x in col), .8, 0, 'leather')), bone='shin' + n)
         m.add(paint(loft('strap', [((math.cos(t) * .050 + .090 * s, .026 + math.sin(t) * .062, .118 + .006 * math.sin(t)), .0045, .011, (-math.sin(t), math.cos(t), 0)) for t in np.linspace(0, 2 * math.pi, 21)], 8, False), mat('leather', (.17, .095, .05), .66, 0, 'leather')), bone='shin' + n)
-def coat(m, col, kind='quilt', length=.60, col2=None, thick=.024, sleeves=.715, name='coat', under=False, bare_=False):
+def coat(m, col, kind='quilt', length=.60, col2=None, thick=.024, sleeves=.715, name='coat', under=False, bare_=False, shown=0.):
     C = mat(name, col, .93, 0, kind, col2); c = m.c; x = np.abs(c[:, 0]); k = torso(m, .97) | ((c[:, 2] > 1.25) & (x > .15) & (x < sleeves) & (m.g(*ARMS, 'shoulderL', 'shoulderR', 'chest') > .5) & (m.g('head', 'neck') < .3))
+    if shown: k &= x > shown                                                                           # mail over it: only the lower sleeves can ever be seen
     def off(p): ax = abs(p[0]); return thick * (1 if ax < .2 else .78 if ax < .45 else .62) * (1 + .10 * math.sin(ax * 62) * (ax > .26)) * (.42 if under and ax > .20 else 1)
     o = m.cut('coat', k, off, 14); rumple(o, .012, (9, 14, 14), seed=3); m.wear(paint(o, C), .006); m.layer(o)
     if not bare_: skirt(m, C, 1.03, length, .004, .052, folds=9, amp=.06)
@@ -232,7 +233,7 @@ def skirt(m, C, z0, z1, off, flare, folds=11, amp=.07, rows=9, n=60, swing=1., s
     o = mesh(tag, vs, f); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); P = np.array([w.co for w in o.data.vertices]); m.add(paint(o, C), legs(m, P, bool(slit)), swing=lambda p: .16, plate=0.); o['cloth'] = 1; m.layer(o); return o
 def surcoat(m, col, col2, sign, length=.52, ragged=0., thick=.013):
     T = mat('tabard', col, .95, 0, 'cloth', col2, sign); c = m.c; x = np.abs(c[:, 0]); k = torso(m, 1.0, 1.497) & (x < np.where(c[:, 2] > 1.36, .150, .20)); base = max(.012, thick); grown = m.layers_off
-    o = m.cut('surcoat', k, lambda p: grown + base, 18); rumple(o, .012, (10, 10, 6), seed=5); clear_of(m, o, .005); W0 = m.own(o); m.wear(paint(o, T), .005, W=W0); m.layer(o); s = skirt(m, T, 1.04, length, .016, .092, folds=8, amp=.06, rows=12, slit=(math.pi * 1.5,), solid_=.005, tag='skirts')
+    o = m.cut('surcoat', k, lambda p: grown + base, 18); rumple(o, .012, (10, 10, 6), seed=5); clear_of(m, o, .005); W0 = m.own(o); m.wear(paint(o, T), W=W0); m.layer(o); s = skirt(m, T, 1.04, length, .016, .092, folds=8, amp=.06, rows=12, slit=(math.pi * 1.5,), solid_=.005, tag='skirts')
     if ragged:
         for w in s.data.vertices:
             u = max(0, (length + .16 - w.co.z) / .16); w.co.z += u * ragged * .12 * max(0, noise.noise(V((w.co.x * 30, w.co.y * 30, 1.5))) + .2)
@@ -249,7 +250,7 @@ def gloves(m, col=(.20, .125, .07), cuff=True):
 
 # ---------- mail ----------
 def mail(m, length=.76, sleeve=.45, thick=.030, neck=True, under=False):
-    c = m.c; x = np.abs(c[:, 0]); k = torso(m, .97) | ((c[:, 2] > 1.2) & (x > .15) & (x < sleeve) & (m.g(*ARMS, 'shoulderL', 'shoulderR', 'chest') > .5) & (m.g('head', 'neck') < .3)); o = m.cut('mail', k, lambda p: thick * (1 if abs(p[0]) < .2 else .45 if under else .95 + .45 * max(0, (abs(p[0]) - .36) / .1)), 16); rumple(o, .010, (10, 12, 12), seed=9); m.wear(paint(o, MAIL()), .006); m.layer(o); skirt(m, MAIL(), 1.03, length, .002, .018, folds=8, amp=.03, rows=7, solid_=.005, tag='mailskirt')
+    c = m.c; x = np.abs(c[:, 0]); k = torso(m, .97) | ((c[:, 2] > 1.2) & (x > .15) & (x < sleeve) & (m.g(*ARMS, 'shoulderL', 'shoulderR', 'chest') > .5) & (m.g('head', 'neck') < .3)); o = m.cut('mail', k, lambda p: thick * (1 if abs(p[0]) < .2 else .45 if under else .95 + .45 * max(0, (abs(p[0]) - .36) / .1)), 16); rumple(o, .010, (10, 12, 12), seed=9); m.wear(paint(o, MAIL())); m.layer(o); skirt(m, MAIL(), 1.03, length, .002, .018, folds=8, amp=.03, rows=7, solid_=.005, tag='mailskirt')
 def aventail(m, up=True, col=None):
     """the mail hood: over the head and shoulders, or pushed back round the neck"""
     M = MAIL() if col is None else mat('hood', col, .95, 0, 'cloth'); c = m.c; ax = np.abs(c[:, 0])
@@ -379,7 +380,7 @@ def dress(name):
     q = MEN[name]; random.seed(4); mix = hm.macro(old=q['old'], muscle=q['muscle'], weight=q['weight'], ideal=.5); r = random.Random(name)
     for t, k in (('nose/nose-scale-horiz-incr', r.uniform(0, .5)), ('nose/nose-hump-incr', r.uniform(0, .6)), ('chin/chin-width-incr', r.uniform(0, .6)), ('head/head-square', r.uniform(0, .5)), ('cheek/l-cheek-bones-incr', .4), ('cheek/r-cheek-bones-incr', .4), ('eyebrows/eyebrows-trans-down', r.uniform(0, .4)), ('head/head-age-incr', q['old'] * .4)): mix.update({t: k} if BASE is None or 'targets/' + t in BASE.names else {})
     if BASE is None: globals()['BASE'] = hm.Base(); mix = {k: v for k, v in mix.items() if 'targets/' + k in BASE.names}
-    m = Man(mix); st = steel(q['arms'] if q.get('arms') in ('plain', 'bright', 'black', 'worn') else 'plain'); m.layers_off = .024; hose(m); boots(m, cuffs=not q.get('legs')); full = q.get('arms') in ('plain', 'bright', 'black', 'worn'); coat(m, q['coat'], length=q['len'], under=full, bare_=bool(q.get('mail') or q.get('tab')))
+    m = Man(mix); st = steel(q['arms'] if q.get('arms') in ('plain', 'bright', 'black', 'worn') else 'plain'); m.layers_off = .024; hose(m); boots(m, cuffs=not q.get('legs')); full = q.get('arms') in ('plain', 'bright', 'black', 'worn'); coat(m, q['coat'], length=q['len'], under=full, bare_=bool(q.get('mail') or q.get('tab')), shown=q['mail'][1] - .05 if q.get('mail') else 0.)
     if q.get('mail'): mail(m, *q['mail'], under=full); m.layers_off = .033
     if q.get('tab') and not (q.get('cuirass') and q.get('over', 1) == 0):
         if q.get('cuirass'): cuirass(m, steel(q['cuirass']), 2, False); m.layers_off += .034
