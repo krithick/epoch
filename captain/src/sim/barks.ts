@@ -1,5 +1,7 @@
 // What men shout. Every line is tied to something that really just happened or was really just decided.
 export const LINES: Record<string, string[]> = {
+  // the same moments away from the ford, where there is no water to shout about
+  sight1W: ['To arms! It is the captain!', 'Strangers! Form up!', 'Up, up! They are on us!'], winW: ['That is the last of them!', 'It is over. Breathe!'], pushW: ['Forward! Finish them!', 'Together! Drive them back!'], regroupW: ['Fall back! Close up on me!', 'Back! Shields together!'],
   sight0: ['There they are, {place}!', 'Eyes up! {n} of them, {place}!'], sight1: ['Men at the ford! Form up!', 'To arms! They are coming over the water!'],
   go: ['Aye, captain!', 'With you!', 'On it!', 'Moving!'], hold: ['Shields up! We stand here!', 'Not one step back!'], charge: ['Charge! At them!', 'Go! Go! Go!'], flankGo: ['Round the side, quiet now!', 'We will take them from behind!'], flankHit: ['Now! Into their backs!', 'They never saw us!'],
   behind: ['Behind you, captain!', 'Captain! Your back!'], left: ['On your left, captain!', 'Captain, left!'], right: ['On your right, captain!', 'Captain, right!'], intercept: ['This one is mine!', 'Get away from the captain!', 'Face me, you dog!'],

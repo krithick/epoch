@@ -2,26 +2,47 @@
 export interface Circle { x: number; z: number; r: number; h: number; kind: string; s?: number }
 export interface Box { x: number; z: number; hx: number; hz: number; rot: number; h: number; kind: string }
 
-export const EDGE = 31;
+/** The valley that can be walked: west to east, and from our camp in the south to the castle in the north. */
+export const WORLD = { x: 104, z0: -132, z1: 156 };
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const RIVER_W = 3.5;
-export const riverZ = (x: number) => 2.1 * Math.sin(x * 0.11 + 0.6) - 1;
+export const riverZ = (x: number) => { const a = Math.abs(x); return 2.1 * Math.sin(x * 0.11 + 0.6) - 1 + (a > 30 ? smooth(30, 66, a) * (7 * Math.sin(x * 0.045 + 0.9) - 4) : 0); };
 export const BRIDGE = { x: 17.6, hw: 1.45, y: 0.42 };
-const FORDS = [{ x: 0, r: 5.2 }, { x: -23.5, r: 2.6 }];
+const FORDS = [{ x: 0, r: 5.2 }, { x: -23.5, r: 2.6 }, { x: 66, r: 3.4 }];
 export const fordness = (x: number) => { let f = 0; for (const q of FORDS) f = Math.max(f, 1 - smooth(q.r - 0.8, q.r + 1.6, Math.abs(x - q.x))); return f; };
 export const onBridge = (x: number, z: number) => Math.abs(x - BRIDGE.x) < BRIDGE.hw && Math.abs(z - riverZ(BRIDGE.x)) < RIVER_W + 1.9;
 
+/** The places of the valley. `r` is how far the place reaches, `y` the height its ground is levelled to. */
+export interface Site { id: string; name: string; x: number; z: number; r: number; y: number }
+export const SITES: Record<string, Site> = {
+  camp: { id: 'camp', name: 'Our camp', x: -4, z: -112, r: 13, y: 2.2 }, village: { id: 'village', name: 'Millbrook', x: -72, z: -62, r: 19, y: 1.9 }, road: { id: 'road', name: 'The old road', x: 58, z: -70, r: 12, y: 2.0 },
+  ford: { id: 'ford', name: 'The ford', x: 1, z: 6, r: 24, y: 0 }, tower: { id: 'tower', name: 'The watchtower', x: 70, z: 52, r: 14, y: 6.2 }, pens: { id: 'pens', name: 'The captives', x: -62, z: 62, r: 14, y: 3.4 }, keep: { id: 'keep', name: 'Ranulf’s keep', x: 2, z: 118, r: 27, y: 5.4 },
+};
+const PADS = [SITES.camp, SITES.village, SITES.road, SITES.tower, SITES.pens, SITES.keep];
+/** The roads, as lines of points. */
+export const ROADS: [number, number][][] = [
+  [[-4, -112], [-1, -96], [4, -76], [2, -54], [-3, -34], [0, -20], [0, -8], [0, 6], [2, 13]], [[2, -54], [-18, -56], [-40, -64], [-72, -62]], [[4, -76], [24, -78], [42, -72], [58, -70], [76, -56], [82, -34], [70, -16], [66, -4], [66, 12], [72, 32], [70, 52]],
+  [[10, 13], [14, 30], [8, 48], [6, 70], [3, 88], [2, 104]], [[2, 13], [6, 13], [10, 13]], [[8, 48], [-14, 54], [-38, 58], [-62, 62]], [[6, 70], [30, 64], [50, 58], [70, 52]], [[-72, -62], [-66, -40], [-46, -22], [-27, -14], [-23.5, -4], [-23.5, 8], [-36, 26], [-52, 44], [-62, 62]],
+];
+const SEG: [number, number, number, number][] = []; for (const r of ROADS) for (let i = 1; i < r.length; i++) SEG.push([r[i - 1][0], r[i - 1][1], r[i][0], r[i][1]]);
+/** How far a point is from the nearest road. */
+export function roadD(x: number, z: number) { let m = 1e9; for (const [ax, az, bx, bz] of SEG) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), u = ax + dx * t - x, w = az + dz * t - z, d = u * u + w * w; if (d < m) m = d; } return Math.sqrt(m); }
 /** How deep the water is: 0 on dry land, 1 in mid stream. */
 export function depth(x: number, z: number) {
   const d = Math.abs(z - riverZ(x)); if (d > RIVER_W) return 0;
   return (1 - (d / RIVER_W) ** 2) * (1 - 0.68 * fordness(x));
 }
+/** How far outside the valley a point lies. */
+const beyond = (x: number, z: number) => { const a = Math.max(0, Math.abs(x) - WORLD.x), b = Math.max(0, WORLD.z0 - z, z - WORLD.z1); return Math.hypot(a, b); };
 export function ground(x: number, z: number) {
   const d = Math.abs(z - riverZ(x)), cut = 1 - smooth(RIVER_W * 0.35, RIVER_W + 2.6, d);
   let y = 0.3 * Math.sin(x * 0.13 + 0.4) * Math.cos(z * 0.12) + 0.14 * Math.sin(x * 0.37 + z * 0.21) + 0.05 * Math.sin(x * 1.1 - z * 0.9);
   y += smooth(4, 19, z) * 2.1 + smooth(5, 26, -z) * 1.2;
+  // away from the ford the land rolls, and climbs towards the castle
+  const far = smooth(26, 50, Math.max(Math.abs(x), Math.abs(z) * 0.92)); if (far > 0) { const dry = smooth(5, 20, d); y += far * dry * (1.5 * Math.sin(x * 0.047 + 1.1) * Math.cos(z * 0.041 - 0.4) + 1.0 * Math.sin(x * 0.021 - z * 0.033 + 2.2) + 0.45 * Math.sin(x * 0.11 + z * 0.083) + smooth(40, 118, z) * 2.2 + smooth(46, 84, Math.abs(x)) * 1.7); }
+  for (const p of PADS) { const q = (x - p.x) ** 2 + (z - p.z) ** 2, R = p.r * 1.55; if (q < R * R) { const k = 1 - smooth(p.r * 0.82, R, Math.sqrt(q)); y += (p.y + 0.06 * Math.sin(x * 0.7) * Math.cos(z * 0.6) - y) * k; } }
   y = y * (1 - cut * 0.85) - cut * (1.35 - 0.72 * fordness(x));
-  const out = Math.max(Math.abs(x), Math.abs(z)) - EDGE; if (out > 0) y += Math.pow(out, 1.25) * 0.16;
+  const out = beyond(x, z); if (out > 0) y += (21 * (1 - Math.exp(-out / 21)) + 1.6 * Math.sin(x * 0.09 + z * 0.05) * smooth(8, 30, out)) * (0.25 + 0.75 * smooth(5, 34, d));
   return y;
 }
 export const WATER_Y = -0.42;
@@ -46,49 +67,89 @@ export const CIRCLES: Circle[] = [
   T(16, -9, 1.1), T(22, -7, 1.3), T(26, -15, 1.2), T(19, -18, 1.4), T(13, -24, 1.1), T(-22, -13, 1.2), T(-26, -20, 1.3), T(-17, -20, 1.1), T(-10, -25, 1.2), T(27, -25, 1.2), T(-28, -7, 1.1), T(28, 4, 1.1),
 ];
 
-const N = EDGE * 2 + 2, O = EDGE + 1;           // one metre cells
+/** Buildings and other things made in Blender: what stands where, for the picture, and what of it is solid. */
+export interface Thing { m: string; x: number; z: number; r?: number; s?: number; y?: number }
+export const THINGS: Thing[] = [];
+const box = (x: number, z: number, hx: number, hz: number, rot: number, h: number, kind = 'thing') => BOXES.push({ x, z, hx, hz, rot, h, kind }), round = (x: number, z: number, r: number, h: number, kind = 'thing') => CIRCLES.push({ x, z, r, h, kind });
+/** Put a thing down. The solid part is given in its own axes; r turns it. */
+const put = (m: string, x: number, z: number, r = 0, solid: [number, number, number] | null = null, s = 1) => { THINGS.push({ m, x, z, r, s }); if (solid) box(x, z, solid[0] * s, solid[1] * s, -r, solid[2] * s); };
+{
+  const house = (x: number, z: number, r: number, burnt = false, s = 1) => put(burnt ? 'burnt' : 'cottage', x, z, r, [3.35, 2.45, burnt ? 1.6 : 4], s), tent = (x: number, z: number, r: number) => put('tent', x, z, r, [1.5, 0.75, 1.9]), wall = (m: string, x: number, z: number, r: number, hx: number, hz: number, h: number) => put(m, x, z, r, [hx, hz, h]);
+  const c = SITES.camp; put('pavilion', c.x + 5.5, c.z - 6, 0.6); round(c.x + 5.5, c.z - 6, 2.35, 3.6); tent(c.x - 7.5, c.z - 4, -0.5); tent(c.x - 8.6, c.z + 1.8, -0.1); tent(c.x - 5.2, c.z - 8.6, -1.1); tent(c.x + 9.4, c.z + 1.6, 2.9); put('rack', c.x - 3.4, c.z + 5.4, 0.4, [0.9, 0.25, 1.2]); put('anvil', c.x + 4.6, c.z + 4.6, 0.7); round(c.x + 4.6, c.z + 4.6, 0.5, 1); put('crate', c.x + 6.2, c.z + 5.2, 0.3, [0.45, 0.35, 0.7]); put('crate', c.x + 6.9, c.z + 4.3, 1.1, [0.45, 0.35, 0.7]); put('logs', c.x - 1.4, c.z - 5.8, 0.1, [1.15, 0.5, 0.8]); for (const [x, z, r] of [[-12.5, 5, 1.2], [-11, 8.6, 0.8], [11.6, 7.4, -0.9], [13, 4, -1.3], [-13.4, 0.6, 1.5], [13.6, -0.6, -1.55]] as [number, number, number][]) wall('palisade', c.x + x, c.z + z, r, 2, 0.18, 2.6);
+  const v = SITES.village; house(v.x - 9, v.z - 8, 0.35); house(v.x + 6, v.z - 11, -0.2, true); house(v.x + 16, v.z - 8.5, -1.1); house(v.x - 12.5, v.z + 4, 1.5, true); house(v.x - 3, v.z + 11.5, 3.0); house(v.x + 9, v.z + 10.5, 2.5, true, 0.9); put('well', v.x + 0.5, v.z - 0.6, 0.3); round(v.x + 0.5, v.z - 0.6, 1.1, 2.4); put('hay', v.x + 17, v.z + 6.5); round(v.x + 17, v.z + 6.5, 1.4, 2.2); put('hay', v.x - 17.5, v.z - 3.5, 1, null, 0.85); round(v.x - 17.5, v.z - 3.5, 1.2, 2); for (let i = 0; i < 6; i++) put('fence', v.x - 18.5 + i * 0.7, v.z - 14 - i * 0.2 + i * i * 0.02, 0.1, i % 2 ? null : [1.6, 0.1, 1]); put('cart', v.x + 5.4, v.z + 3.4, 0.9, [1.5, 0.8, 1.25]); put('crate', v.x - 5.6, v.z + 6.4, 0.5, [0.45, 0.35, 0.7]); put('barrel', v.x - 6.4, v.z + 7.2, 0); round(v.x - 6.4, v.z + 7.2, 0.38, 0.95);
+  const o = SITES.road; put('cart', o.x + 1.5, o.z - 0.5, 0.5, [1.5, 0.8, 1.25]); put('crate', o.x - 1.4, o.z + 1.3, 0.8, [0.45, 0.35, 0.7]); put('crate', o.x + 0.3, o.z + 2.2, 0.2, [0.45, 0.35, 0.7]); put('barrel', o.x + 3.6, o.z + 1.4, 0); round(o.x + 3.6, o.z + 1.4, 0.38, 0.95); put('logs', o.x - 6, o.z - 5, 0.9, [1.15, 0.5, 0.8]); put('logs', o.x + 8.4, o.z + 5.2, 2.2, [1.15, 0.5, 0.8]); put('rock1', o.x - 7.5, o.z + 6.5, 1, null, 1.3); round(o.x - 7.5, o.z + 6.5, 1.25, 1.3); put('rock0', o.x + 8.5, o.z - 6, 2, null, 1.5); round(o.x + 8.5, o.z - 6, 1.4, 1.6);
+  const t = SITES.tower; put('watch', t.x + 2, t.z + 5, 0.15); for (const x of [-1, 1]) for (const z of [-1, 1]) round(t.x + 2 + x * 2, t.z + 5 + z * 2, 0.24, 6); tent(t.x - 6.5, t.z + 3.6, -0.6); tent(t.x + 8.4, t.z - 0.6, 2.7); put('crate', t.x - 2.6, t.z + 7, 0.4, [0.45, 0.35, 0.7]); put('rack', t.x + 5.6, t.z + 6.6, 2.6, [0.9, 0.25, 1.2]); put('logs', t.x - 5, t.z - 2.6, 0.4, [1.15, 0.5, 0.8]); for (let i = 0; i < 9; i++) { const a = -2.5 + i * 0.41 + (i > 4 ? 0.5 : 0); wall('palisade', t.x + Math.sin(a + Math.PI) * 12.4 * (i > 4 ? 1 : 1), t.z - Math.cos(a) * 12.4 * -1, -a, 2, 0.18, 2.6); }
+  const p = SITES.pens; for (const [x, z, r] of [[-4.5, 4.2, 0.1], [0.4, 5.6, -0.1], [5.2, 4, -0.25]] as [number, number, number][]) wall('cage', p.x + x, p.z + z, r, 1.4, 1.4, 2.1); tent(p.x - 8.8, p.z - 2.8, 0.2); tent(p.x + 9.2, p.z - 3.4, 2.8); put('rack', p.x + 6.6, p.z - 6.4, 0.2, [0.9, 0.25, 1.2]); put('hay', p.x - 9.6, p.z + 6, 0, null, 0.7); round(p.x - 9.6, p.z + 6, 1, 1.6); put('cart', p.x + 2.8, p.z - 8.4, 0.2, [1.5, 0.8, 1.25]); for (const [x, z] of [[-6, -9], [-2.6, -10], [9.8, 5.6], [10.6, 2.6]] as [number, number][]) put('fence', p.x + x, p.z + z, x > 5 ? 1.5 : 0.1, [1.6, 0.1, 1]);
+  // the castle: a square of walls with a tower at each corner, the gate to the south, the keep against the north wall
+  const k = SITES.keep, W = 21, D = 21; put('kgate', k.x, k.z - D, 0); box(k.x - 3.1, k.z - D, 1.35, 1.65, 0, 7); box(k.x + 3.1, k.z - D, 1.35, 1.65, 0, 7); for (const s of [-1, 1]) { for (let i = 0; i < 2; i++) wall('kwall', k.x + s * (8.3 + i * 7.9), k.z - D, 0, 4, 0.8, 4.6); for (let i = 0; i < 5; i++) wall('kwall', k.x + s * W, k.z - D + 4.6 + i * 7.95, Math.PI / 2, 4, 0.8, 4.6); } for (let i = 0; i < 5; i++) wall('kwall', k.x - 16 + i * 8, k.z + D, 0, 4, 0.8, 4.6);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) { put('ktower', k.x + x * W, k.z + z * D, x * z); put('ktdark', k.x + x * W, k.z + z * D, x * z); round(k.x + x * W, k.z + z * D, 3.05, 9); } put('keep', k.x, k.z + 13.6, Math.PI, [5.6, 4.6, 13]); put('kpdark', k.x, k.z + 13.6, Math.PI); for (const x of [-1, 1]) for (const z of [-1, 1]) round(k.x + x * 5.5, k.z + 13.6 + z * 4.5, 1.5, 13);
+  put('well', k.x - 11, k.z - 6, 0.6); round(k.x - 11, k.z - 6, 1.1, 2.4); put('rack', k.x + 12.6, k.z - 9, -1.4, [0.9, 0.25, 1.2]); put('pavilionb', k.x + 13, k.z + 3, 2.2); round(k.x + 13, k.z + 3, 2.5, 3.8); put('cart', k.x - 13.5, k.z + 5, 1.3, [1.5, 0.8, 1.25]); put('hay', k.x - 14, k.z + 11.5, 0, null, 0.9); round(k.x - 14, k.z + 11.5, 1.3, 2); put('crate', k.x + 9, k.z - 14.5, 0.2, [0.45, 0.35, 0.7]); put('crate', k.x + 9.9, k.z - 14, 1, [0.45, 0.35, 0.7]); put('barrel', k.x + 8, k.z - 15, 0); round(k.x + 8, k.z - 15, 0.38, 0.95);
+  for (const [x, z, r] of [[3.2, -57, 0.5], [6, -78.4, 1.8], [11.6, 46, -0.6], [8.4, 72, 2.4], [-1.6, -30, 0.2]] as [number, number, number][]) put('sign', x, z, r, null);
+}
+/** Trees and rocks over the whole valley: the same ones every time. Thicker where the wood is, none on roads, in the water or where people live. */
+export const wooded = (x: number, z: number) => 0.5 + 0.34 * Math.sin(x * 0.052 + z * 0.021 + 0.7) + 0.30 * Math.sin(z * 0.061 - x * 0.018 + 2.4) + smooth(70, 104, Math.abs(x)) * 0.35 + smooth(-96, -130, z) * 0.3;
+{ let s = 4242; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; const put2: number[][] = []; for (let i = 0; i < 5200 && put2.length < 430; i++) { const x = (rnd() * 2 - 1) * (WORLD.x + 1), z = WORLD.z0 + rnd() * (WORLD.z1 - WORLD.z0), w = wooded(x, z), q = rnd(), sz = 0.95 + rnd() * 0.65; if (q > w * w * 1.25 || (Math.abs(x) < 31 && Math.abs(z) < 31) || Math.abs(z - riverZ(x)) < 7 || roadD(x, z) < 4.4) continue; let bad = false; for (const p of PADS) if (Math.hypot(x - p.x, z - p.z) < p.r * 1.18) { bad = true; break; } if (bad) continue; const near = 3.1 + 2.4 * (1 - Math.min(1, w)); for (const t of put2) if ((t[0] - x) ** 2 + (t[1] - z) ** 2 < near * near) { bad = true; break; } if (bad) continue; put2.push([x, z]); CIRCLES.push(T(x, z, sz)); }
+  for (let i = 0, n = 0; i < 700 && n < 46; i++) { const x = (rnd() * 2 - 1) * WORLD.x, z = WORLD.z0 + rnd() * (WORLD.z1 - WORLD.z0), r = 0.7 + rnd() * 0.7; if ((Math.abs(x) < 31 && Math.abs(z) < 31) || roadD(x, z) < 3.6 || Math.abs(z - riverZ(x)) < 5 || PADS.some(p => Math.hypot(x - p.x, z - p.z) < p.r)) continue; n++; CIRCLES.push({ x, z, r, h: 1.2 * r, kind: 'rock' }); } }
+
+// everything solid, sorted into squares of eight metres, so that nobody has to ask about the whole valley
+const HC = 8, hk = (i: number, j: number) => (i + 64) * 256 + (j + 64), CH = new Map<number, Circle[]>(), BH = new Map<number, Box[]>(), into = <V>(m: Map<number, V[]>, k: number, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+for (const c of CIRCLES) for (let i = Math.floor((c.x - c.r - 1) / HC); i <= Math.floor((c.x + c.r + 1) / HC); i++) for (let j = Math.floor((c.z - c.r - 1) / HC); j <= Math.floor((c.z + c.r + 1) / HC); j++) into(CH, hk(i, j), c);
+for (const b of BOXES) { const e = Math.hypot(b.hx, b.hz) + 1; for (let i = Math.floor((b.x - e) / HC); i <= Math.floor((b.x + e) / HC); i++) for (let j = Math.floor((b.z - e) / HC); j <= Math.floor((b.z + e) / HC); j++) into(BH, hk(i, j), b); }
+const none: never[] = [], circlesAt = (x: number, z: number): Circle[] => CH.get(hk(Math.floor(x / HC), Math.floor(z / HC))) || none, boxesAt = (x: number, z: number): Box[] => BH.get(hk(Math.floor(x / HC), Math.floor(z / HC))) || none;
+/** Whether anything solid stands within `pad` of a point. */
+export const near = (x: number, z: number, pad: number) => { for (const c of circlesAt(x, z)) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + pad) ** 2) return true; for (const b of boxesAt(x, z)) { const c = Math.cos(b.rot), q = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; if (Math.abs(dx * c + dz * q) < b.hx + pad && Math.abs(-dx * q + dz * c) < b.hz + pad) return true; } return false; };
+/** The gate of the castle: shut until enough of the valley is free. */
+export const GATE = { x: SITES.keep.x, z: SITES.keep.z - 21, hw: 1.85, open: true };
+
+const OX = WORLD.x + 2, OZ = -WORLD.z0 + 2, N = OX * 2, NZ = WORLD.z1 - WORLD.z0 + 4;           // one metre cells
+let grid: Uint8Array | null = null;
 export class GameMap {
-  blocked = new Uint8Array(N * N);
-  constructor(public flat = false) {
-    if (flat) return;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = i - O + 0.5, z = j - O + 0.5;
-      if (Math.max(Math.abs(x), Math.abs(z)) > EDGE || this.deep(x, z) || this.solid(x, z, 0.42)) this.blocked[j * N + i] = 1;
-    }
-  }
+  blocked!: Uint8Array;
+  constructor(public flat = false) { this.blocked = flat ? new Uint8Array(1) : grid || (grid = this.survey()); if (!flat) this.gate(true); }
+  private survey() { const b = new Uint8Array(N * NZ); for (let j = 0; j < NZ; j++) for (let i = 0; i < N; i++) { const x = i - OX + 0.5, z = j - OZ + 0.5; if (Math.abs(x) > WORLD.x || z < WORLD.z0 || z > WORLD.z1 || this.deep(x, z) || this.solid(x, z, 0.42) || this.thin(x, z)) b[j * N + i] = 1; } return b; }
+  /** Fences and the like are thinner than a cell: routes keep a little further from them, or walkers snag on the end post. */
+  private thin(x: number, z: number) { for (const b of boxesAt(x, z)) { if (b.kind !== 'thing' || Math.min(b.hx, b.hz) > 0.3) continue; const c = Math.cos(b.rot), s = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; if (Math.abs(dx * c + dz * s) < b.hx + 0.8 && Math.abs(-dx * s + dz * c) < b.hz + 0.8) return true; } return false; }
+  /** Open or shut the castle gate. */
+  gate(open: boolean) { GATE.open = open; for (let x = Math.ceil(GATE.x - GATE.hw); x <= GATE.x + GATE.hw; x++) for (let z = GATE.z - 1; z <= GATE.z + 1; z++) this.blocked[this.cell(x, z)] = open ? 0 : 1; }
   deep(x: number, z: number) { return !this.flat && depth(x, z) > 0.4 && !onBridge(x, z); }
   solid(x: number, z: number, pad: number) {
-    for (const c of CIRCLES) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + pad) ** 2) return true;
-    for (const b of BOXES) { const c = Math.cos(b.rot), s = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; if (Math.abs(dx * c + dz * s) < b.hx + pad && Math.abs(-dx * s + dz * c) < b.hz + pad) return true; }
+    if (!GATE.open && Math.abs(x - GATE.x) < GATE.hw + pad && Math.abs(z - GATE.z) < 0.3 + pad) return true;
+    for (const c of circlesAt(x, z)) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + pad) ** 2) return true;
+    for (const b of boxesAt(x, z)) { const c = Math.cos(b.rot), s = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; if (Math.abs(dx * c + dz * s) < b.hx + pad && Math.abs(-dx * s + dz * c) < b.hz + pad) return true; }
     return false;
   }
   slow(x: number, z: number) { return !this.flat && !onBridge(x, z) && depth(x, z) > 0.08 ? 0.66 : 1; }
   /** Push a body out of anything solid. */
   resolve(p: { x: number; z: number }, r: number) {
     if (this.flat) { const d = Math.hypot(p.x, p.z); if (d > 9) { p.x *= 9 / d; p.z *= 9 / d; } return; }
-    for (const c of CIRCLES) { const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-5) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; } }
-    for (const b of BOXES) {
+    if (!GATE.open && Math.abs(p.x - GATE.x) < GATE.hw && Math.abs(p.z - GATE.z) < 0.35 + r) p.z = GATE.z + Math.sign(p.z - GATE.z || -1) * (0.35 + r);
+    for (const c of circlesAt(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-5) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; } }
+    for (const b of boxesAt(p.x, p.z)) {
       const c = Math.cos(b.rot), s = Math.sin(b.rot), dx = p.x - b.x, dz = p.z - b.z; let u = dx * c + dz * s, v = -dx * s + dz * c;
       const pu = b.hx + r - Math.abs(u), pv = b.hz + r - Math.abs(v); if (pu <= 0 || pv <= 0) continue;
       if (pu < pv) u += Math.sign(u || 1) * pu; else v += Math.sign(v || 1) * pv;
       p.x = b.x + u * c - v * s; p.z = b.z + u * s + v * c;
     }
-    p.x = Math.max(-EDGE, Math.min(EDGE, p.x)); p.z = Math.max(-EDGE, Math.min(EDGE, p.z));
+    p.x = Math.max(-WORLD.x, Math.min(WORLD.x, p.x)); p.z = Math.max(WORLD.z0, Math.min(WORLD.z1, p.z));
   }
-  cell(x: number, z: number) { return Math.floor(z + O) * N + Math.floor(x + O); }
-  open(x: number, z: number) { const i = Math.floor(x + O), j = Math.floor(z + O); return i >= 0 && j >= 0 && i < N && j < N && !this.blocked[j * N + i]; }
+  cell(x: number, z: number) { return Math.floor(z + OZ) * N + Math.floor(x + OX); }
+  open(x: number, z: number) { const i = Math.floor(x + OX), j = Math.floor(z + OZ); return i >= 0 && j >= 0 && i < N && j < NZ && !this.blocked[j * N + i]; }
   clear(ax: number, az: number, bx: number, bz: number) {
     if (this.flat) return true;
-    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4);
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.3);
     for (let k = 1; k < n; k++) if (!this.open(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) return false;
     return true;
   }
   /** Can someone at A see (or shoot) someone at B? Low walls do not hide a man. */
   sight(ax: number, az: number, bx: number, bz: number) {
     if (this.flat) return true;
-    const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
-    for (const c of CIRCLES) { if (c.h < 1.5) continue; const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.z - az) * dz) / L)); if ((ax + dx * t - c.x) ** 2 + (az + dz * t - c.z) ** 2 < c.r * c.r) return false; }
-    for (const b of BOXES) {
+    const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz, len = Math.sqrt(L), steps = Math.max(1, Math.ceil(len / 5)); let last = -1; const seen: Box[] = [];
+    for (let q = 0; q <= steps; q++) {
+      const sx = ax + dx * q / steps, sz = az + dz * q / steps, key = hk(Math.floor(sx / HC), Math.floor(sz / HC)); if (key === last) continue; last = key;
+      for (const c of CH.get(key) || none as Circle[]) { if (c.h < 1.5) continue; const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.z - az) * dz) / L)); if ((ax + dx * t - c.x) ** 2 + (az + dz * t - c.z) ** 2 < c.r * c.r) return false; }
+      for (const b of BH.get(key) || none as Box[]) if (!seen.includes(b)) seen.push(b);
+    }
+    for (const b of seen) {
       if (b.h < 1.5) continue;
       const c = Math.cos(b.rot), s = Math.sin(b.rot), ox = (ax - b.x) * c + (az - b.z) * s, oz = -(ax - b.x) * s + (az - b.z) * c, ux = dx * c + dz * s, uz = -dx * s + dz * c;
       let t0 = 0, t1 = 1;
@@ -101,36 +162,44 @@ export class GameMap {
   nearest(x: number, z: number) {
     if (this.flat || this.open(x, z)) return { x, z };
     for (let r = 1; r < 9; r++) for (let k = 0; k < 8 * r; k++) { const a = k / (8 * r) * 6.2832, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (this.open(u, v)) return { x: u, z: v }; }
-    return { x: 0, z: -20 };
+    return { x, z };
   }
-  private g = new Float32Array(N * N); private from = new Int32Array(N * N); private seen = new Int32Array(N * N); private run = 0;
+  /** The nearest walkable spot that can be stepped to from here without going through anything. */
+  private beside(x: number, z: number) {
+    if (this.open(x, z)) return { x, z }; for (const r of [0.7, 1.1, 1.6, 2.2, 3]) { let best: { x: number; z: number } | null = null; for (let k = 0; k < 20; k++) { const a = k / 20 * 6.2832, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (!this.open(u, v)) continue; let ok = true; for (let q = 1; q <= 6 && ok; q++) if (this.solid(x + (u - x) * q / 6, z + (v - z) * q / 6, q < 3 ? 0.18 : 0.28)) ok = false; if (ok) { best = { x: u, z: v }; break; } } if (best) return best; } return this.nearest(x, z);
+  }
+  private static G: { g: Float32Array; from: Int32Array; seen: Int32Array; run: number } | null = null;
   /** A* over the grid, then the corners are pulled straight. */
   path(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] {
     if (this.clear(ax, az, bx, bz)) return [{ x: bx, z: bz }];
-    const b = this.nearest(bx, bz), a = this.nearest(ax, az), goal = this.cell(b.x, b.z), start = this.cell(a.x, a.z), gi = goal % N, gj = (goal / N) | 0;
-    const { g, from, seen } = this; const run = ++this.run; const heap: [number, number][] = [];
+    const b = this.nearest(bx, bz), a = this.beside(ax, az), goal = this.cell(b.x, b.z), start = this.cell(a.x, a.z), gi = goal % N, gj = (goal / N) | 0;
+    const S = GameMap.G || (GameMap.G = { g: new Float32Array(N * NZ), from: new Int32Array(N * NZ), seen: new Int32Array(N * NZ), run: 0 }), { g, from, seen } = S; const run = ++S.run; const heap: [number, number][] = [];
     const push = (f: number, c: number) => { let k = heap.length; heap.push([f, c]); while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
     const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-    g[start] = 0; seen[start] = run; from[start] = -1; push(0, start);
+    const inside = !this.open(ax, az); let sown = 0;
+    // standing in a cell that is only partly free (hard by a fence): every cell that can be stepped into is a way to begin, and the shortest whole path decides
+    if (inside) { const i0 = Math.floor(ax + OX), j0 = Math.floor(az + OZ); for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= N || j >= NZ || this.blocked[j * N + i]) continue; const u = i - OX + 0.5, v = j - OZ + 0.5, d = Math.hypot(u - ax, v - az), q = Math.max(3, Math.ceil(d / 0.2)); let free = true; for (let k = 1; k <= q && free; k++) if (this.solid(ax + (u - ax) * k / q, az + (v - az) * k / q, 0.3)) free = false; if (!free) continue; const c = j * N + i; g[c] = d; seen[c] = run; from[c] = -1; push(d + Math.hypot(i - gi, j - gj), c); sown++; } }
+    if (!sown) { g[start] = 0; seen[start] = run; from[start] = -1; push(0, start); }
     let ok = false, guard = 0;
-    while (heap.length && guard++ < 5000) {
+    while (heap.length && guard++ < 14000) {
       const [f, c] = pop(); if (c === goal) { ok = true; break; }
       const i = c % N, j = (c / N) | 0; if (f > g[c] + Math.hypot(i - gi, j - gj) + 0.01) continue;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue; const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue; const n = nj * N + ni;
+        if (!di && !dj) continue; const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= NZ) continue; const n = nj * N + ni;
         if (this.blocked[n] || (di && dj && (this.blocked[j * N + ni] || this.blocked[nj * N + i]))) continue;
-        const cost = g[c] + (di && dj ? 1.414 : 1) * (this.slow(ni - O + 0.5, nj - O + 0.5) < 1 ? 1.5 : 1);
+        const cost = g[c] + (di && dj ? 1.414 : 1) * (this.slow(ni - OX + 0.5, nj - OZ + 0.5) < 1 ? 1.5 : 1);
         if (seen[n] !== run || cost < g[n] - 1e-4) { seen[n] = run; g[n] = cost; from[n] = c; push(cost + Math.hypot(ni - gi, nj - gj), n); }
       }
     }
     if (!ok) return [{ x: b.x, z: b.z }];
-    const raw: { x: number; z: number }[] = []; for (let c = goal; c !== -1; c = from[c]) raw.push({ x: c % N - O + 0.5, z: ((c / N) | 0) - O + 0.5 }); raw.reverse(); raw[raw.length - 1] = { x: b.x, z: b.z };
-    const out: { x: number; z: number }[] = []; let px = ax, pz = az, k = 0;
+    const raw: { x: number; z: number }[] = []; for (let c = goal; c !== -1; c = from[c]) raw.push({ x: c % N - OX + 0.5, z: ((c / N) | 0) - OZ + 0.5 }); raw.reverse(); raw[raw.length - 1] = { x: b.x, z: b.z };
+    const out: { x: number; z: number }[] = []; let px = ax, pz = az, k = 0; if (inside) { const p = sown ? raw[0] : a; out.push(p); px = p.x; pz = p.z; if (sown) k = 1; }
     while (k < raw.length) { let m = raw.length - 1; while (m > k && !this.clear(px, pz, raw[m].x, raw[m].z)) m--; out.push(raw[m]); px = raw[m].x; pz = raw[m].z; k = m + 1; }
     return out;
   }
 }
 export const PLACES: Record<string, { x: number; z: number; name: string }> = {
   ford: { x: 0, z: 3.4, name: 'the ford' }, bridge: { x: BRIDGE.x, z: 5, name: 'the plank bridge' }, chapel: { x: 2, z: 12, name: 'the chapel' },
-  cart: { x: -9.5, z: 6.8, name: 'the cart' }, oak: { x: -15, z: -6.6, name: 'the old oak' }, shallows: { x: -23.5, z: 3, name: 'the west shallows' }, start: { x: 0, z: -20, name: 'our own bank' },
+  cart: { x: -9.5, z: 6.8, name: 'the cart' }, oak: { x: -15, z: -6.6, name: 'the old oak' }, shallows: { x: -23.5, z: 3, name: 'the east shallows' }, start: { x: 0, z: -20, name: 'our own bank' },
+  camp: { x: SITES.camp.x, z: SITES.camp.z, name: 'the camp' }, village: { x: SITES.village.x, z: SITES.village.z, name: 'the village' }, road: { x: SITES.road.x, z: SITES.road.z, name: 'the old road' }, tower: { x: SITES.tower.x, z: SITES.tower.z, name: 'the watchtower' }, pens: { x: SITES.pens.x, z: SITES.pens.z, name: 'the pens' }, keep: { x: SITES.keep.x, z: SITES.keep.z - 8, name: 'the castle' },
 };

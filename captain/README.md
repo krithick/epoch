@@ -1,6 +1,14 @@
 # Captain
 
-A 3D medieval fight at a river ford, seen over the captain's shoulder. You fight; eight men fight beside you and think for themselves; a dozen enemies do the same, and learn how you fight.
+A 3D medieval game seen over the captain's shoulder. You fight; your men fight beside you and think for themselves; the enemies do the same, and learn how you fight.
+
+## The valley
+
+The main game is a valley of about 210 by 290 metres, held by Sir Ranulf from a castle in the north. Six places can be freed: the burning village of Millbrook, an ambush on the old road, the river ford, a watchtower, a camp with captives, and the castle. Any three open the castle gate. Each place gives something (men, silver, mail, fewer guards at the castle). Patrols walk the roads.
+
+At a fire that is yours you rest (hold E), heal, spend silver with the smith, hire men, and ride to your other fires. M opens the map; the strip along the top shows what lies where and how far. If you fall you wake at the last fire: freed places stay yours, a fifth of the silver is lost. Progress is saved in the browser. Taking the castle opens a harder valley, and you keep your upgrades.
+
+Practice with Hob, the duel ladder and the single battle at the ford are still there.
 
 ## How the fighting works
 
@@ -10,9 +18,9 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 
 **Switching.** X changes weapon (sword and shield, longsword, spear and shield, poleaxe), V changes view (over the shoulder, close, from the side, own eyes). Both are also buttons on the screen. The menu and the pause screen have weapon, armour, view, fight speed and impact.
 
-- `src/sim/` is the fight, with no graphics in it. `core.ts` (sides, guards, blocks, feints, combos, wounds, arrows), `brain.ts` (the duelling network: what to do, where to strike, where to guard), `squad.ts` (who fights whom, flanking, traps, rescue, fear, learning the captain's habits, orders), `battle.ts` (practice, duels, and the battle for the ford), `map.ts`, `barks.ts`.
-- `src/client/` is the 3D game (three.js). `gore.ts` cuts bodies: the severed part becomes a mesh of its own, posed as it was, and flies off with whatever the hand held; stumps, spurts and pools come with it, and the Blood setting turns it down or off. `skirt.ts` hangs skirts on small chains that swing and slide off the legs. `poses.ts` is the pose book: every guard, blow, parry, rebound and hit reaction as key poses. `rig.ts` carries a man from pose to pose and solves them onto the skeleton (hips, spine, arms, blade, feet that stay planted until he steps); library clips do the walking, running, kneeling, falling and getting up. `lab.ts` is the animation room. `skin.ts` is what happens to a surface (cuts, blood, dents, breathing, swinging cloth, capes). `scene.ts` and `tex.ts` are the map. Then `main.ts` (controls, camera, the star, practice lessons), `talk.ts` (orders in plain words) and `audio.ts`.
-- `blender/` builds the models from code: `human.py` (a real human body fitted onto the motion library's skeleton), `army.py` (clothes and armour cut from that body, faces with blend shapes), `props.py` (weapons and scenery), `textures.py` (ground, stone, leaves, sky), `looks.py` (pictures of the soldiers). The finished files are in `assets/`, so none of this is needed to build the game.
+- `src/sim/` is the fight, with no graphics in it. `core.ts` (sides, guards, blocks, feints, combos, wounds, arrows), `brain.ts` (the duelling network: what to do, where to strike, where to guard), `squad.ts` (who fights whom, flanking, traps, rescue, fear, learning the captain's habits, orders), `battle.ts` (practice, duels, and the battle for the ford), `valley.ts` (the places, their crews, patrols, rewards, fires, saving; bands wake when you come near and sleep when you leave), `map.ts` (the land, roads, buildings, what is solid, route finding), `barks.ts`.
+- `src/client/` is the 3D game (three.js). `scene.ts` is the land: ground in tiles, grass sown round the camera, fine trees near and plain ones far off, fires, smoke and banners. `journey.ts` is the compass, the map and the camp page. `gore.ts` cuts bodies: the severed part becomes a mesh of its own, posed as it was, and flies off with whatever the hand held; stumps, spurts and pools come with it, and the Blood setting turns it down or off. `skirt.ts` hangs skirts on small chains that swing and slide off the legs. `poses.ts` is the pose book: every guard, blow, parry, rebound and hit reaction as key poses. `rig.ts` carries a man from pose to pose and solves them onto the skeleton (hips, spine, arms, blade, feet that stay planted until he steps); library clips do the walking, running, kneeling, falling and getting up. `lab.ts` is the animation room. `skin.ts` is what happens to a surface (cuts, blood, dents, breathing, swinging cloth, capes). `scene.ts` and `tex.ts` are the map. Then `main.ts` (controls, camera, the star, practice lessons), `talk.ts` (orders in plain words) and `audio.ts`.
+- `blender/` builds the models from code: `human.py` (a real human body fitted onto the motion library's skeleton), `army.py` (clothes and armour cut from that body, faces with blend shapes), `props.py` (weapons and scenery), `village.py` (houses, tents, palisades, watchtower, castle), `textures.py` (ground, stone, leaves, sky), `looks.py` (pictures of the soldiers). The finished files are in `assets/`, so none of this is needed to build the game.
 - `anim/extract.py` takes the motion clips, unchanged. `sound/mix.py` layers the recorded sounds.
 - `tools/` trains and measures the fighters. `motion.ts` plays every blow without graphics and measures what the eye would complain about. `states.ts` does the same for everything between blows: every weapon, standing, walking, running, guarding, getting up. `seat.ts` and `blows.sh` fit hands and elbows to the poses, so weapons lie in the fist and wrists bend like wrists; run them after changing `poses.ts`.
 - `../.claude/agents/plain-words.md` is an agent that turns everyday feedback ("I can't feel the hit") into a technical brief.
@@ -31,6 +39,7 @@ npm run build        # writes dist/index.html, one self-contained page
 npm run check        # type-check
 npm run train        # one minute of self-play, continues from assets/brain.json
 npm run arena        # whole battles without graphics, with a stand-in captain
+node dist/ride.cjs 3 0.25    # rides through the whole valley without graphics: won, falls, time, anyone stuck
 node dist/motion.cjs sword   # chest, wrist, feet and blade, in numbers, for one weapon
 node dist/measure.cjs # win rates of the trained brain
 ```

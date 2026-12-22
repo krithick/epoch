@@ -4,11 +4,12 @@ import { GameMap } from './map';
 import { Rng } from './rng';
 import { Squad } from './squad';
 import { OURS, THEIRS } from './barks';
+import { Valley, ValleyState } from './valley';
 
 /** An enemy who got away. He comes back, and he remembers. */
 export interface Veteran { name: string; kind: string; book: number[][]; met: number; scar: boolean }
-export type Mode = 'ford' | 'duel' | 'spar';
-export interface Setup { seed: number; net: Float32Array; mode?: Mode; rung?: number; weapon?: string; returning?: Veteran[]; mercy?: number; level?: number; men?: string[] }
+export type Mode = 'ford' | 'duel' | 'spar' | 'valley';
+export interface Setup { seed: number; net: Float32Array; mode?: Mode; rung?: number; weapon?: string; returning?: Veteran[]; mercy?: number; level?: number; men?: string[]; valley?: ValleyState }
 /** The men you meet one at a time, each harder than the last. */
 export const LADDER: { kind: string; name: string; title: string; react: number; tempo: number; temp: number; hp: number; slow: number; says: string }[] = [
   { kind: 'sword', name: 'Odo', title: 'a footman', react: 0.36, tempo: 1.35, temp: 1.2, hp: 100, slow: 1.5, says: 'Let us see what you are made of.' }, { kind: 'spear', name: 'Till', title: 'a spearman', react: 0.31, tempo: 1.1, temp: 1, hp: 118, slow: 1.4, says: 'You will not get past the point.' }, { kind: 'axe', name: 'Ulric', title: 'a poleaxe man', react: 0.29, tempo: 1, temp: 0.86, hp: 165, slow: 1.32, says: 'One is all I need.' }, { kind: 'sword', name: 'Conrad', title: 'an old soldier', react: 0.255, tempo: 0.95, temp: 0.7, hp: 165, slow: 1.26, says: 'I have buried better swordsmen.' }, { kind: 'leader', name: 'Ranulf', title: 'their leader', react: 0.245, tempo: 0.9, temp: 0.64, hp: 205, slow: 1.2, says: 'So. The captain.' }];
@@ -17,12 +18,16 @@ const KITS: Record<string, { w: string; hp: number; sp: number; react: number; t
   archer: { w: 'knife', hp: 70, sp: 4.1, react: 0.33, temp: 1, tempo: 1.2 }, leader: { w: 'sword', hp: 150, sp: 4.1, react: 0.24, temp: 0.65, tempo: 0.8 },
 };
 export class Battle {
-  world: World; squads: [Squad, Squad]; over: 0 | 1 | 2 = 0; overT = 0; rng: Rng; helpT = 0; helping: Fighter | null = null; map = new GameMap(); private flee = 0;
+  world: World; squads: [Squad, Squad]; over: 0 | 1 | 2 = 0; overT = 0; rng: Rng; helpT = 0; helping: Fighter | null = null; map = new GameMap(); private flee = 0; valley: Valley | null = null; idle!: Squad; net: Float32Array; make!: (side: 0 | 1, kind: string, name: string, x: number, z: number) => Fighter;
+  base(kind: string) { return KITS[kind]?.hp ?? 100; }
+  /** A name nobody here has yet. */
+  name(used: Set<string>, side = 0) { const l = (side ? THEIRS : OURS).filter(n => !used.has(n) && n !== 'Ranulf'); return l.length ? this.rng.pick(l) : side ? 'A levy' : 'A villager'; }
   constructor(public cfg: Setup) {
-    const r = (this.rng = new Rng(cfg.seed)), w = (this.world = new World(this.map, r)), lvl = cfg.level || 0; let id = 0;
+    const r = (this.rng = new Rng(cfg.seed)), w = (this.world = new World(this.map, r)), lvl = cfg.level || 0; let id = 0; this.net = cfg.net;
     this.squads = [new Squad(0, w, cfg.net), new Squad(1, w, cfg.net)]; (w as any).squads = this.squads; w.ease = true; w.hard = lvl; w.soft = 0.86; this.squads[1].mercy = cfg.mercy ?? 0.5; this.squads[1].maxTokens = lvl > 1 ? 3 : 2; this.squads[0].maxTokens = 2;
-    const make = (side: 0 | 1, kind: string, name: string, x: number, z: number) => { const k = KITS[kind], f = new Fighter(id++, side, kind, name, WEAPONS[k.w], k.hp, k.sp); f.tempo = k.tempo; f.react = k.react - (side ? lvl * 0.015 : 0); f.temp = k.temp; f.bold = r.range(0.25, 0.85); f.z = z; w.add(f, x, z, side ? Math.PI : 0); return f; };
-    const cap = new Fighter(id++, 0, 'captain', 'Captain', WEAPONS[cfg.weapon || 'sword'], 130, 4.7, 1); w.add(cap, 0, -21, 0); w.captain = cap; cap.bold = 1; cap.fury = 35; w.onCaptain = (c, k) => this.squads[1].witness(c, k); const mode = cfg.mode || 'ford';
+    const make = this.make = (side: 0 | 1, kind: string, name: string, x: number, z: number) => { const k = KITS[kind], f = new Fighter(id++, side, kind, name, WEAPONS[k.w], k.hp, k.sp); f.tempo = k.tempo; f.react = k.react - (side ? lvl * 0.015 : 0); f.temp = k.temp; f.bold = r.range(0.25, 0.85); f.z = z; w.add(f, x, z, side ? Math.PI : 0); return f; };
+    const cap = new Fighter(id++, 0, 'captain', 'Captain', WEAPONS[cfg.weapon || 'sword'], 130, 4.7, 1); w.add(cap, 0, -21, 0); w.captain = cap; cap.bold = 1; cap.fury = 35; w.onCaptain = (c, k) => this.squads[1].witness(c, k); const mode = cfg.mode || 'ford'; this.idle = this.squads[1]; w.onCaptain = (c, k) => { if (this.valley) for (const q of this.valley.bands) q.squad.witness(c, k); else this.squads[1].witness(c, k); };
+    if (mode === 'valley') { w.soft = 1; this.valley = new Valley(this, cfg.valley!); return; }
     if (mode !== 'ford') {                                                       // one on one, on our own bank
       w.ease = false; w.soft = 0.64; cap.fury = 0; const L = LADDER[Math.min(LADDER.length - 1, cfg.rung || 0)], f = make(1, mode === 'spar' ? 'sword' : L.kind, mode === 'spar' ? 'Hob' : L.name, 0.4, -15.2); cap.yaw = 0; f.yaw = Math.PI; if (mode === 'spar') { f.kind = 'hob'; f.deathless = true; f.react = 0.34; f.temp = 1; } else { f.react = L.react; f.tempo = L.tempo; f.temp = L.temp; f.hp = f.maxHp = L.hp; f.slowArm = L.slow; } this.squads[1].alarmed = true; this.squads[1].tactic = 'push'; f.bold = 1; return;
     }
@@ -42,7 +47,7 @@ export class Battle {
   }
   script: ((dt: number) => void) | null = null;       // the practice partner is led by hand
   tick(dt: number) {
-    const w = this.world, mode = this.cfg.mode || 'ford'; for (const s of this.squads) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
+    const w = this.world, mode = this.cfg.mode || 'ford', V = this.valley; if (V) { this.sweep(dt, V); return; } for (const s of this.squads) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
     for (const f of w.fighters) if (f !== w.captain) this.squads[f.side].drive(f, dt); if (this.script) this.script(dt);
     const from = w.events.length; w.step(dt); for (let k = from; k < w.events.length; k++) { const e = w.events[k]; if (e.k !== 'bark') for (const s of this.squads) s.hear(e); }
     if (mode === 'duel' && !this.over) { const f = w.fighters[1]; f.morale = 1; f.fleeing = false; if (this.cap.phase === 'down' || this.cap.phase === 'dead') { this.over = 2; this.overT = w.time; } else if (!f.up) { this.over = 1; this.overT = w.time; } }
@@ -50,6 +55,11 @@ export class Battle {
       const them = w.fighters.filter(f => f.side === 1 && f.up); this.flee = them.length && them.every(f => f.fleeing) ? this.flee + dt : 0;
       if (!them.length || this.flee > 5) { this.over = 1; this.overT = w.time; this.squads[0].say(this.squads[0].near(this.cap, null, 60), 'win', {}, 0, true); } else if (this.cap.phase === 'dead') { this.over = 2; this.overT = w.time; }
     }
+  }
+  private sweep(dt: number, V: Valley) {
+    const w = this.world, all = [this.squads[0], ...V.bands.map(k => k.squad)]; for (const s of all) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
+    const by = new Map(V.bands.map(k => [k.squad.group, k.squad])); for (const f of w.fighters) if (f !== w.captain) { const s = f.side ? by.get(f.group) : this.squads[0]; if (s) s.drive(f, dt); } if (this.script) this.script(dt);
+    const from = w.events.length; w.step(dt); for (let k = from; k < w.events.length; k++) { const e = w.events[k]; if (e.k !== 'bark') { for (const s of all) s.hear(e); V.hear(e); } } V.tick(dt);
   }
   report() {
     const w = this.world, tell = (f: Fighter) => f.phase === 'dead' ? 'dead' : f.phase === 'yield' ? 'prisoner' : f.phase === 'gone' || (f.side && f.fleeing) ? 'escaped' : f.phase === 'down' || f.phase === 'out' ? 'wounded' : f.fleeing ? 'fled' : 'standing';
