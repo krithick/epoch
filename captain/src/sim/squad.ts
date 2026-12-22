@@ -102,7 +102,7 @@ export class Squad {
   }
   private assign(men: Fighter[], foes: Fighter[]) {
     const w = this.w, now = w.time, cap = w.captain, load = new Map<number, number>();
-    if (cap && this.side === 0 && cap.up) { let b: Fighter | null = null, bd = 3.2; for (const e of foes) { const d = hyp(e, cap); if (d < bd && Math.abs(ANGLE(Math.atan2(e.x - cap.x, e.z - cap.z) - cap.yaw)) < 0.8) { bd = d; b = e; } } cap.target = b ? b.id : -1; if (b) load.set(b.id, 1); }
+    const own = cap && this.side === 0 ? w.by(cap.target) : null; if (cap && own && own.up && hyp(own, cap) < 9) load.set(own.id, 1); /* the man the player has chosen stays chosen */ else if (cap && this.side === 0 && cap.up) { let b: Fighter | null = null, bd = 3.2; for (const e of foes) { const d = hyp(e, cap); if (d < bd && Math.abs(ANGLE(Math.atan2(e.x - cap.x, e.z - cap.z) - cap.yaw)) < 0.8) { bd = d; b = e; } } cap.target = b ? b.id : -1; if (b) load.set(b.id, 1); }
     const list = men.filter(m => m.kind !== 'captain' && !m.archer && !m.fleeing && m.help < 0).sort((a, b) => nearest(a, foes) - nearest(b, foes));
     for (const m of list) {
       const o = m.order; let best: Fighter | null = null, bs = -6; if (m.role === 'bait') { m.target = -1; continue; }
