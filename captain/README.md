@@ -6,7 +6,7 @@ A 3D medieval game seen over the captain's shoulder. You fight; your men fight b
 
 The main game is a valley of about 210 by 290 metres, held by Sir Ranulf from a castle in the north. Six places can be freed: the burning village of Millbrook, an ambush on the old road, the river ford, a watchtower, a camp with captives, and the castle. Any three open the castle gate. Each place gives something (men, silver, mail, fewer guards at the castle). Patrols walk the roads.
 
-At a fire that is yours you rest (hold E), heal, spend silver with the smith, hire men, and ride to your other fires. M opens the map; the strip along the top shows what lies where and how far. If you fall you wake at the last fire: freed places stay yours, a fifth of the silver is lost. Progress is saved in the browser. Taking the castle opens a harder valley, and you keep your upgrades.
+At a fire that is yours you rest (hold E), heal, spend silver with the smith, hire men (eight at most; four ride with you, the others wait by the fire), and ride to your other fires. M opens the map; the strip along the top shows what lies where and how far. If you fall you wake at the last fire: freed places stay yours, a fifth of the silver is lost. Progress is saved in the browser. Taking the castle opens a harder valley, and you keep your upgrades.
 
 Practice with Hob, the duel ladder and the single battle at the ford are still there.
 
@@ -15,6 +15,8 @@ Practice with Hob, the duel ladder and the single battle at the ford are still t
 Every blow comes from one of four sides: above, right, left, or a thrust from below. A guard covers one side at a time, and it takes a moment to move. So a fight is about finding the open side, making him guard the wrong one (a feint), or being faster than he can answer (combos, and the riposte after a parry). Where a blow lands matters: helmets turn cuts to the head, mail turns cuts to the side, a thrust gets through both.
 
 A raised shield or blade blocks. Raised just before the blow lands it parries: the sword sweeps the attack aside and the attacker is open for a moment. Two blows on the same line clash and both fighters are thrown back.
+
+**One fight at a time.** The man you face stays your man until he is down, runs, or you press Q (or turn the wheel); the mouse only picks the side you strike from. In battles the ground round the two of you is kept clear: one enemy fights you, at most one more waits where you can see him, the others pair off with your men further out, and any beyond that hold back until a place comes free. `Squad.giveWay` and `Squad.assign` do this; `tools/crowd.ts` measures it (men within 3 m, enemies on you, how often somebody blocks your view), and both `arena` and `ride` print it. While you fight, the screen shows only what the fight needs.
 
 **Switching.** X changes weapon (sword and shield, longsword, spear and shield, poleaxe), V changes view (over the shoulder, close, from the side, own eyes). Both are also buttons on the screen. The menu and the pause screen have weapon, armour, view, fight speed and impact.
 
