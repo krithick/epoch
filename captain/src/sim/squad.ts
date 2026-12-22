@@ -69,7 +69,7 @@ export class Squad {
   }
   private spot(men: Fighter[], foes: Fighter[]) {
     if (this.alarmed || !foes.length) return; const w = this.w;
-    for (const m of men) for (const f of foes) if (hyp(m, f) < (this.side ? 19 : 26) && w.map.sight(m.x, m.z, f.x, f.z) || w.time - m.lastHurt < 1) { this.alarmed = true; this.say(this.side ? this.leader() || m : m.kind === 'captain' ? this.near(m) : m, 'sight' + this.side, { place: this.where(f), n: foes.length }, 1, true); w.ev('alarm', m, { side: this.side }); if (this.side) { const old = men.find(q => q.met > 0); if (old) this.later(2.2, old, 'again'); } return; }
+    for (const m of men) for (const f of foes) if (hyp(m, f) < (this.side ? 19 : 26) && w.map.sight(m.x, m.z, f.x, f.z) || w.time - m.lastHurt < 1 || this.side && w.fell && w.time - w.fell.t < 0.6 && hyp(m, w.fell) < 6.5) { this.alarmed = true; this.say(this.side ? this.leader() || m : m.kind === 'captain' ? this.near(m) : m, 'sight' + this.side, { place: this.where(f), n: foes.length }, 1, true); w.ev('alarm', m, { side: this.side }); if (this.side) { const old = men.find(q => q.met > 0); if (old) this.later(2.2, old, 'again'); } return; }
   }
   private set(t: string, f: Fighter | null, line = t, v: any = {}) { if (this.tactic === t) return; this.tactic = t; this.tacticT = this.w.time; if (line) this.say(f, line, v, 5, true); this.w.ev('tactic', f || this.men()[0], { tactic: t }); }
   /** The enemy leader picks a plan from what is happening on the field. */
