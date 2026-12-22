@@ -2,11 +2,12 @@
 // Nothing loops and nothing hisses: when nobody makes a sound, there is silence.
 import file from '../../assets/sounds.mp3';
 import table from '../../assets/sounds.json';
-const WHERE = table as unknown as Record<string, [number, number][]>, LOUD: Record<string, number> = { cut: 1.15, big: 1.35, mail: 1.1, helm: 1.1, shield: 0.95, clang: 0.75, perfect: 0.95, swing: 0.34, heavy: 0.5, break: 1.1, hit: 0.9, thunk: 0.6, fall: 0.9, step: 0.16, splash: 0.2, ha: 0.42, uh: 0.75, die: 0.7 };
+const WHERE = table as unknown as Record<string, [number, number][]>, LOUD: Record<string, number> = { cut: 1.1, big: 1.3, mail: 1.05, helm: 1.05, shield: 0.95, clang: 0.75, perfect: 0.95, swing: 0.34, heavy: 0.5, break: 1.1, hit: 0.9, thunk: 0.6, fall: 0.8, slam: 1.15, step: 0.16, splash: 0.2, ha: 0.42, uh: 0.75, die: 0.7 };
 export class Sound {
   private c: AudioContext | null = null; private out!: GainNode; private bank: AudioBuffer | null = null; private wet!: ConvolverNode; private last: Record<string, number> = {}; private drumT = 0; private step = 0; private lx = 0; private lz = 0; private ly = 0; on = true; heat = 0;
   start() {
-    if (this.c) { void this.c.resume(); return; } try { this.c = new AudioContext(); } catch { return; } const c = this.c, comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.16; this.out = c.createGain(); this.out.gain.value = this.on ? 0.85 : 0; this.out.connect(comp).connect(c.destination);
+    if (this.c) { void this.c.resume(); return; } try { this.c = new AudioContext(); } catch { return; } const c = this.c, comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.16; this.out = c.createGain(); this.out.gain.value = this.on ? 0.85 : 0; const pre = c.createGain(), soft = c.createWaveShaper(), curve = new Float32Array(2049); pre.gain.value = 0.5; for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, m = Math.abs(x); curve[i] = Math.sign(x) * (m < 0.6 ? m : 0.6 + 0.36 * Math.tanh((m - 0.6) / 0.5)); } soft.curve = curve; soft.oversample = '2x';
+    this.out.connect(comp).connect(pre).connect(soft).connect(c.destination);     // the loudest moments bend instead of breaking
     const bytes = Uint8Array.from(atob(file), q => q.charCodeAt(0)); void c.decodeAudioData(bytes.buffer).then(b => { this.bank = b; }).catch(() => { /* no recordings: the fight goes on in silence */ });
     // a little open air: a short, dark tail
     const ir = c.createBuffer(2, Math.floor(c.sampleRate * 0.9), c.sampleRate); for (let k = 0; k < 2; k++) { const q = ir.getChannelData(k); let l = 0; for (let i = 0; i < q.length; i++) { l += ((Math.random() * 2 - 1) - l) * 0.16; q[i] = l * (1 - i / q.length) ** 4; } } this.wet = c.createConvolver(); this.wet.buffer = ir; const wg = c.createGain(); wg.gain.value = 0.22; this.wet.connect(wg).connect(this.out);

@@ -95,7 +95,7 @@ export class Squad {
   private spirits(men: Fighter[], foes: Fighter[]) {
     const w = this.w, now = w.time; for (const f of men) {
       if (f.kind === 'captain') continue; let near = 0, foeNear = 0; for (const m of men) if (m !== f && !m.fleeing && hyp(m, f) < 9) near++; for (const m of foes) if (hyp(m, f) < 8) foeNear++;
-      const lead = this.leader(), base = 0.44 + f.bold * 0.34 + (lead ? 0.14 : 0) + Math.min(0.2, near * 0.06) - Math.max(0, foeNear - near - 1) * 0.085 - (1 - f.hp / f.maxHp) * 0.24 - Math.max(0, this.lost - 2) * (this.side ? 0.034 : 0.022) + (this.side === 0 && w.captain!.up && hyp(w.captain!, f) < 14 ? 0.1 : 0) - ((w as any).wide && this.side && f.kind !== 'leader' && near === 0 && this.lost >= 3 ? 0.4 : 0); f.morale += (base - f.morale) * 0.09;
+      const lead = this.leader(), base = 0.44 + f.bold * 0.34 + (lead ? 0.14 : 0) + Math.min(0.2, near * 0.06) - Math.max(0, foeNear - near - 1) * 0.085 - (1 - f.hp / f.maxHp) * 0.24 - Math.max(0, this.lost - 2) * (this.side ? 0.034 : 0.022) + (this.side === 0 && w.captain!.up && hyp(w.captain!, f) < 14 ? 0.1 : 0) - ((w as any).wide && this.side && f.kind !== 'leader' && near === 0 && (this.lost >= 3 || (men.length === 1 && this.lost > 0)) ? 0.45 : 0); f.morale += (base - f.morale) * 0.09;
       if (!f.fleeing && f.morale < 0.27 && now > 6) { const alone = near === 0 && foeNear >= 2 && f.hp < f.maxHp * 0.55; if (alone && w.rng.chance(0.25 + this.mercy * 0.5)) { f.set('yield', 9, now); f.blocking = false; this.say(f, 'yield', {}, 0, true); w.ev('yield', f); continue; } f.fleeing = true; f.why = 'has lost his nerve'; this.say(f, 'flee', {}, 3); w.ev('flee', f); }
       else if (f.fleeing && (f.morale > 0.4 || (foeNear === 0 && near >= 2 && f.morale > 0.31))) { f.fleeing = false; this.say(lead && hyp(lead, f) < 14 ? lead : f, 'rally', {}, 5); w.ev('rally', f); }
       else if (!f.fleeing && f.morale < 0.36) this.say(f, 'waver', {}, 14);
@@ -268,7 +268,7 @@ export class Squad {
     if ((e.k === 'down' || e.k === 'die') && !mine && e.by >= 0 && w.by(e.by)?.kind === 'captain' && w.rng.chance(0.5)) this.later(0.7, this.near(v), 'cheer'); if (!mine && (e.k === 'down' || e.k === 'die')) for (const f of this.men()) if (hyp(f, v) < 12) f.morale += 0.03;
     if (e.k === 'parry' && !mine && v === w.captain) for (const f of this.men()) if (hyp(f, v) < 8) f.morale -= 0.02;
     if (e.k === 'murder') { this.mercy = mine ? Math.max(0, this.mercy - 0.35) : this.mercy; if (mine) for (const f of this.men()) f.morale += 0.05; }
-    if (e.k === 'hit' && mine && v !== w.captain && v.up && w.rng.chance(0.25)) this.say(v, 'hurt', {}, 9);
+    if (e.k === 'hit' && mine && v !== w.captain && v.up && w.rng.chance(0.25) && !e.heavy && !v.floored) this.say(v, 'hurt', {}, 9);
   }
 }
 const nearest = (a: Fighter, l: Fighter[]) => l.reduce((m, e) => Math.min(m, hyp(a, e)), 99);
