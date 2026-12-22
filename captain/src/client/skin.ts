@@ -1,5 +1,5 @@
 // What happens to a body's surface. Two things, both worked out on the graphics card for every point of the model:
-//  - shape blending: breathing, an open mouth, a grimace, a blink, cloth that swings and lags behind the man wearing it;
+//  - movement: breathing, and cloth that swings and lags behind the man wearing it (faces have real blend shapes, made with the models);
 //  - damage: cuts, blood that soaks and runs, plate that is driven in and scratched, shields that splinter, a blade that is no longer clean.
 // Wounds are kept in the model's rest pose, so they stay on the same spot of skin or steel however he moves.
 import * as THREE from 'three';
@@ -17,7 +17,7 @@ export function restMatrix(m: THREE.SkinnedMesh) { return new THREE.Matrix4().mu
 const VERT = `
 uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace;
 #ifdef BODY
-attribute vec4 color; uniform vec3 sway; uniform float breath, jaw, pain, blink, puff, tm;
+attribute vec4 color; uniform vec3 sway; uniform float breath, puff, tm;
 #endif
 vec3 gOff;`, NORMAL = `
 vec3 objectNormal=vec3(normal);
@@ -25,14 +25,12 @@ vec3 objectNormal=vec3(normal);
 #ifdef BODY
  float sw=color.r, fc=step(.5,color.g); vFace=fc;
  gOff+=sway*sw*(.82+.18*sin(rp.x*10.+tm*1.7)); vec2 rd=normalize(rp.xz+vec2(1e-4)); gOff.xz+=rd*sw*(puff+.010*sin(tm*3.3+rp.x*17.+rp.z*11.+rp.y*7.)); rn=normalize(rn+vec3(sin(rp.x*22.+tm*2.+rp.y*6.),0.,cos(rp.z*20.-tm*1.6))*sw*.16);
- if(sw<.01){ float lg=smoothstep(.54,.64,rp.y)*(1.-smoothstep(.92,1.0,rp.y))*(1.-smoothstep(.19,.23,abs(rp.x))); gOff-=vec3(rd.x,0.,rd.y)*.030*lg; }
  float th=smoothstep(1.12,1.30,rp.y)*(1.-smoothstep(1.44,1.54,rp.y))*(1.-smoothstep(.20,.27,abs(rp.x))); gOff+=vec3(rp.x*.05,.004,rp.z*.10)*th*breath; gOff.y+=.009*breath*smoothstep(1.36,1.48,rp.y);
- if(fc>.5&&rp.z>-.02){ float fr=smoothstep(-.01,.06,rp.z); float jw=smoothstep(1.692,1.652,rp.y)*fr; gOff+=vec3(0.,-.034,-.010)*jaw*jw; gOff.y+=.004*jaw*smoothstep(1.668,1.682,rp.y)*(1.-smoothstep(1.69,1.71,rp.y))*fr; float br=smoothstep(1.744,1.756,rp.y)*(1.-smoothstep(1.772,1.80,rp.y))*smoothstep(.055,.085,rp.z); gOff.y-=.0075*pain*br; gOff.x-=sign(rp.x)*.003*pain*br; float ck=smoothstep(1.692,1.706,rp.y)*(1.-smoothstep(1.716,1.730,rp.y))*fr; gOff.y+=.006*pain*ck; float mt=smoothstep(1.652,1.664,rp.y)*(1.-smoothstep(1.676,1.690,rp.y))*fr; gOff.x+=sign(rp.x)*.007*pain*mt*smoothstep(.004,.02,abs(rp.x)); float ld=smoothstep(1.7365,1.7405,rp.y)*(1.-smoothstep(1.7475,1.7535,rp.y))*smoothstep(.068,.080,rp.z)*(1.-smoothstep(.030,.044,abs(abs(rp.x)-.032)+.02)); gOff.y-=.0098*max(blink,pain*.55)*ld; }
 #endif
  for(int i=0;i<${N};i++){ float dp=wD[i].w; if(dp<=0.) continue; vec3 d=rp-wP[i].xyz; float al=clamp(dot(d,wD[i].xyz),-wP[i].w,wP[i].w); d-=wD[i].xyz*al; float R=.055+dp*1.4, l=length(d); if(l<R){ float k=1.-l/R; k=k*k*(3.-2.*k); gOff-=rn*dp*k; rn=normalize(rn-d/max(l,1e-4)*(dp/R)*1.35*k*(1.-k)*4.); } }
  objectNormal=normalize(dqi*rn); }
 `, FRAG = `
-uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float jaw2, bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace;`, HURT = `
+uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace;`, HURT = `
 { vec4 n1=texture2D(nt,vec2(vR.x+vR.z*.7,vR.y)*1.9), n2=texture2D(nt,vec2(vR.x-vR.z,vR.y)*6.1); float metal=step(.45,metalnessFactor), Bl=0., Cu=0., Rm=0., Sc=0.;
  for(int i=0;i<${N};i++){ if(wK[i].w<=0.) continue; vec3 d=vR-wP[i].xyz; float ld=length(d); if(ld>.42) continue; float L=wP[i].w, al=dot(d,wD[i].xyz), q=length(d-wD[i].xyz*clamp(al,-L,L)); float tp=1.-.8*smoothstep(.25,1.,abs(al)/(L+.004)); float wd=(.0030+.0075*wK[i].y)*tp*(.55+1.1*n2.g); Cu=max(Cu,wK[i].y*(1.-smoothstep(wd*.55,wd,q))); Rm=max(Rm,wK[i].y*(1.-smoothstep(wd,wd*2.4+.002,q)));
   vec3 b=d; b.y*=b.y<0.?.40:1.15; float rb=wK[i].x*(.060+.85*L)*(.50+1.05*n1.r); Bl=max(Bl,(1.-smoothstep(rb*.55,rb+.001,length(b)))*step(.02,wK[i].x)); float run=smoothstep(.62,.70,texture2D(nt,vec2((vR.x+vR.z)*9.+wK[i].w,.31)).g)*step(d.y,0.)*(1.-smoothstep(.0,.05+L*.5,abs(d.x)+abs(d.z)*.5))*(1.-smoothstep(.10,.34*wK[i].x+.001,-d.y)); Bl=max(Bl,run*.9); Bl=max(Bl,smoothstep(.70,.76,n2.b*.65+n1.g*.35)*(1.-smoothstep(.04,.05+.17*wK[i].x,ld))*step(.05,wK[i].x));
@@ -42,7 +40,6 @@ uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sam
 #else
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.81,.82),Sc*metal*.85); roughnessFactor=mix(roughnessFactor,.22,Sc*metal); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86),clamp(Rm-Cu,0.,1.)*metal*.8); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.030,.020),clamp(Rm-Cu,0.,1.)*(1.-metal)*.8);
  vec3 bc=mix(vec3(.17,.004,.004),vec3(.40,.016,.012),n2.r*n1.a*1.5); float k=Bl*mix(.96,.80,metal); diffuseColor.rgb=mix(diffuseColor.rgb,bc,k); metalnessFactor*=1.-k*.92; roughnessFactor=mix(roughnessFactor,.30+.25*n1.g,k); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.30,.012,.010),vec3(.03,.012,.010),metal*.5),Cu); metalnessFactor*=1.-Cu; roughnessFactor=mix(roughnessFactor,.26,Cu);
- if(vFace>.5&&jaw2>.02){ vec2 m=vec2(vR.x/.0205,(vR.y-1.6675)/(.004+.012*jaw2)); float mo=(1.-smoothstep(.65,1.,dot(m,m)))*step(.06,vR.z); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.010,.008),mo*min(1.,jaw2*3.)); }
 #endif
 #ifdef BLADE
  float bb=smoothstep(.22,.42,vR.y)*bladeBlood*smoothstep(.62-.42*bladeBlood,.74-.30*bladeBlood,n1.r*.6+n2.g*.4); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.006,.005),bb); metalnessFactor*=1.-bb*.9; roughnessFactor=mix(roughnessFactor,.34,bb);
@@ -51,14 +48,14 @@ uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sam
 interface U { [k: string]: { value: any } }
 export class Hide {
   u: U; private n = 0; private grow: number[] = new Array(N).fill(0); mats: THREE.MeshStandardMaterial[] = [];
-  constructor(public surf: Surface, noise: THREE.Texture, kind: 'BODY' | 'WOOD' | 'BLADE') {
-    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { dq: { value: surf.dq }, dqi: { value: surf.dqi }, wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, jaw: { value: 0 }, jaw2: { value: 0 }, pain: { value: 0 }, blink: { value: 0 }, puff: { value: 0 }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 } }; this.kind = kind;
+  constructor(public surfs: Surface[], noise: THREE.Texture, kind: 'BODY' | 'WOOD' | 'BLADE') {
+    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 } }; this.kind = kind;
   }
   private kind: string;
   /** Give a material this body's damage. Every fighter needs his own copy of the material. */
-  wear(m: THREE.MeshStandardMaterial) { const k = this.kind; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; m.onBeforeCompile = s => { Object.assign(s.uniforms, this.u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed+=dqi*gOff;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + HURT); }; m.customProgramCacheKey = () => 'hide-' + k; m.needsUpdate = true; this.mats.push(m); return m; }
+  wear(m: THREE.MeshStandardMaterial, part = 0) { const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi } }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; m.onBeforeCompile = s => { Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed+=dqi*gOff;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + HURT); }; m.customProgramCacheKey = () => 'hide-' + k; m.needsUpdate = true; this.mats.push(m); return m; }
   /** The point of the real surface nearest to `p` (in the rest pose) that faces `toward`. */
-  nearest(p: THREE.Vector3, toward: THREE.Vector3, o: THREE.Vector3, nOut: THREE.Vector3) { const P = this.surf.pos, Q = this.surf.nor; let b = -1, bd = 1e9; for (let i = 0; i < P.length; i += 3) { const f = Q[i] * toward.x + Q[i + 1] * toward.y + Q[i + 2] * toward.z; if (f < 0.25) continue; const d = (P[i] - p.x) ** 2 + (P[i + 1] - p.y) ** 2 + (P[i + 2] - p.z) ** 2 - f * 0.002; if (d < bd) { bd = d; b = i; } } if (b < 0) { o.copy(p); nOut.copy(toward); return false; } o.fromArray(P, b); nOut.fromArray(Q, b); return true; }
+  nearest(p: THREE.Vector3, toward: THREE.Vector3, o: THREE.Vector3, nOut: THREE.Vector3) { let bd = 1e9, S: Surface | null = null, b = 0; for (const s of this.surfs) { const P = s.pos, Q = s.nor; for (let i = 0; i < P.length; i += 3) { const f = Q[i] * toward.x + Q[i + 1] * toward.y + Q[i + 2] * toward.z; if (f < 0.25) continue; const d = (P[i] - p.x) ** 2 + (P[i + 1] - p.y) ** 2 + (P[i + 2] - p.z) ** 2 - f * 0.002; if (d < bd) { bd = d; b = i; S = s; } } } if (!S) { o.copy(p); nOut.copy(toward); return false; } o.fromArray(S.pos, b); nOut.fromArray(S.nor, b); return true; }
   /** blood 0..1, cut 0..1, scrape 0..1, dent in metres. Old damage is only replaced when there is no room left. */
   mark(at: THREE.Vector3, dir: THREE.Vector3, len: number, dent: number, blood: number, cut: number, scrape: number) { const i = this.n++ % N; this.u.wP.value[i].set(at.x, at.y, at.z, len); this.u.wD.value[i].set(dir.x, dir.y, dir.z, dent); this.u.wK.value[i].set(blood * 0.35, cut, scrape, 0.2 + Math.random()); this.grow[i] = blood; return i; }
   clean() { this.n = 0; for (let i = 0; i < N; i++) { this.u.wP.value[i].set(0, 0, 0, 0); this.u.wD.value[i].set(0, 0, 0, 0); this.u.wK.value[i].set(0, 0, 0, 0); this.grow[i] = 0; } this.u.bladeBlood.value = 0; }

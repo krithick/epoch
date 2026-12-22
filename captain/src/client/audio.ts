@@ -1,11 +1,10 @@
-// All sound is made here, nothing is recorded: steel, thuds, breath, voices, river, birds and a war drum.
+// All sound is made here, nothing is recorded: steel, thuds, breath, voices, birds and a war drum. Nothing loops: when nobody makes a sound, there is silence.
 export class Sound {
-  private c: AudioContext | null = null; private out!: GainNode; private nz!: AudioBuffer; private amb!: GainNode; private drumT = 0; private step = 0; on = true; heat = 0; private lx = 0; private lz = 0; private ly = 0; private wet!: ConvolverNode;
+  private c: AudioContext | null = null; private out!: GainNode; private nz!: AudioBuffer; private drumT = 0; private step = 0; on = true; heat = 0; private lx = 0; private lz = 0; private ly = 0; private wet!: ConvolverNode;
   start() {
     if (this.c) { void this.c.resume(); return; } try { this.c = new AudioContext(); } catch { return; } const c = this.c; const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; this.out = c.createGain(); this.out.gain.value = this.on ? 0.8 : 0; this.out.connect(comp).connect(c.destination);
     this.nz = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.nz.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const ir = c.createBuffer(2, c.sampleRate * 1.4, c.sampleRate); for (let k = 0; k < 2; k++) { const q = ir.getChannelData(k); for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * (1 - i / q.length) ** 3.4; } this.wet = c.createConvolver(); this.wet.buffer = ir; const wg = c.createGain(); wg.gain.value = 0.16; this.wet.connect(wg).connect(this.out);
-    this.amb = c.createGain(); this.amb.gain.value = 0.10; this.amb.connect(this.out); for (const [f, q, g] of [[420, 0.5, 0.8], [1500, 0.7, 0.35]]) { const s = c.createBufferSource(); s.buffer = this.nz; s.loop = true; const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; const a = c.createGain(); a.gain.value = g; s.connect(b).connect(a).connect(this.amb); s.start(); }
   }
   mute(on: boolean) { this.on = on; if (this.c) this.out.gain.setTargetAtTime(on ? 0.8 : 0, this.c.currentTime, 0.05); }
   listener(x: number, z: number, yaw: number) { this.lx = x; this.lz = z; this.ly = yaw; }

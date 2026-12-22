@@ -1,7 +1,7 @@
 # Weapons, shields and the scenery of the ford, modelled and painted in Blender from code.
 # Weapons get baked textures; scenery carries its colour and soft shadow in the vertices, so it stays small.
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from soldiers import *
+from kit import *
 import numpy as np
 R = random.Random(7)
 
