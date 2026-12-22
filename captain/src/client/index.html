@@ -23,25 +23,27 @@
 </div>
 <nav id="tabs" aria-label="Pages" hidden><button id="tabPlay" aria-current="page">Play</button><button id="tabRing">Battle ground</button><button id="tabLab">Animation room</button></nav>
 <section id="ring" hidden aria-label="Battle ground">
-  <div id="rgTop"><div class="row"><button id="rgFreeze"><kbd>P</kbd><span>Freeze</span></button><button id="rgStep"><kbd>.</kbd>One step</button><span id="rgSpeeds" role="group" aria-label="Speed, keys [ and ]"></span><button id="rgHide"><kbd>H</kbd><span>Hide panels</span></button></div><p id="rgNote" role="status"></p></div>
+  <div id="rgTop"><div class="row"><button id="rgFreeze"><kbd>P</kbd><span>Freeze</span></button><button id="rgStep"><kbd>.</kbd>One step</button><span id="rgSpeeds" role="group" aria-label="Speed, keys [ and ]"></span><button id="rgKnow" aria-pressed="false"><kbd>M</kbd>Your attacks</button><button id="rgHide"><kbd>H</kbd><span>Hide panels</span></button></div><p id="rgNote" role="status"></p></div>
   <div id="rgOpen"><button id="rgOpenL">Controls</button><button id="rgOpenR">His mind</button></div>
   <div id="rgL" class="rg">
-    <label class="wide">Opponent<select id="rgWho"></select></label>
-    <h2>What he may do</h2><div id="rgDo" role="group" aria-label="What he may do"></div>
+    <div id="rgFirst"><label class="wide">Opponent<select id="rgWho"></select></label><button id="rgAgain">Start again</button></div>
+    <div id="rgCount"><div><span>Enemies</span><p id="rgMany"></p></div><div><span>Attack at once</span><p id="rgAt"></p></div><div><span>Your friends</span><p id="rgPals"></p></div></div>
+    <h2 id="rgMay">What he may do</h2><div id="rgDo" role="group" aria-label="What he may do"></div>
     <h2>Make him do it now</h2><div id="rgTell"></div>
-    <label class="wide"><span>He notices you after <b id="rgEyeT"></b></span><input id="rgEye" type="range" min="0.1" max="0.7" step="0.01"></label>
-    <label class="wide"><span>Rest between attacks: <b id="rgRestT"></b></span><input id="rgRest" type="range" min="0.2" max="3" step="0.05"></label>
-    <div id="rgTicks"><label><input id="rgSafe" type="checkbox">Nobody dies</label><label><input id="rgLearn" type="checkbox">He learns you</label><label><input id="rgReach" type="checkbox">Show reach</label><label><input id="rgRings" type="checkbox">His distances</label><label><input id="rgStop" type="checkbox">Pause on a hit</label></div>
+    <label class="wide"><span>They notice you: <b id="rgEyeT"></b></span><input id="rgEye" type="range" min="0.4" max="2.4" step="0.05"></label>
+    <label class="wide"><span>Rest between attacks: <b id="rgRestT"></b></span><input id="rgRest" type="range" min="0.2" max="2.6" step="0.05"></label>
+    <div id="rgTicks"><label><input id="rgSafe" type="checkbox">You can’t die</label><label><input id="rgDie" type="checkbox">They can die</label><label><input id="rgLearn" type="checkbox">They learn you</label><label><input id="rgReach" type="checkbox">Show reach</label><label><input id="rgRings" type="checkbox">His distances</label><label><input id="rgStop" type="checkbox">Pause on a hit</label></div>
     <h2>What happened</h2><ol id="rgLog"></ol>
   </div>
   <div id="rgR" class="rg">
-    <h2>His mind</h2><p id="rgSay"></p><p id="rgAge"></p>
+    <h2 id="rgHead">His mind</h2><p id="rgStyle"></p><p id="rgSay"></p><p id="rgAge"></p>
     <div id="rgP"></div>
     <h2>What tipped it</h2><div id="rgWhy"></div>
     <div class="pair"><figure><svg id="rgS1" viewBox="-78 -58 156 118" aria-hidden="true"></svg><figcaption>Where he would strike</figcaption></figure><figure><svg id="rgS2" viewBox="-78 -58 156 118" aria-hidden="true"></svg><figcaption>Where he guards</figcaption></figure></div><p id="rgCombo"></p>
     <h2>What he sees</h2><dl><dt>He thinks you are</dt><dd id="rgSaw"></dd><dt>Really you are</dt><dd id="rgReal"></dd><dt>He sees it</dt><dd id="rgLate"></dd><dt>Distance</dt><dd id="rgDist"></dd><dt>His guard</dt><dd id="rgGuard"></dd><dt>May attack</dt><dd id="rgNext"></dd></dl>
     <h2>What he has learned <button id="rgForget">Make him forget</button></h2><dl><dt>You strike</dt><dd id="rgB0"></dd><dt>You answer with</dt><dd id="rgB1"></dd></dl>
   </div>
+  <div id="rgYours" hidden><h2>Your attacks</h2></div>
   <canvas id="rgT" aria-label="The last four seconds"></canvas>
 </section>
 <section id="lab" hidden aria-label="Animation room">
@@ -65,7 +67,7 @@
     <div class="row"><button id="go" class="big" disabled><span id="goT">Loading</span></button><span id="modes" class="row" hidden><button data-m="valley" class="big">Win back the valley</button><button data-m="spar" class="big">Learn to fight</button><button data-m="duel" class="big">Duel</button><button data-m="ford" class="big">Battle at the ford</button></span><claude-share></claude-share></div>
     <p id="vale" hidden></p><button id="anew" class="link" hidden>Start the valley again</button>
     <div id="opts"><label>Weapon<select id="oArm"></select></label><label>Armour<select id="oLook"></select></label><label>View<select id="oView"></select></label><label>Fight speed<input id="oSpeed" type="range" min="0.75" max="1.3" step="0.05"></label><label>Impact<input id="oImpact" type="range" min="0.4" max="1.8" step="0.1"></label><label>Picture<select id="qual"><option value="auto">Automatic</option><option value="low">Fast</option><option value="mid">Balanced</option><option value="high">Beautiful</option></select></label><label>Look speed<input id="sens" type="range" min="0.3" max="2.2" step="0.1" value="1"></label><label>Blood<select id="oBlood"></select></label><label class="tick"><input id="snd" type="checkbox" checked>Sound</label></div>
-    <table id="keys"><tbody><tr><th>Move</th><td>W A S D, Shift to run</td><th>Choose a side</th><td>Flick the mouse</td></tr><tr><th>Strike</th><td>Left click. Hold for power</td><th>Block, parry</th><td>Hold right click. Press it on the flash to parry</td></tr><tr><th>Step aside</th><td>Space</td><th>Shove</th><td>F. Opens a shield</td></tr><tr><th>Fury</th><td>R when the bar is full. R again to whirl</td><th>Cut deep</th><td>Heavy blows take limbs and break shields</td></tr><tr><th>Map</th><td>M, in the valley</td><th>Rest</th><td>Hold E by a fire that is yours</td></tr><tr><th>Other enemy</th><td>Q, or the mouse wheel. Nothing else changes your man</td><th>Switch</th><td>X weapon, V view</td></tr></tbody></table>
+    <table id="keys"><tbody><tr><th>Move</th><td>W A S D, Shift to run</td><th>Choose a side</th><td>Flick the mouse</td></tr><tr><th>Strike</th><td>Left click. Hold for power</td><th>Block, parry</th><td>Hold right click. Press it on the flash to parry</td></tr><tr><th>Step aside</th><td>Space</td><th>Shove</th><td>F. Opens a shield</td></tr><tr><th>Fury</th><td>R when the bar is full. R again to whirl</td><th>Cut deep</th><td>Heavy blows take limbs and break shields</td></tr><tr><th>Leap</th><td>Run and strike</td><th>Spinning cut</th><td>Step aside, then strike at once</td></tr><tr><th>Leg cut</th><td>Hold S, side below, strike</td><th>Ram</th><td>Run and shove</td></tr><tr><th>Map</th><td>M, in the valley</td><th>Rest</th><td>Hold E by a fire that is yours</td></tr><tr><th>Other enemy</th><td>Q, or the mouse wheel. Nothing else changes your man</td><th>Switch</th><td>X weapon, V view</td></tr></tbody></table>
   </div>
 </main>
 <section id="mapS" class="page" hidden aria-label="Map of the valley"><div id="chart"><canvas id="mapC"></canvas><div id="pins"></div></div><aside><h1>The valley</h1><p id="mapG"></p><ul id="mapL"></ul><p id="mapN"></p><button id="mapX" class="big">Back to the road</button></aside></section>

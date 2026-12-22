@@ -82,7 +82,7 @@ export class Valley {
   }
   /** Hold still by a fire that is ours, and everyone is made whole again. */
   private fire(dt: number) {
-    const b = this.b, c = b.cap, w = b.world; this.near = null; for (const id of ['camp', ...this.s.free]) if (hyp(c, FIRES[id]) < 2.6) this.near = id; const calm = !this.bands.some(k => k.squad.alarmed); if (!this.near || !calm || !this.asking || c.phase !== 'free') { this.rest = 0; return; } (c as any).kneel = w.time; this.rest += dt; if (this.rest < 1.3) return;
+    const b = this.b, c = b.cap, w = b.world; this.near = null; for (const id of ['camp', ...this.s.free]) if (hyp(c, FIRES[id]) < 3.2) this.near = id; const calm = !this.bands.some(k => k.squad.alarmed); if (!this.near || !calm || !this.asking || c.phase !== 'free') { this.rest = 0; return; } (c as any).kneel = w.time; this.rest += dt; if (this.rest < 1.3) return;
     this.rest = 0; this.asking = false; this.camp(this.near);
   } asking = false;
   camp(id: string) {

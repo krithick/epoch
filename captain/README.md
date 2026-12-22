@@ -20,6 +20,12 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 
 **Weight.** A blow is held for a moment and then drags on through him; the camera leaps in and drops. An ordinary cut rocks a man back about half a metre. A heavy one (held blow, combo, riposte, whirl) folds him and drives him back a metre and a half, or takes him off his feet: he lands on his back, lies there, and has to climb up. Struck while he lies there, he takes much more. Men who are killed are carried by the blow until the ground stops them. In the Animation room choose "He is knocked down" to see it. The hit sounds are mixed so that their weight sits between 100 and 450 Hz as well as below, because small speakers play nothing deeper.
 
+**Other ways to strike.** What you are doing decides the blow: run and strike to leap in, step aside and strike at once for a spinning cut that reaches everyone round you, hold S with the side below for a cut at the legs, strike a man on the ground to stab down, run and shove to ram him over. There are eight three-blow combos, some with their own end (Headsman takes the head, Splitter cuts from shoulder to hip, Butcher takes more than one part). `TRICKS` and `COMBOS` in `core.ts`.
+
+**Styles.** Every enemy has his own way of fighting (`STYLES` in `brain.ts`): brawler, lancer, crusher, trickster, master. The network decides when to defend and when to answer; the style decides how he attacks, how he moves, which tricks he uses, and how long he stands still before he starts something himself. The chances of the two are mixed openly, and the battle ground shows the result. Training still uses the network alone.
+
+**What comes off, what tears.** Every limb can be cut at different heights (hand, forearm, upper arm, foot, shin, thigh), and again nearer the body; heads at the neck or through the skull; the body straight or from shoulder to hip. Heavy blows often take more than one part, and the dead can be cut further. Capes are sheets of thread that part along the blade, so strips hang and pieces fall; skirts are slit and holed; tight cloth gapes with frayed edges; scraps flutter down (`gore.ts`, `skin.ts`, `scraps.ts`). The Blood setting still turns limbs or all blood off.
+
 **Switching.** X changes weapon (sword and shield, longsword, spear and shield, poleaxe), V changes view (over the shoulder, close, from the side, own eyes). Both are also buttons on the screen. The menu and the pause screen have weapon, armour, view, fight speed and impact.
 
 - `src/sim/` is the fight, with no graphics in it. `core.ts` (sides, guards, blocks, feints, combos, wounds, arrows), `brain.ts` (the duelling network: what to do, where to strike, where to guard), `squad.ts` (who fights whom, flanking, traps, rescue, fear, learning the captain's habits, orders), `battle.ts` (practice, duels, and the battle for the ford), `valley.ts` (the places, their crews, patrols, rewards, fires, saving; bands wake when you come near and sleep when you leave), `map.ts` (the land, roads, buildings, what is solid, route finding), `barks.ts`.
@@ -31,7 +37,10 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 
 ## The battle ground
 
-A tab in the game: one opponent, one against one, with everything he does and thinks laid open while you fight him.
+A tab in the game: one to eight opponents, with everything they do and think laid open while you fight them. The panel follows the man you face.
+
+- **How many:** enemies (1 to 8), how many may attack at once (1 to 4), and friends (0 to 4). The dead stay where they fell for a while, and a new man steps in for each. Tick boxes decide whether they can die and whether you can.
+- **M** lists your attacks.
 
 - **What he may do** (keys 1 to 4): stand still, only block, only attack, think for himself. Keys 5 to 0 and the buttons make him do one thing now. Sliders set how late he notices you and how long he rests between attacks.
 - **His mind:** the chance he gave each of his eleven moves, which were impossible and why, what he picked, where he would strike and guard, what he believes you are doing next to what you are really doing, and what he has learned about your habits.

@@ -60,7 +60,7 @@ export class Squad {
     this.teach(); if (!men.length) return;
     if (this.land && this.side === 1) this.watch(men, foes, now);
     if (this.side === 0 && cap) { const want = Math.hypot(cap.vx, cap.vz) > 1.4 ? Math.atan2(cap.vx, cap.vz) : cap.yaw; this.heading += ANGLE(want - this.heading) * 0.12; this.heading = ANGLE(this.heading); }
-    this.spot(men, foes); if (this.side === 1) this.plan(men, foes); this.spirits(men, foes); this.rescue(men, foes); this.assign(men, foes); this.warn(men, foes);
+    this.spot(men, foes); if (this.side === 1 && !(w as any).ring) this.plan(men, foes); this.spirits(men, foes); this.rescue(men, foes); this.assign(men, foes); this.warn(men, foes);
   }
   /** A band that has lost sight of everyone goes back to its place, binds its wounds and calms down. Patrols walk their road. */
   private watch(men: Fighter[], foes: Fighter[], now: number) {
@@ -118,13 +118,13 @@ export class Squad {
     const list = men.filter(m => m.kind !== 'captain' && !m.archer && !m.fleeing && m.help < 0).sort((a, b) => nearest(a, foes) - nearest(b, foes));
     // Only as many go in as there are men to meet them. The rest hold back in sight and step in one by one as places come free.
     if (room && this.side === 1 && this.alarmed) {
-      const rank = (m: Fighter) => m.id === facing ? -99 : nearest(m, foes) - (m.target >= 0 ? 3 : 0); list.sort((a, b) => rank(a) - rank(b)); const busy = w.fighters.filter(f => f.side === 1 && f.up && !f.archer && !f.fleeing && f.target >= 0 && !this.ours(f) && cap && hyp(f, cap) < 20).length, most = Math.max(busy ? 1 : 2, foes.filter(e => !e.archer).length - busy); let n = 0;
+      const rank = (m: Fighter) => m.id === facing ? -99 : nearest(m, foes) - (m.target >= 0 ? 3 : 0); list.sort((a, b) => rank(a) - rank(b)); const busy = w.fighters.filter(f => f.side === 1 && f.up && !f.archer && !f.fleeing && f.target >= 0 && !this.ours(f) && cap && hyp(f, cap) < 20).length, most = Math.max(busy ? 1 : 2, foes.filter(e => !e.archer).length - busy, ((w as any).ring?.atOnce || 0) + 1); let n = 0;
       for (const m of list) { if (['bait', 'ambush', 'flank1', 'flank2', 'cover'].includes(m.role)) continue; if (n++ < most) { if (m.role === 'reserve') m.role = 'line'; } else m.role = 'reserve'; }
     }
     for (const m of list) {
       const o = m.order; let best: Fighter | null = null, bs = -6; if (m.role === 'bait' || m.role === 'reserve') { m.target = -1; continue; }
       for (const e of foes) {
-        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if (room && e.kind === 'captain') s += m.id === facing ? 6 : m.id !== m.target && (load.get(e.id) || 0) ? -0.6 : 0; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? room ? 2 : (this.maxTokens > 1 || foes.length === 1 ? 3 : 2) + (m.eager ? 1 : 0) : 2) && !(o.do === 'target' && o.target === e.id)) continue;
+        const d = hyp(m, e); let s = -d * 0.28 + (e.id === m.target ? 0.8 : 0) + (e.target === m.id ? 0.9 : 0) + (e.phase === 'stagger' ? 0.5 : 0) + (1 - e.hp / e.maxHp) * 0.4 - (load.get(e.id) || 0) * 0.95; if (room && e.kind === 'captain') s += m.id === facing ? 6 : m.id !== m.target && (load.get(e.id) || 0) ? -0.6 : 0; if ((load.get(e.id) || 0) >= (e.kind === 'captain' ? room ? Math.max(2, ((w as any).ring?.atOnce || 0) + 1) : (this.maxTokens > 1 || foes.length === 1 ? 3 : 2) + (m.eager ? 1 : 0) : 2) && !(o.do === 'target' && o.target === e.id)) continue;
         if (this.side === 0) {
           const lead = cap && cap.up ? cap : m, threatensCap = cap && e.target === cap.id && hyp(e, cap) < 4.5; if (threatensCap) s += 0.7;
           if (o.do === 'follow' && !(d < 4.5 || hyp(e, lead) < 7.5 || (idle && !e.fleeing && hyp(e, lead) < 19))) continue; if (o.do === 'hold' && !(d < 3.6 || Math.hypot(e.x - o.x!, e.z - o.z!) < 5.5)) continue; if (o.do === 'back' && d > 3) continue;
@@ -142,7 +142,7 @@ export class Squad {
       if (e.side === this.side || !e.up) return; const on = list.filter(m => m.target === e.id && hyp(m, e) < 6); if (!on.length) return;
       const off = (m: Fighter) => ANGLE(Math.atan2(m.x - e.x, m.z - e.z) - e.yaw); const mine = room && e.kind === 'captain'; on.sort((a, b) => (mine ? (b.id === facing ? 1 : 0) - (a.id === facing ? 1 : 0) : 0) || Math.abs(off(a)) - Math.abs(off(b))); const busy = e.phase === 'act' || e.phase === 'rec' || e.phase === 'stagger' || (e.phase === 'wind' && e.move === 'power'), max = e.kind === 'captain' ? this.maxTokens : 2; let tok = 0;
       const canAsk = e.target !== on[0].id;
-      on.forEach((m, k) => { const a = off(m); if (k === 0) { m.slot = 0; m.token = true; tok++; if (m.role !== 'cover') m.role = 'front'; return; } if (mine) { m.slot = (Math.sign(a) || 1) * 0.95; m.role = 'second'; m.token = now < this.syncOn && tok < 2; if (m.token) tok++; return; } const s = k === 1 ? Math.sign(a) || 1 : -(Math.sign(off(on[1])) || 1); m.slot = s * (k > 2 ? Math.PI : 2.1); const was = m.role; if (m.role !== 'cover') m.role = 'flanker'; if (was === 'front' || was === 'line') { if (e.kind === 'captain') this.say(m, 'flanker', {}, 11); } m.token = (Math.abs(a) > 1.25 || busy || now < this.syncOn || canAsk) && tok < max + (now < this.syncOn ? 1 : 0); if (m.token) tok++; });
+      on.forEach((m, k) => { const a = off(m); if (k === 0) { m.slot = 0; m.token = true; tok++; if (m.role !== 'cover') m.role = 'front'; return; } if (mine) { const many = (w as any).ring?.atOnce || 1; m.slot = (k % 2 ? 1 : -1) * (Math.sign(off(on[1])) || 1) * [0.95, 0.95, 1.9, 2.7][Math.min(3, k - 1)]; m.role = 'second'; m.token = many > 1 ? tok < many : now < this.syncOn && tok < 2; if (m.token) tok++; return; } const s = k === 1 ? Math.sign(a) || 1 : -(Math.sign(off(on[1])) || 1); m.slot = s * (k > 2 ? Math.PI : 2.1); const was = m.role; if (m.role !== 'cover') m.role = 'flanker'; if (was === 'front' || was === 'line') { if (e.kind === 'captain') this.say(m, 'flanker', {}, 11); } m.token = (Math.abs(a) > 1.25 || busy || now < this.syncOn || canAsk) && tok < max + (now < this.syncOn ? 1 : 0); if (m.token) tok++; });
       if (on.length > 1 && e.kind === 'captain' && now - this.lastTogether > (room ? 12 - 2 * w.hard : 6) && w.rng.chance(0.12)) { this.lastTogether = now; this.syncOn = now + 1; this.say(on[0], 'together', {}, 8); w.ev('together', on[0]); }
     });
     if (this.tactic === 'bait') { const free = list.filter(m => m.id !== this.baitId && m.role !== 'cover' && hyp(m, this.ambush!) < 16).slice(0, 3); free.forEach((m, k) => { m.role = 'ambush'; m.slot = k; }); const b = w.by(this.baitId); if (b) b.role = 'bait'; } else for (const m of men) if (m.role === 'ambush' || m.role === 'bait') m.role = 'line';
@@ -191,7 +191,7 @@ export class Squad {
   }
   /** Fight one man. Against the captain only one enemy strikes at a time, unless they have just agreed to strike together. */
   private fight(f: Fighter, t: Fighter, dt: number) {
-    const w = this.w, now = w.time, cap = t === w.captain, open = t.phase === 'stagger' || now < f.riposte, mine = f.token || this.side === 0; duel(this.net, f, t, w, dt, mine && (!cap || now >= this.gap || this.gapBy === f.id || open)); const i = f.intent; if (cap && (i.strike || i.power || i.shove)) { this.gapBy = f.id; this.gap = now + (now < this.syncOn ? 0.35 : i.power ? 1.5 : 1.05); }
+    const w = this.w, now = w.time, cap = t === w.captain, open = t.phase === 'stagger' || now < f.riposte, mine = f.token || this.side === 0; duel(this.net, f, t, w, dt, mine && (!cap || now >= this.gap || this.gapBy === f.id || open)); const i = f.intent; if (cap && (i.strike || i.power || i.shove)) { this.gapBy = f.id; this.gap = now + (now < this.syncOn ? 0.35 : i.power ? 1.5 : 1.05) / ((w as any).ring?.atOnce || 1); }
   }
   private gap = 0; private gapBy = -1;
   private orbit(f: Fighter, t: Fighter, d: number) {
