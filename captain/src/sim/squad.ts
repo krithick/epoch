@@ -246,7 +246,7 @@ export class Squad {
   }
   private friendInWay(f: Fighter, t: Fighter) { const dx = t.x - f.x, dz = t.z - f.z, L = Math.hypot(dx, dz); for (const m of this.w.fighters) { if (m === f || m.side !== f.side || !m.up) continue; const u = ((m.x - f.x) * dx + (m.z - f.z) * dz) / L; if (u < 0.8 || u > L + 0.6) continue; if (Math.abs((m.x - f.x) * dz - (m.z - f.z) * dx) / L < 0.55 + u * 0.012) return true; } return false; }
   private helping(f: Fighter, dt: number, close: Fighter | null, cd: number) {
-    const w = this.w, d = w.by(f.help)!, i = f.intent, done = () => { f.help = -1; if (d.dragBy === f.id) d.dragBy = -1; }; if (!d || d.phase !== 'down') { done(); return; } const isCap = d === w.captain;
+    const w = this.w, d = w.by(f.help)!, i = f.intent, done = () => { f.help = -1; if (d && d.dragBy === f.id) d.dragBy = -1; }; if (!d || d.phase !== 'down') { done(); return; } const isCap = d === w.captain;
     if (close && cd < 2.4 && !isCap && w.time - f.lastHurt < 0.5) { this.say(f, 'drop', { who: d.name }, 6); done(); f.target = close.id; return; }
     const dd = hyp(f, d); if (dd > 1.15) { this.go(f, d.x, d.z, true); return; }
     let danger = 0; for (const e of this.foes()) if (hyp(e, d) < 5.5) danger++;
