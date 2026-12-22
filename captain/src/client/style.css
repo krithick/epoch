@@ -11,7 +11,7 @@ h2 { font: 600 19px/1.2 'Grenze', serif; margin: 0 0 6px; }
 .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .big { min-height: 56px; padding: 0 34px; font-size: 23px; font-weight: 600; border: 0; border-radius: 3px; background: var(--red); color: #fff6e6; }
 .big:hover:not(:disabled) { background: #c92f25; } .big:disabled { background: #57504a; cursor: progress; }
-#menu, #end { position: fixed; inset: 0; overflow-y: auto; display: grid; align-items: center; padding: max(24px, env(safe-area-inset-top)) clamp(20px, 6vw, 96px); background: linear-gradient(90deg, rgba(18, 15, 12, .86) 0, rgba(18, 15, 12, .62) 34%, rgba(18, 15, 12, 0) 68%); z-index: 5; -webkit-user-select: text; user-select: text; }
+#menu, #end { position: fixed; inset: 0; overflow-y: auto; display: grid; align-items: center; padding: max(24px, env(safe-area-inset-top)) clamp(20px, 6vw, 96px); background: linear-gradient(90deg, rgba(18, 15, 12, .92) 0, rgba(18, 15, 12, .84) 640px, rgba(18, 15, 12, 0) 1000px); z-index: 5; -webkit-user-select: text; user-select: text; }
 #menu .sheet { max-width: 640px; }
 #back { max-width: 44ch; margin: 0 0 18px; color: var(--gold); }
 #opts { display: flex; gap: 20px; flex-wrap: wrap; margin: 22px 0 14px; align-items: center; color: var(--dim); } #opts label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
@@ -46,3 +46,8 @@ body.touch #orders { top: 10px; bottom: auto; right: 66px; display: flex; gap: 4
 #lesson { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); width: min(600px, 82vw); padding: 12px 20px; background: rgba(20, 17, 14, .84); border-radius: 4px; text-align: center; } #lesson p { margin: 0; font-size: 22px; line-height: 1.25; } #lesson div { display: flex; gap: 7px; justify-content: center; margin-top: 8px; } #lesson i { width: 26px; height: 7px; border-radius: 2px; background: rgba(255, 240, 210, .22); } #lesson i.on { background: var(--gold); }
 .big.plain { background: rgba(0, 0, 0, .5); } #modes .big { background: rgba(0, 0, 0, .55); } #modes .big.first { background: var(--red); } #modes .big:hover { background: #c92f25; } #hud.solo #orders, #hud.solo #men { display: none; }
 body.touch #star { width: 180px; height: 180px; margin: -90px 0 0 -90px; } body.touch #lesson p { font-size: 17px; } @media (max-width: 720px) { .big { padding: 0 20px; font-size: 20px; } }
+
+#chips { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; gap: 4px; justify-items: start; } #chips button { background: var(--dark); border: 0; border-radius: 3px; min-height: 34px; padding: 0 12px 0 8px; display: flex; gap: 9px; align-items: center; } #chips button:hover { background: var(--red); } body.touch #chips { left: 50%; transform: translateX(-50%); bottom: 52px; display: flex; } body.touch #chips kbd { display: none; } body.touch #chips button { font-size: 14px; padding: 0 10px; }
+#opts { gap: 8px 20px; } #opts select { max-width: 190px; } #oSpeed, #oImpact { width: 110px; }
+#pops { position: relative; z-index: 3; } #star text.cue { font-size: 30px; fill: #fff; }
+#opts { color: var(--ink); } #keys { color: var(--ink); }

@@ -224,7 +224,7 @@ export class Squad {
     const w = this.w, v = w.by(e.id); if (!v) return; const mine = v.side === this.side;
     if ((e.k === 'down' || e.k === 'die') && mine) { this.lost++; if (v !== w.captain) { const big = v.kind === 'leader'; for (const f of this.men()) if (hyp(f, v) < 12) f.morale -= big ? 0.14 : 0.03; this.later(0.4, this.near(v, v), big ? 'leaddead' : 'down', { who: v.name }); if (e.k === 'die' && !big) this.later(2, this.near(v, v), 'grief', { who: v.name }); } else for (const f of this.men()) f.morale -= 0.1; }
     if ((e.k === 'down' || e.k === 'die') && !mine && e.by >= 0 && w.by(e.by)?.kind === 'captain' && w.rng.chance(0.5)) this.later(0.7, this.near(v), 'cheer'); if (!mine && (e.k === 'down' || e.k === 'die')) for (const f of this.men()) if (hyp(f, v) < 12) f.morale += 0.03;
-    if (e.k === 'perfect' && !mine && v === w.captain) for (const f of this.men()) if (hyp(f, v) < 8) f.morale -= 0.02;
+    if (e.k === 'parry' && !mine && v === w.captain) for (const f of this.men()) if (hyp(f, v) < 8) f.morale -= 0.02;
     if (e.k === 'murder') { this.mercy = mine ? Math.max(0, this.mercy - 0.35) : this.mercy; if (mine) for (const f of this.men()) f.morale += 0.05; }
     if (e.k === 'hit' && mine && v !== w.captain && v.up && w.rng.chance(0.25)) this.say(v, 'hurt', {}, 9);
   }

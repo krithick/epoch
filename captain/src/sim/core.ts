@@ -10,16 +10,18 @@ export type Zone = 0 | 1 | 2 | 3;
 export const ZONES = ['high', 'right', 'left', 'thrust'] as const;
 /** A blow from my right arrives on his left. */
 export const MIRROR: Zone[] = [0, 2, 1, 3];
-export interface Weapon { key: string; shield: boolean; two: boolean; reach: number; wind: number; power: number; act: number; rec: number; dmg: number; st: number }
+export interface Weapon { key: string; name: string; shield: boolean; two: boolean; reach: number; wind: number; power: number; act: number; rec: number; dmg: number; st: number }
 export const WEAPONS: Record<string, Weapon> = {
-  sword: { key: 'sword', shield: true, two: false, reach: 1.95, wind: 0.32, power: 0.74, act: 0.22, rec: 0.42, dmg: 34, st: 12 },
-  spear: { key: 'spear', shield: true, two: false, reach: 2.55, wind: 0.36, power: 0.78, act: 0.22, rec: 0.5, dmg: 30, st: 12 },
-  axe: { key: 'axe', shield: false, two: true, reach: 2.15, wind: 0.42, power: 0.86, act: 0.24, rec: 0.54, dmg: 44, st: 15 },
-  knife: { key: 'knife', shield: false, two: false, reach: 1.45, wind: 0.26, power: 0.6, act: 0.18, rec: 0.36, dmg: 20, st: 9 },
+  sword: { key: 'sword', name: 'Sword and shield', shield: true, two: false, reach: 1.95, wind: 0.27, power: 0.66, act: 0.19, rec: 0.36, dmg: 34, st: 12 },
+  long: { key: 'long', name: 'Longsword', shield: false, two: true, reach: 2.15, wind: 0.29, power: 0.68, act: 0.2, rec: 0.38, dmg: 42, st: 13 },
+  spear: { key: 'spear', name: 'Spear and shield', shield: true, two: false, reach: 2.55, wind: 0.32, power: 0.7, act: 0.19, rec: 0.43, dmg: 30, st: 12 },
+  axe: { key: 'axe', name: 'Poleaxe', shield: false, two: true, reach: 2.2, wind: 0.37, power: 0.8, act: 0.22, rec: 0.48, dmg: 48, st: 16 },
+  knife: { key: 'knife', name: 'Knife', shield: false, two: false, reach: 1.45, wind: 0.24, power: 0.55, act: 0.16, rec: 0.32, dmg: 20, st: 9 },
 };
 /** How much of a blow the armour takes, by side struck: high, his right, his left, low. */
 export const ARMOUR: Record<string, number[]> = { captain: [0.12, 0.42, 0.42, 0.3], sword: [0.5, 0.22, 0.22, 0.12], spear: [0.32, 0.08, 0.08, 0.06], axe: [0.5, 0.24, 0.24, 0.12], archer: [0.28, 0.04, 0.04, 0.04], leader: [0.6, 0.46, 0.46, 0.16], hob: [0.2, 0.2, 0.2, 0.2] };
-export const PERFECT = 0.21, GUARD_TIME = 0.14, RIPOSTE = 0.95;
+/** How long after raising his guard a man's blade can still turn a blow aside: the captain gets a little longer. */
+export const PERFECT = 0.2, PARRY = 0.27, GUARD_TIME = 0.12, RIPOSTE = 0.95;
 /** Three blows that follow on from each other. The third is a finisher that cannot be blocked. */
 export const COMBOS: { name: string; seq: [Zone, Zone, Zone] }[] = [{ name: 'Crosscut', seq: [1, 2, 0] }, { name: 'Gutter', seq: [2, 1, 3] }, { name: 'Hammerfall', seq: [3, 0, 1] }, { name: 'Reaper', seq: [0, 3, 2] }];
 
@@ -41,12 +43,12 @@ export class Fighter {
   // mind
   target = -1; order: Order = { do: 'follow', t: 0 }; role = 'line'; slot = 0; token = false; plan = 0; planT = 0; planDur = 0; planZone: Zone = 1; side2 = 1; rest = 0; grace = 0; tempo = 1; eye = 0.28; eyeKey = -1; parrying = false; raisedAt = -9; guess: Zone = 1; guessKey = 0;
   react = 0.28; temp = 1; bold = 0.5; morale = 0.8; fleeing = false; why = ''; book = newBook(); path: { x: number; z: number }[] = []; pathT = -9; pathX = 0; pathZ = 0; help = -1; helpT = 0; shotT = 0; dragBy = -1; met = 0; scar = false;
-  intent: Intent = idle(); deathless = false; rising = false;
-  constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public speed: number, public slowArm = 1.3) { this.hp = maxHp; }
+  intent: Intent = idle(); deathless = false; rising = false; arming = false;
+  constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public speed: number, public slowArm = 1.42) { this.hp = maxHp; }
   get up() { return this.phase !== 'down' && this.phase !== 'dead' && this.phase !== 'yield' && this.phase !== 'gone' && this.phase !== 'out'; }
   get archer() { return this.kind === 'archer'; }
   get armour() { return ARMOUR[this.kind] || ARMOUR.sword; }
-  set(ph: Phase, dur: number, now: number) { this.prevPhase = this.phase; this.prevMove = this.move; this.prevZone = this.zone; this.prevT0 = this.t0; this.phase = ph; this.rising = false; this.t = 0; this.dur = dur; this.t0 = now; }
+  set(ph: Phase, dur: number, now: number) { this.prevPhase = this.phase; this.prevMove = this.move; this.prevZone = this.zone; this.prevT0 = this.t0; this.phase = ph; this.rising = false; this.arming = false; this.t = 0; this.dur = dur; this.t0 = now; }
   /** What another man can see of this one, given how fast he reacts. */
   seen(now: number, react: number) { return now - this.t0 >= react ? { phase: this.phase, move: this.move, zone: this.zone, t: now - this.t0 - react } : { phase: this.prevPhase, move: this.prevMove, zone: this.prevZone, t: now - this.prevT0 }; }
   /** The third side of a combo, if two blows of one have just been struck. */
@@ -81,7 +83,7 @@ export class World {
     if (f.idleSt > 0.55) f.st = Math.min(100, f.st + (f.blocking ? 11 : 26) * dt); if (now - f.lastHurt > 1.6) f.streak = 0;
     // the guard: it takes a moment to carry a shield from one side to another
     if (i.guard !== f.guardTo) { f.guardTo = i.guard; f.guardT = 0; } if (f.guard !== f.guardTo) { f.guardT += dt; if (f.guardT >= GUARD_TIME * (f.w.two ? 1.2 : 1)) f.guard = f.guardTo; }
-    const want = i.block && f.phase === 'free' && f.st > 1; if (want && !f.blocking) { f.blocking = true; f.blockT = now - f.raisedAt < 0.7 ? PERFECT : 0; f.raisedAt = now; if (f === this.captain) this.answer(f, 0); } else if (!want) f.blocking = false; if (f.blocking) f.blockT += dt;
+    const want = i.block && f.phase === 'free' && f.st > 1; if (want && !f.blocking) { f.blocking = true; f.blockT = now - f.raisedAt < 0.6 ? 9 : 0; if (!f.blockT) this.ev('guard', f, { zone: i.guard }); f.raisedAt = now; if (f === this.captain) this.answer(f, 0); } else if (!want) f.blocking = false; if (f.blocking) f.blockT += dt;
     if (f.phase === 'free') {
       if (i.dodge && f.st > 12) this.dodge(f, i, now); else if (i.shove && f.st > 10) this.start(f, 'shove', i.zone, now); else if (i.shoot) this.start(f, 'shot', 0, now); else if ((i.strike || i.power) && f.st > 6) this.start(f, i.power ? 'power' : 'strike', i.zone, now);
     } else if (f.phase === 'wind') this.wind(f, i, now);
@@ -99,7 +101,7 @@ export class World {
     const len = Math.hypot(i.mx, i.mz), k = len > 1 ? 1 / len : 1; let sp = f.speed * mul * (i.sprint && f.phase === 'free' && !f.blocking ? 1.32 : 1); if (len > 0.05) { const c = (i.mx * Math.sin(f.yaw) + i.mz * Math.cos(f.yaw)) / len; if (c < 0) sp *= 0.68; else if (c < 0.6) sp *= 0.8; }
     let tx = i.mx * k * sp, tz = i.mz * k * sp; if (f.phase === 'dodge') { const v = 6.8 * (1 - f.t / f.dur) + 1; tx = f.dodgeX * v; tz = f.dodgeZ * v; f.vx = tx; f.vz = tz; }
     if (f.lunge > 0 && ((f.phase === 'wind' && f.t > f.dur * 0.55) || (f.phase === 'act' && !f.done))) { const span = f.move === 'strike' && f.phase === 'wind' ? f.dur * 0.45 + f.w.act * 0.5 : f.w.act * 0.5 + 0.1, v = Math.min(6, f.lunge / span); f.x += Math.sin(f.yaw) * v * dt; f.z += Math.cos(f.yaw) * v * dt; f.lunge = Math.max(0, f.lunge - v * dt); }
-    const a = Math.min(1, 11 * dt); f.vx += (tx - f.vx) * a; f.vz += (tz - f.vz) * a; f.x += (f.vx + f.kx) * dt; f.z += (f.vz + f.kz) * dt; const kd = Math.exp(-7 * dt); f.kx *= kd; f.kz *= kd;
+    const a = Math.min(1, (f === this.captain ? 13 : 10) * dt); f.vx += (tx - f.vx) * a; f.vz += (tz - f.vz) * a; f.x += (f.vx + f.kx) * dt; f.z += (f.vz + f.kz) * dt; const kd = Math.exp(-7 * dt); f.kx *= kd; f.kz *= kd;
   }
   private start(f: Fighter, mv: Move, z: Zone, now: number, chained = false) {
     f.move = mv; f.blocking = false; f.feint = false; f.done = false; f.bounced = false; f.finisher = false; f.combo = ''; if (mv !== 'shot') f.zone = z;
@@ -139,16 +141,21 @@ export class World {
     const mv = f.move, side = f.zone === 1 || f.zone === 2, v = this.pick(f, mv === 'shove' ? 1.55 : f.w.reach + (f.zone === 3 ? 0.22 : 0), mv === 'shove' ? 0.8 : side ? 0.95 : 0.5);
     if (!v || (v.phase !== 'yield' && !this.map.sight(f.x, f.z, v.x, v.z))) { f.chain.length = 0; this.ev('miss', f, { zone: f.zone, move: mv }); return; }
     if (v.phase === 'dodge' && v.t > 0.02 && v.t < 0.32) { f.chain.length = 0; this.ev('evade', v, { by: f.id }); f.set('rec', f.w.rec * 1.9, now); return; }      // he swung at nothing and is off balance
+    if (mv !== 'shove' && v.phase === 'act' && !v.done && v.move !== 'shove' && v.move !== 'shot' && MIRROR[f.zone] === v.zone && Math.abs(ANGLE(Math.atan2(f.x - v.x, f.z - v.z) - v.yaw)) < 0.7) {        // two blades on the same line: they lock and spring apart
+      v.done = true; for (const [m, o] of [[f, v], [v, f]]) { m.bounced = true; m.chain.length = 0; m.st -= 6; m.lastBlocked = now; m.set('rec', m.w.rec * 1.1, now); m.bounced = true; m.kx -= Math.sin(m.yaw) * 2.6; m.kz -= Math.cos(m.yaw) * 2.6; void o; } this.ev('clash', f, { by: v.id, zone: f.zone }); return;
+    }
     this.land(f, v, now);
   }
+  /** Change weapons: takes a moment, and leaves a man open. */
+  arm(f: Fighter, key: string) { const w = WEAPONS[key]; if (!w || f.w === w || f.phase !== 'free') return false; f.w = w; f.blocking = false; f.chain.length = 0; f.move = 'strike'; f.zone = 1; f.set('stagger', 0.5, this.time); f.arming = true; this.ev('arm', f, { key }); return true; }
   land(a: Fighter, v: Fighter, now: number) {
     const shove = a.move === 'shove', power = a.move === 'power', z = a.zone, at = MIRROR[z], dir = Math.atan2(a.x - v.x, a.z - v.z), off = Math.abs(ANGLE(dir - v.yaw)), front = off < 1.15, nx = Math.sin(a.yaw), nz = Math.cos(a.yaw), cap = v === this.captain, rip = now < a.riposte; a.riposte = -9;
     if (v.phase === 'yield') { v.hp = 0; v.set('dead', 9, now); a.kills++; this.ev('murder', v, { by: a.id }); return; }
     const guard = v.blocking && front && !a.finisher && !(rip && !shove);
     if (guard && shove) { v.blocking = false; v.set('stagger', 0.95, now); v.kx += nx * 5; v.kz += nz * 5; v.st -= 10; this.ev('open', v, { by: a.id }); return; }
     if (guard) {
-      const covers = cap || v.guard === at, perfect = v.blockT < PERFECT && (cap || (covers && v.parrying));
-      if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.ev('perfect', v, { by: a.id, zone: z }); return; }
+      const covers = cap || v.guard === at, perfect = v.blockT < (cap ? PARRY : PERFECT) && (cap || (covers && v.parrying));
+      if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.ev('parry', v, { by: a.id, zone: z }); return; }
       if (covers) {
         const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; v.kx += nx * (power ? 5 : 1.8); v.kz += nz * (power ? 5 : 1.8); if (a.chain.length) a.chain.pop();
         if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 1.15, now); this.ev('open', v, { by: a.id, spent: true }); return; }

@@ -19,6 +19,8 @@ def BRASS(): return mat('brass', (.52, .36, .13), .38, 1, 'steel', (.36, .23, .0
 def WOOD(): return mat('wood', (.21, .125, .065), .75, 0, 'wood', (.10, .055, .028))
 def sword(long=1.0, fancy=False):
     g = BRASS() if fancy else STEEL(); p = [paint(blade('b', .075, .80 * long, .0265, .016, .0055, .06), STEEL()), paint(loft('guard', [((0, -.115, .058), .009, .008), ((0, -.09, .062), .010, .010), ((0, 0, .066), .013, .012), ((0, .09, .062), .010, .010), ((0, .115, .058), .009, .008)], 10), g), paint(loft('grip', [((0, 0, -.075), .0145, .017), ((0, 0, -.02), .0165, .020), ((0, 0, .055), .0145, .017)], 12), LEATHER()), paint(loft('pom', [((-.011, 0, -.10), .012, .012), ((-.009, 0, -.10), .026, .026), ((.009, 0, -.10), .026, .026), ((.011, 0, -.10), .012, .012)], 16), g)]; return p
+def longsword():                       # the upper hand is at the origin, the lower one 15 cm below it
+    return [paint(blade('b', .082, 1.02, .0275, .015, .006, .07), STEEL()), paint(loft('guard', [((0, -.145, .066), .009, .009), ((0, -.10, .070), .010, .011), ((0, 0, .073), .014, .013), ((0, .10, .070), .010, .011), ((0, .145, .066), .009, .009)], 10), STEEL()), paint(loft('grip', [((0, 0, -.225), .0135, .016), ((0, 0, -.12), .0155, .019), ((0, 0, -.02), .0165, .020), ((0, 0, .062), .0150, .018)], 12), LEATHER()), paint(loft('wire', [((0, 0, -.10), .0168, .0200, (0, 0, 1)), ((0, 0, -.085), .0170, .0202, (0, 0, 1))], 12), STEEL()), paint(loft('pom', [((0, 0, -.225), .013, .014), ((0, 0, -.240), .024, .026), ((0, 0, -.262), .022, .024), ((0, 0, -.275), .010, .011)], 14), STEEL())]
 def knife(): return [paint(blade('b', .06, .27, .015, .009, .004, .035), STEEL()), paint(loft('grip', [((0, 0, -.06), .013, .016), ((0, 0, .06), .012, .015)], 10), WOOD()), paint(box('g', (0, 0, .06), (.018, .05, .01), bevel=.003), STEEL())]
 def spear(): return [paint(loft('shaft', [((0, 0, z), .0155, .0155) for z in (-.95, -.4, .1, .6, 1.25)], 9), WOOD()), paint(loft('sock', [((0, 0, 1.20), .019, .019), ((0, 0, 1.33), .012, .012)], 9), STEEL()), paint(blade('b', 1.32, 1.52, .034, .017, .007, .05), STEEL()), paint(loft('butt', [((0, 0, -1.0), .004, .004), ((0, 0, -.95), .018, .018), ((0, 0, -.86), .017, .017)], 9), STEEL())]
 def poleaxe():
@@ -135,7 +137,7 @@ if __name__ == '__main__':
     part = os.environ.get('PART', 'weapons'); clear(); done = []
     if part == 'weapons':
         MUD[0] = .0; S = 256
-        for n, f, z in (('sword', lambda: sword(), S), ('fancy', lambda: sword(1.08, True), S), ('knife', knife, 128), ('spear', spear, S), ('axe', poleaxe, S), ('bow', bow, S), ('arrow', arrow, 64), ('shield0', lambda: heater((.27, .022, .020), (.13, .01, .01), ('cross', (.60, .54, .42))), 512), ('shield1', lambda: heater((.030, .075, .105), (.012, .032, .048), ('bend', (.60, .47, .16))), 512)):
+        for n, f, z in (('sword', lambda: sword(), S), ('fancy', lambda: sword(1.08, True), S), ('long', longsword, S), ('knife', knife, 128), ('spear', spear, S), ('axe', poleaxe, S), ('bow', bow, S), ('arrow', arrow, 64), ('shield0', lambda: heater((.27, .022, .020), (.13, .01, .01), ('cross', (.60, .54, .42))), 512), ('shield1', lambda: heater((.030, .075, .105), (.012, .032, .048), ('bend', (.60, .47, .16))), 512)):
             ps = f(); done.append(only(ps, lambda: baked(n, ps, z)))
     else:
         walls = [(4.8, 3.6, .35), (6, 2.4, .8), (6, 2.6, .7), (4, 4.2, .4), (10.9, 5.4, .3), (3, 4.4, .25), (3.4, 3.2, .5)]
@@ -144,7 +146,7 @@ if __name__ == '__main__':
         for k in range(3): w, lf = tree(11 + k * 5, 1); w.name = f'trunk{k}'; done.append(only([w], lambda: vcol(w))); lf.name = f'leaf{k}'; done.append(lf)
     for q in done: q.hide_set(False); q.hide_render = False; select(q); bpy.ops.object.shade_smooth() if part == 'weapons' else None
     keep = set(done); [bpy.data.objects.remove(q) for q in list(bpy.data.objects) if q not in keep]
-    export(part)
+    [q.data.color_attributes.remove(a) for q in done if part == 'weapons' for a in list(q.data.color_attributes)]; export(part)
     if os.environ.get('SHOT'):
         for i, q in enumerate(done): q.location = ((i - len(done) / 2) * (.5 if part == 'weapons' else 4), 0, 0)
         shot(part, (0, -6, 1.2) if part == 'weapons' else (0, -60, 14), (0, 0, .3) if part == 'weapons' else (0, 0, 2), (1400, 700), 40 if part == 'weapons' else 34)
