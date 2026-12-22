@@ -176,6 +176,8 @@ export class Squad {
     if (f.help >= 0) { this.helping(f, dt, close, cd); return; }
     if (f.archer) { this.archery(f, dt, foes, close, cd); return; }
     if (f.role === 'cover') { const h = w.by(f.slot); if (!h || h.help < 0) f.role = 'line'; else if (cd > 4.5) { const t = close || { x: h.x, z: h.z + (this.side ? -3 : 3) }, d = hyp(t, h) || 1; this.go(f, h.x + (t.x - h.x) / d * 1.8, h.z + (t.z - h.z) / d * 1.8, false); if (close) i.yaw = Math.atan2(close.x - f.x, close.z - f.z); f.why = `is covering ${h.name}`; return; } }
+    if (f.phase === 'wind' && f.hurl) { const q = w.by(f.target); if (q) i.yaw = Math.atan2(q.x - f.x, q.z - f.z); return; }
+    if (f.phase === 'free' && this.spare(f, close, cd, dt)) return;
     const t = w.by(f.target); if (t && t.up) {
       const d = hyp(t, f); if (d < 4.6 && w.map.clear(f.x, f.z, t.x, t.z)) {
         const s = t.seen(now, f.eye), atMe = s.phase === 'wind' && Math.abs(ANGLE(Math.atan2(f.x - t.x, f.z - t.z) - t.yaw)) < 0.8;
@@ -227,6 +229,13 @@ export class Squad {
     if (o.do === 'charge' || o.do === 'target') { const e = o.do === 'target' && w.by(o.target!)?.up ? w.by(o.target!)! : foes.slice().sort((a, b) => hyp(a, f) - hyp(b, f))[0]; f.why = 'is charging'; return e ? { x: e.x, z: e.z, yaw: f.yaw, run: true } : null; }
     if (!cap || cap.phase === 'dead') return null; const [sx, sz] = (o.do === 'guard' ? CLOSE : WEDGE)[k % WEDGE.length], h = this.heading; f.why = o.do === 'guard' ? 'is guarding you' : 'is following you'; const p = w.map.nearest(cap.x + Math.cos(h) * sx + Math.sin(h) * sz, cap.z - Math.sin(h) * sx + Math.cos(h) * sz); return { ...p, yaw: h, run: hyp(f, p) > 2.2 };
   }
+  /** With no blade at his throat a man looks after himself: arrows come out, a lost weapon is picked up again, and a spear or an axe may be thrown. */
+  private spare(f: Fighter, close: Fighter | null, cd: number, dt: number) {
+    const w = this.w, i = f.intent; if ((f.darts || f.stuck) && cd > 5 && w.rng.chance(dt * 0.7)) { i.pluck = true; f.why = 'is pulling an arrow out'; return true; }
+    if ((f.thrown || f.w.key === 'knife') && cd > 4.2) { let b = null as any, bd = 8; for (const q of w.items) if (q.key === 'spear' || q.key === 'axe' || f.w.key === 'knife') { const d = hyp(q, f); if (d < bd && d < cd) { bd = d; b = q; } } if (b) { f.why = 'is going for a weapon on the ground'; if (bd < 1.3) { i.take = true; f.thrown = false; } else this.go(f, b.x, b.z, true); return true; } }
+    const t = w.by(f.target) || close; if (f.thrown || f.kind === 'captain' || (f.w.key !== 'spear' && f.w.key !== 'axe') || !t || !t.up || !this.alarmed || f.eager && f.w.key === 'axe') return false; const d = hyp(t, f), cap = t === w.captain; if (d < 4.6 || d > 12.5 || t.blocking && w.rng.chance(0.7) || cap && w.time - w.hurledAt < 7 || !w.map.sight(f.x, f.z, t.x, t.z) || this.friendInWay(f, t)) return false;
+    if (!w.rng.chance(dt * (f.w.key === 'spear' ? 0.22 : 0.13))) return false; f.target = t.id; i.yaw = Math.atan2(t.x - f.x, t.z - f.z); i.hurl = true; if (cap) w.hurledAt = w.time; f.why = `is throwing his ${f.w.key === 'spear' ? 'spear' : 'axe'} at ${who(t)}`; this.say(f, 'throw', {}, 6); return true;
+  }
   private archery(f: Fighter, dt: number, foes: Fighter[], close: Fighter | null, cd: number) {
     const w = this.w, i = f.intent; if (f.phase === 'wind' && f.move === 'shot') { const t = w.by(f.target); if (!t || !t.up) { f.set('free', 0, w.time); return; } i.yaw = Math.atan2(t.x - f.x, t.z - f.z); if (f.t > f.dur * 0.8 && this.friendInWay(f, t)) { f.set('free', 0, w.time); f.shotT = 0.5; this.say(f, 'blocked', {}, 8); f.why = 'cannot shoot, a friend is in the way'; } return; }
     if (close && cd < 2.6) { f.target = close.id; duel(this.net, f, close, w, dt, f.st > 30, f.st > 30 ? undefined : DEFENCE); f.why = 'has been caught and is fighting with a knife'; return; }
@@ -249,6 +258,7 @@ export class Squad {
   }
   /** A man tied up by a comrade lives, but is out of the fight. Only the captain can put him back on his feet to fight on; and the captain always gets up. */
   lift(d: Fighter, by: Fighter) {
+    this.w.items = this.w.items.filter(i => i.from !== d.id);
     const w = this.w; if (d !== w.captain && by !== w.captain) { d.set('out', 9, w.time); d.rescued = true; w.ev('saved', d, { by: by.id }); this.say(by, 'saved', { who: d.name }, 4, true); return; }
     d.hp = d.maxHp * (d === w.captain ? 0.6 : 0.45); if (d === w.captain) d.grace = w.time + 2.5; d.st = 70; d.rescued = true; d.set('stagger', 1.25, w.time); d.rising = true; d.morale = 0.85; d.fleeing = false; w.ev('up', d, { by: by.id }); if (d === w.captain) this.say(by, 'capup', {}, 1, true); else { this.later(0.8, d, 'thanks'); for (const m of this.men()) m.morale = Math.min(1, m.morale + 0.05); }
   }

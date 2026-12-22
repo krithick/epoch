@@ -5,10 +5,10 @@ import blows from './blows.json';
 import seat from './seat.json';
 import { type Blow, CUTS, CUTS2, CUTS3, PARTS, lowCut } from './swings';
 export { PARTS, type Blow } from './swings';
-export const HIP = 0, HR = 3, CH = 6, RH = 9, BL = 12, EL = 15, LH = 18, SN = 21, HD = 24, FL = 27, FR = 29, PM = 31, N = 34;
+export const HIP = 0, HR = 3, CH = 6, RH = 9, BL = 12, EL = 15, LH = 18, SN = 21, HD = 24, FL = 27, FR = 29, PM = 31, /** the right foot lifted to kick: how high, how far ahead */ KK = 34, /** down on one knee, 0 to 1 */ KN = 36, N = 37;
 export type Pose = Float32Array;
-export interface Bits { hip?: number[]; hr?: number[]; c?: number[]; r?: number[]; b?: number[]; e?: number[]; l?: number[]; n?: number[]; h?: number[]; fl?: number[]; fr?: number[]; p?: number[] }
-const AT: [keyof Bits, number][] = [['hip', HIP], ['hr', HR], ['c', CH], ['r', RH], ['b', BL], ['e', EL], ['l', LH], ['n', SN], ['h', HD], ['fl', FL], ['fr', FR], ['p', PM]];
+export interface Bits { hip?: number[]; hr?: number[]; c?: number[]; r?: number[]; b?: number[]; e?: number[]; l?: number[]; n?: number[]; h?: number[]; fl?: number[]; fr?: number[]; p?: number[]; k?: number[]; kn?: number[] }
+const AT: [keyof Bits, number][] = [['hip', HIP], ['hr', HR], ['c', CH], ['r', RH], ['b', BL], ['e', EL], ['l', LH], ['n', SN], ['h', HD], ['fl', FL], ['fr', FR], ['p', PM], ['k', KK], ['kn', KN]];
 export function make(base: Pose | null, q: Bits): Pose { const o = new Float32Array(N); if (base) o.set(base); for (const [k, i] of AT) { const v = q[k]; if (v) for (let j = 0; j < v.length; j++) o[i + j] = v[j]; } return o; }
 /** hip: where the hips are, from standing straight. hr, c: turn of hips and chest (bow, turn, tilt). r: the right hand's grip. b: where the blade points. e: where the elbow points. l, n: the left hand and what the shield faces. h: the head, on top of looking at the enemy. fl, fr: feet, from where they usually stand. p: where the palm of the sword hand faces. */
 const START = make(null, { hip: [0, -0.10, -0.01], hr: [2, -24, 0], c: [7, -20, 0], r: [-0.33, 1.13, 0.17], b: [0.10, 0.76, 0.64], e: [-0.55, -0.75, -0.35], l: [0.17, 1.22, 0.36], n: [0.30, 0.06, 0.95], h: [0, 0, 0], fl: [0, 0], fr: [0, 0], p: [1, 0, 0] });
