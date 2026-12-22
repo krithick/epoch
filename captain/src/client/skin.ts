@@ -15,15 +15,15 @@ export function surfaceOf(mesh: THREE.Mesh, matrix: THREE.Matrix4): Surface {
 export function restMatrix(m: THREE.SkinnedMesh) { return new THREE.Matrix4().multiplyMatrices(m.skeleton.bones[0].matrixWorld, m.skeleton.boneInverses[0]).multiply(m.bindMatrix); }
 
 const VERT = `
-uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace;
+uniform mat4 dq; uniform mat3 dqi; uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade;
 #ifdef BODY
 attribute vec4 color; uniform vec3 sway; uniform float breath, puff, tm;
 #endif
 vec3 gOff;`, NORMAL = `
 vec3 objectNormal=vec3(normal);
-{ vec3 rp=(dq*vec4(position,1.)).xyz, rn=normalize(mat3(dq)*normal); vR=rp; vRn=rn; gOff=vec3(0.); vFace=0.;
+{ vec3 rp=(dq*vec4(position,1.)).xyz, rn=normalize(mat3(dq)*normal); vR=rp; vRn=rn; gOff=vec3(0.); vFace=0.; vMade=0.;
 #ifdef BODY
- float sw=color.r, fc=step(.5,color.g); vFace=fc;
+ float sw=color.r, fc=step(.5,color.g); vFace=fc; vMade=color.b;
  gOff+=sway*sw*(.82+.18*sin(rp.x*10.+tm*1.7)); vec2 rd=normalize(rp.xz+vec2(1e-4)); gOff.xz+=rd*sw*(puff+.010*sin(tm*3.3+rp.x*17.+rp.z*11.+rp.y*7.)); rn=normalize(rn+vec3(sin(rp.x*22.+tm*2.+rp.y*6.),0.,cos(rp.z*20.-tm*1.6))*sw*.16);
  if(sw<.01){ vec2 lx=rp.xz-vec2(sign(rp.x)*.089,0.); float lg=smoothstep(.57,.66,rp.y)*(1.-smoothstep(.90,.98,rp.y))*(1.-smoothstep(.19,.24,abs(rp.x))); gOff.xz-=lx*.42*lg; }
  float th=smoothstep(1.12,1.30,rp.y)*(1.-smoothstep(1.44,1.54,rp.y))*(1.-smoothstep(.20,.27,abs(rp.x))); gOff+=vec3(rp.x*.05,.004,rp.z*.10)*th*breath; gOff.y+=.009*breath*smoothstep(1.36,1.48,rp.y);
@@ -31,7 +31,18 @@ vec3 objectNormal=vec3(normal);
  for(int i=0;i<${N};i++){ float dp=wD[i].w; if(dp<=0.) continue; vec3 d=rp-wP[i].xyz; float al=clamp(dot(d,wD[i].xyz),-wP[i].w,wP[i].w); d-=wD[i].xyz*al; float R=.055+dp*1.4, l=length(d); if(l<R){ float k=1.-l/R; k=k*k*(3.-2.*k); gOff-=rn*dp*k; rn=normalize(rn-d/max(l,1e-4)*(dp/R)*1.35*k*(1.-k)*4.); } }
  objectNormal=normalize(dqi*rn); }
 `, FRAG = `
-uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace;`, HURT = `
+uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; float gFine=0.;
+#ifdef BODY
+float ring(vec2 p){ vec2 c=vec2(fract(p.x+.5*mod(floor(p.y),2.))-.5,fract(p.y)-.5); c.y*=.86; return (1.-smoothstep(.07,.17,abs(length(c)-.36)))*(.72+.56*c.x); }
+vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1); return normalize(abs(det)*N-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)); }
+#endif`, MADE = `
+#ifdef BODY
+{ vec3 an=abs(vRn); vec2 q=an.y>.72?vR.xz:an.x>an.z*1.15?vR.zy:vR.xy; float isMail=smoothstep(.13,.20,vMade)*(1.-smoothstep(.40,.60,vMade)), isCloth=smoothstep(.03,.06,vMade)*(1.-smoothstep(.11,.15,vMade)), isSteel=smoothstep(.75,.95,vMade);
+ if(isMail>.01){ vec2 p=q/vec2(.0125,.0102); float px=max(fwidth(q.x),fwidth(q.y))/.0102, near=clamp(1.35-px*2.1,0.,1.), a=max(ring(p),ring(p+vec2(.5,.5))*.8); a=mix(.52,a,near); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.022,.021,.020),vec3(.40,.41,.43),a)*(.70+.6*texture2D(nt,q*3.1).g),isMail); metalnessFactor=mix(metalnessFactor,.25+.70*a,isMail); roughnessFactor=mix(roughnessFactor,.62-.26*a,isMail); gFine+=a*.0011*isMail*near; }
+ if(isCloth>.01){ vec3 w=texture2D(nt,q*vec2(11.,8.)).rgb, w2=texture2D(nt,q.yx*vec2(31.,27.)).rgb; float t=w.r*.6+w2.g*.4; diffuseColor.rgb*=mix(1.,.74+.52*t,isCloth); gFine+=(w.r*.0016+w2.g*.0009)*isCloth; }
+ if(isSteel>.01){ vec3 w=texture2D(nt,q*vec2(5.,3.6)).rgb, w2=texture2D(nt,q*vec2(3.,41.)).rgb; roughnessFactor=clamp(roughnessFactor+isSteel*((w.r-.5)*.34+(w2.g-.5)*.16),.14,.8); diffuseColor.rgb*=mix(1.,.78+.40*w.g,isSteel); } }
+#endif
+`, HURT = `
 { vec4 n1=texture2D(nt,vec2(vR.x+vR.z*.7,vR.y)*1.9), n2=texture2D(nt,vec2(vR.x-vR.z,vR.y)*6.1); float metal=step(.45,metalnessFactor), Bl=0., Cu=0., Rm=0., Sc=0.;
  for(int i=0;i<${N};i++){ if(wK[i].w<=0.) continue; vec3 d=vR-wP[i].xyz; float ld=length(d); if(ld>.42) continue; float L=wP[i].w, al=dot(d,wD[i].xyz), q=length(d-wD[i].xyz*clamp(al,-L,L)); float tp=1.-.8*smoothstep(.25,1.,abs(al)/(L+.004)); float wd=(.0030+.0075*wK[i].y)*tp*(.55+1.1*n2.g); Cu=max(Cu,wK[i].y*(1.-smoothstep(wd*.55,wd,q))); Rm=max(Rm,wK[i].y*(1.-smoothstep(wd,wd*2.4+.002,q)));
   vec3 b=d; b.y*=b.y<0.?.40:1.15; float rb=wK[i].x*(.060+.85*L)*(.50+1.05*n1.r); Bl=max(Bl,(1.-smoothstep(rb*.55,rb+.001,length(b)))*step(.02,wK[i].x)); float run=smoothstep(.62,.70,texture2D(nt,vec2((vR.x+vR.z)*9.+wK[i].w,.31)).g)*step(d.y,0.)*(1.-smoothstep(.0,.05+L*.5,abs(d.x)+abs(d.z)*.5))*(1.-smoothstep(.10,.34*wK[i].x+.001,-d.y)); Bl=max(Bl,run*.9); Bl=max(Bl,smoothstep(.70,.76,n2.b*.65+n1.g*.35)*(1.-smoothstep(.04,.05+.17*wK[i].x,ld))*step(.05,wK[i].x));
@@ -54,7 +65,7 @@ export class Hide {
   }
   private kind: string;
   /** Give a material this body's damage. Every fighter needs his own copy of the material. */
-  wear(m: THREE.MeshStandardMaterial, part = 0) { const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi } }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; m.onBeforeCompile = s => { Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed+=dqi*gOff;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + HURT); }; m.customProgramCacheKey = () => 'hide-' + k; m.needsUpdate = true; this.mats.push(m); return m; }
+  wear(m: THREE.MeshStandardMaterial, part = 0) { const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi } }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; m.onBeforeCompile = s => { Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed+=dqi*gOff;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif'); }; m.customProgramCacheKey = () => 'hide-' + k; m.needsUpdate = true; this.mats.push(m); return m; }
   /** The point of the real surface nearest to `p` (in the rest pose) that faces `toward`. */
   nearest(p: THREE.Vector3, toward: THREE.Vector3, o: THREE.Vector3, nOut: THREE.Vector3) { let bd = 1e9, S: Surface | null = null, b = 0; for (const s of this.surfs) { const P = s.pos, Q = s.nor; for (let i = 0; i < P.length; i += 3) { const f = Q[i] * toward.x + Q[i + 1] * toward.y + Q[i + 2] * toward.z; if (f < 0.25) continue; const d = (P[i] - p.x) ** 2 + (P[i + 1] - p.y) ** 2 + (P[i + 2] - p.z) ** 2 - f * 0.002; if (d < bd) { bd = d; b = i; S = s; } } } if (!S) { o.copy(p); nOut.copy(toward); return false; } o.fromArray(S.pos, b); nOut.fromArray(S.nor, b); return true; }
   /** blood 0..1, cut 0..1, scrape 0..1, dent in metres. Old damage is only replaced when there is no room left. */
@@ -68,22 +79,22 @@ const M = new THREE.Matrix4(), R = new THREE.Matrix4(); export function toRest(p
 
 /** A cloak: a small sheet of points held at the shoulders, pulled by its weight, by the wind and by the man inside it. */
 export class Cape {
-  mesh: THREE.Mesh; private W = 8; private H = 10; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private g = new THREE.BufferGeometry(); private ready = false; private a = v(); private b = v();
+  mesh: THREE.Mesh; private W = 12; private H = 14; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private g = new THREE.BufferGeometry(); private ready = false; private a = v(); private b = v();
   constructor(color: string, sign: string, cross: boolean, private len = 1.02) {
     const W = this.W, H = this.H, ix: number[] = [], uv: number[] = []; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { this.p.push(v()); this.o.push(v()); uv.push(i / (W - 1), 1 - j / (H - 1)); if (i < W - 1 && j < H - 1) { const k = j * W + i; ix.push(k, k + W, k + 1, k + 1, k + W, k + W + 1); } } this.g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(W * H * 3), 3)); this.g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.g.setIndex(ix);
-    const c = document.createElement('canvas'); c.width = 256; c.height = 384; const q = c.getContext('2d')!; q.fillStyle = color; q.fillRect(0, 0, 256, 384); q.fillStyle = sign; if (cross) { q.fillRect(112, 60, 32, 210); q.fillRect(52, 118, 152, 30); } else { q.save(); q.translate(128, 180); q.rotate(-0.95); q.fillRect(-260, -18, 520, 36); q.restore(); } q.fillRect(0, 366, 256, 8); for (let i = 0; i < 2600; i++) { q.globalAlpha = 0.05; q.fillStyle = Math.random() < 0.6 ? '#000' : '#fff'; q.fillRect(Math.random() * 256, Math.random() * 384, 1 + Math.random() * 2, 4 + Math.random() * 26); } const gr = q.createLinearGradient(0, 250, 0, 384); gr.addColorStop(0, 'rgba(40,28,16,0)'); gr.addColorStop(1, 'rgba(40,28,16,.62)'); q.globalAlpha = 1; q.fillStyle = gr; q.fillRect(0, 0, 256, 384);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 768; const q = c.getContext('2d')!; q.scale(2, 2); q.fillStyle = color; q.fillRect(0, 0, 256, 384); q.fillStyle = sign; if (cross) { q.fillRect(112, 60, 32, 210); q.fillRect(52, 118, 152, 30); } else { q.save(); q.translate(128, 180); q.rotate(-0.95); q.fillRect(-260, -18, 520, 36); q.restore(); } q.fillRect(0, 366, 256, 8); for (let i = 0; i < 2600; i++) { q.globalAlpha = 0.05; q.fillStyle = Math.random() < 0.6 ? '#000' : '#fff'; q.fillRect(Math.random() * 256, Math.random() * 384, 1 + Math.random() * 2, 4 + Math.random() * 26); } const gr = q.createLinearGradient(0, 250, 0, 384); gr.addColorStop(0, 'rgba(40,28,16,0)'); gr.addColorStop(1, 'rgba(40,28,16,.62)'); q.globalAlpha = 1; q.fillStyle = gr; q.fillRect(0, 0, 256, 384);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.mesh = new THREE.Mesh(this.g, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.92, envMapIntensity: 0.7 })); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
   }
   /** L and R are the shoulders in the world, `back` points behind him, `body` are balls (centre and radius) the cloth may not pass through. */
   step(dt: number, L: THREE.Vector3, Rr: THREE.Vector3, back: THREE.Vector3, body: [THREE.Vector3, number][], ground: number, wind: number) {
-    const { W, H, p, o, a, b } = this, dy = this.len / (H - 1), top = (i: number, out: THREE.Vector3) => { const u = i / (W - 1), k = u * 2 - 1; out.copy(L).lerp(Rr, u).addScaledVector(back, 0.085 + 0.055 * (1 - k * k)); out.y += 0.015 - 0.035 * k * k; return out; };
+    const { W, H, p, o, a, b } = this, dy = this.len / (H - 1), top = (i: number, out: THREE.Vector3) => { const u = i / (W - 1), k = u * 2 - 1; out.copy(L).lerp(Rr, u).addScaledVector(back, 0.108 + 0.040 * (1 - k * k)); out.y += 0.030 - 0.018 * k * k; return out; };
     if (!this.ready || p[0].distanceTo(L) > 2.5) { for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { top(i, p[j * W + i]); p[j * W + i].y -= j * dy; p[j * W + i].addScaledVector(back, j * 0.012); o[j * W + i].copy(p[j * W + i]); } this.ready = true; }
     const n = Math.max(1, Math.min(4, Math.ceil(dt / 0.0085))), h = Math.min(0.05, dt) / n, t = performance.now() / 1000, dx0 = L.distanceTo(Rr) / (W - 1); if (h <= 0) return; for (let s = 0; s < n; s++) {
       for (let k = W; k < p.length; k++) { const q = p[k]; a.copy(q).sub(o[k]).multiplyScalar(0.982); const l = a.length(); if (l > 0.12) a.multiplyScalar(0.12 / l); o[k].copy(q); q.add(a); q.y -= 9.2 * h * h; const g = wind * (0.6 + 0.4 * Math.sin(t * 2.3 + q.x * 2.1 + q.y * 3)); q.x += g * 0.9 * h * h; q.z += g * 0.35 * h * h; }
       for (let i = 0; i < W; i++) top(i, p[i]);
       for (let it = 0; it < 4; it++) {
         const link = (i: number, j: number, r: number) => { const A = p[i], B = p[j]; b.copy(B).sub(A); const d = b.length() || 1e-5, f = (d - r) / d; if (i < W && j < W) return; if (i < W) B.addScaledVector(b, -f); else { A.addScaledVector(b, f * 0.5); B.addScaledVector(b, -f * 0.5); } };
-        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, wide = dx0 * (1 + j * 0.075); if (j < H - 1) link(k, k + W, dy); if (i < W - 1) link(k, k + 1, wide); if (j < H - 2 && it === 0) link(k, k + 2 * W, dy * 2); }
+        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, wide = dx0 * (1 + j * 0.075 * 9 / (H - 1) + 0.10 * Math.min(1, j / 4)); if (j < H - 1) link(k, k + W, dy); if (i < W - 1) link(k, k + 1, wide); if (j < H - 2 && it === 0) link(k, k + 2 * W, dy * 2); }
         for (let k = W; k < p.length; k++) { const q = p[k]; for (const [c, r] of body) { b.copy(q).sub(c); const d = b.length(); if (d < r) q.addScaledVector(b, (r - d) / (d || 1)); } if (q.y < ground + 0.03) { q.y = ground + 0.03; o[k].lerp(q, 0.4); } }
       }
     }

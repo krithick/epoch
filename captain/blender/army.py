@@ -7,9 +7,16 @@ import numpy as np, human as hm
 from mathutils.kdtree import KDTree
 from mathutils.bvhtree import BVHTree
 BASE = None
+# Skirts hang on ten little chains of three links round the hips. In the game each chain swings, falls and slides off the legs by itself (src/client/rig.ts).
+RING, LINKS, HANG = 10, 3, ((1.00, .165, .140), (.86, .205, .180), (.72, .230, .205), (.56, .250, .228)); SCAB = (.205, .02, 1.035); CHAINS = [f'sk{i}{j}' for i in range(RING) for j in range(LINKS)]
+def chain_at(i, j): z, rx, ry = HANG[j]; a = 2 * math.pi * i / RING; return (math.cos(a) * rx, MID + math.sin(a) * ry, z)
+def hang_chains():
+    hm.J['scab'] = SCAB; hm.PARENT['scab'] = 'hips'
+    for i in range(RING):
+        for j in range(LINKS): hm.J[f'sk{i}{j}'] = chain_at(i, j); hm.PARENT[f'sk{i}{j}'] = f'sk{i}{j - 1}' if j else 'hips'
 class Man:
     def __init__(s, mix, faces=None):
-        global BASE; BASE = BASE or hm.Base(); s.h = h = hm.Human(BASE, mix); s.v = hm.grip(h, h.v); s.bones, s.W = hm.fold(h); s.ix = {b: i for i, b in enumerate(s.bones)}
+        global BASE; BASE = BASE or hm.Base(); s.h = h = hm.Human(BASE, mix); s.v = hm.grip(h, h.v); s.bones, s.W = hm.fold(h); hang_chains(); s.bones = s.bones + CHAINS + ['scab']; s.W = np.concatenate([s.W, np.zeros((len(s.W), len(CHAINS) + 1))], 1); s.ix = {b: i for i, b in enumerate(s.bones)}
         s.F = np.array([f for f, g in zip(BASE.F, BASE.G) if g == 'body']); s.FT = np.array([f for f, g in zip(BASE.FT, BASE.G) if g == 'body']); s.used = np.unique(s.F); s.c = s.v[s.F].mean(1); s.kd = KDTree(len(s.used)); [s.kd.insert(s.v[i], int(i)) for i in s.used]; s.kd.balance(); s.outer = [s.surface(s.F, s.v)]
         n = np.zeros_like(s.v); a, b, c, d = (s.v[s.F[:, k]] for k in range(4)); fn = np.cross(c - a, d - b); [np.add.at(n, s.F[:, k], fn) for k in range(4)]; s.n = n / np.maximum(1e-9, np.linalg.norm(n, axis=1, keepdims=True)); s.fw = s.W[s.F].mean(1); s.parts = []
     def surface(s, F, v): return BVHTree.FromPolygons([tuple(p) for p in v], [tuple(int(i) for i in f) for f in F])
@@ -25,7 +32,7 @@ class Man:
         if bone: W = np.zeros((len(P), len(s.bones))); tot = sum(bone.values()) if isinstance(bone, dict) else 1; [W.__setitem__((slice(None), s.ix[b]), k / tot) for b, k in (bone if isinstance(bone, dict) else {bone: 1}).items()]
         elif W is None: W = s.weights(P)
         if spread: W = blur(o, W, spread)
-        a = o.data.color_attributes.new(name='Tag', type='BYTE_COLOR', domain='POINT'); t = np.zeros((len(P), 4), 'f'); t[:, 3] = 1; t[:, 1] = face; t[:, 2] = plate
+        a = o.data.color_attributes.new(name='Tag', type='BYTE_COLOR', domain='POINT'); t = np.zeros((len(P), 4), 'f'); t[:, 3] = 1; t[:, 1] = face; made = o.data.materials[0].name.split('.')[0] if len(o.data.materials) else ''; t[:, 2] = 1 if plate > .5 else .56 if made == 'mail' else .32 if made in ('tabard', 'coat', 'hood', 'hose', 'jack') else 0     # what it is made of, for the fine detail the game adds
         if swing: t[:, 0] = [max(0, min(1, swing(p))) for p in P]
         a.data.foreach_set('color_srgb', t.ravel()) if hasattr(a.data[0], 'color_srgb') else a.data.foreach_set('color', t.ravel()); W = np.where(W < .012, 0, W)
         if W.shape[1] > 4: cut = np.sort(W, 1)[:, -4][:, None]; W = np.where(W >= cut, W, 0)
@@ -33,6 +40,10 @@ class Man:
         for i, b in enumerate(s.bones):
             nz = np.nonzero(W[:, i])[0]
             if len(nz): g = o.vertex_groups.new(name=b); [g.add([int(q)], float(W[q, i]), 'REPLACE') for q in nz]
+        if plate > .5:
+            o['rigid'] = 1; bm = bmesh.new(); bm.from_mesh(o.data)
+            for e in bm.edges: e.smooth = not (len(e.link_faces) == 2 and e.calc_face_angle(0) > .62)
+            bm.to_mesh(o.data); bm.free()
         s.parts.append(o); return o
     def cut(s, name, mask, off, even=0, hold=0, fit=None):
         """A layer: the part of the body under `mask`, pushed out by `off` (number or function of the point) and evened out `even` times."""
@@ -83,9 +94,15 @@ def clear_of(m, o, gap, top=1.37):
         if p.z < top: a = math.atan2(p.y - MID, p.x); r = math.hypot(p.x, p.y - MID); need = min(.26, m.girth(p.z, a)) + gap; k = need / r if r < need else 1; p.x *= k; p.y = MID + (p.y - MID) * k
     s_ = o.modifiers.new('s', 'SMOOTH'); s_.factor = .5; s_.iterations = 2; apply(o)
 def hang(top, low, k=1.15): return lambda p: max(0, (top - p[2]) / (top - low)) ** k
-def legs(m, P, top=.98, low=.60):
-    """skirts: the hips hold the top, each thigh pulls its own side of the hem, and the middle is shared"""
-    W = np.zeros((len(P), len(m.bones))); x, z = P[:, 0], P[:, 2]; u = np.clip((top - z) / (top - low), 0, 1) ** .8 * .94; l = 1 / (1 + np.exp(-x / .045)); W[:, m.ix['hips']] = 1 - u; W[:, m.ix['thighL']] = u * l; W[:, m.ix['thighR']] = u * (1 - l); return W
+def legs(m, P, slit=False):
+    """skirts: the hips hold the top, below that every point follows the two chains it hangs between; a slit belongs to one side or the other"""
+    W = np.zeros((len(P), len(m.bones))); st = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    u = (np.arctan2(P[:, 1] - MID, P[:, 0]) / (2 * math.pi) % 1) * RING; i0 = np.floor(u).astype(int) % RING; f = st(u - np.floor(u))
+    if slit: f = np.where(i0 == 7, (u - np.floor(u) > .5).astype(float), f)
+    z = P[:, 2]; top = st((1.02 - z) / .07); a = st((HANG[1][0] + .03 - z) / .06); b = st((HANG[2][0] + .03 - z) / .06); W[:, m.ix['hips']] = 1 - top
+    for j, w in enumerate((top * (1 - a), top * a * (1 - b), top * a * b)):
+        for k, g in ((0, 1 - f), (1, f)): np.add.at(W, (np.arange(len(P)), np.array([m.ix[f'sk{(q + k) % RING}{j}'] for q in i0])), w * g)
+    return W
 
 # ---------- the head: his own face, with real expressions ----------
 EX = 'expression/units/caucasian/'
@@ -132,15 +149,49 @@ def eyes(m, col=(.10, .055, .02)):
             p = ball(nm, (0, 0, 0), (rr, rr, .0016), 12, 6); p.data.transform(Matrix.Translation(V(c) + d * (r * q)) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); m.add(paint(p, mat(nm, cc, .12, 0, 'plain', tuple(x * .5 for x in cc))), bone='head', face=1.)
 def brows(m, col):
     for s in (1, -1):
-        pts = [((s * x, y, z), a, b) for x, y, z, a, b in ((.014, -.1115, 1.6605, .003, .0036), (.024, -.1105, 1.6640, .003, .0042), (.036, -.1040, 1.6655, .003, .0036), (.047, -.0920, 1.6615, .002, .0020))]; P = []
+        pts = [((s * x, y, z), a, b) for x, y, z, a, b in ((.013, -.1115, 1.6585, .0022, .0050), (.023, -.1105, 1.6605, .0024, .0056), (.035, -.1040, 1.6625, .0022, .0046), (.047, -.0920, 1.6600, .0014, .0022))]; P = []
         for p, a, b in pts: loc = m.face['tree'].find_nearest(V(p))[0]; P.append((loc + V((0, -.0006, 0)), a, b))
-        m.add(paint(loft('brow', P, 8), mat('hair', col, .85, 0, 'cloth')), bone='head', face=1.)
+        m.add(paint(loft('brow', P, 8), mat('browhair', tuple(min(1, q * 1.7 + .03) for q in col), .9, 0, 'hair')), bone='head', face=1.)
+def hairline(p, line=1.700):
+    """how far above the hairline a point is; below it the number turns negative"""
+    a = math.degrees(math.atan2(abs(p[0]), -(p[1] - CY))); return p[2] - float(np.interp(a, (0, 22, 40, 54, 64, 74, 84, 94, 118, 132, 150, 180), (line + .012, line + .010, line - .002, line - .012, 1.668, 1.634, 1.632, 1.668, 1.664, 1.622, 1.584, 1.576))) + .0035 * noise.noise(V((p[0] * 90, p[1] * 90, p[2] * 90)))
 def hair(m, col, length=.016, line=1.700):
-    """cropped hair: the scalp, raised and combed, thinning to nothing at the hairline"""
-    c = m.c; ax = np.abs(c[:, 0]); front = line + .010 - ax * .28; low = np.where(c[:, 1] < -.050, front, np.where(c[:, 1] < -.012, np.where(ax > .058, 1.655, line - .01), np.where(c[:, 1] < .030, 1.664, 1.585)))
-    k = (m.g('head') > .7) & (c[:, 2] > low); F = m.F[k]; ids = np.unique(F); q, n = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 3]], F[:, [3, 0]]]), 1), axis=0, return_counts=True); rim = m.v[np.unique(q[n == 1])]; kd = KDTree(len(rim)); [kd.insert(V(p), i) for i, p in enumerate(rim)]; kd.balance()
-    def grow(p): e = min(1, kd.find(V(p))[2] / .022); return .0012 + length * e ** .7 * (.85 + .9 * noise.noise(V((p[0] * 60, p[1] * 22, p[2] * 30))) + .5 * noise.noise(V((p[0] * 170, p[1] * 40, p[2] * 60))))
-    o = m.cut('hair', k, grow, 0); dense(o, 1); o.data.update(); [setattr(w, 'co', w.co + w.normal * .0045 * min(1, kd.find(w.co)[2] / .02) * noise.noise(V((w.co.x * 260, w.co.y * 50, w.co.z * 90)))) for w in o.data.vertices]; m.add(paint(o, mat('hair', col, .72, 0, 'hair')), bone='head')
+    """cropped hair: a cap of it for the mass, and locks over that (see strands)"""
+    c = m.c; e = np.array([hairline(p, line) if p[2] > 1.55 else -1 for p in c]); k = (m.g('head') > .7) & (e > -.016)
+    def grow(p): t = min(1, max(0, (hairline(p, line) + .003) / .020)); t = t * t * (3 - 2 * t); return -.0045 + t * (.0060 + length * (.72 + .5 * noise.noise(V((p[0] * 60, p[1] * 22, p[2] * 30)))))
+    o = m.cut('hair', k, grow, 0); dense(o, 1); m.scalp = (o, col, line); m.add(paint(o, mat('hair', tuple(q * .8 for q in col), .82, 0, 'hair')), bone='head')
+def strands(m, name):
+    """locks of hair and tufts of fur: small tapering strips with their own colour, one mesh of their own"""
+    vs, fs, no, cs, ws = [], [], [], [], []; R = np.random.default_rng(4)
+    def scatter(o, n):
+        A = np.array([f.area for f in o.data.polygons]); o.data.calc_loop_triangles(); T = o.data.loop_triangles; A = np.array([t.area for t in T]); pick = R.choice(len(T), n, p=A / A.sum())
+        for i in pick: u, w = R.random(2); u, w = (1 - u, 1 - w) if u + w > 1 else (u, w); a, b, c = (o.data.vertices[k].co for k in T[i].vertices); yield a + (b - a) * u + (c - a) * w, T[i].normal.copy()
+    def lock(ps, ns, wd, tint, tip, W):
+        n0 = len(vs)
+        for q, (p, n) in enumerate(zip(ps, ns)):
+            d = (ps[min(q + 1, len(ps) - 1)] - ps[max(q - 1, 0)]).normalized(); side = n.cross(d).normalized(); u = q / (len(ps) - 1); w = wd * (1 - u ** 1.6) + .0002; sh = .55 + .45 * min(1, u * 1.6); c = tuple(min(1, (t * (1 - u * u) + e * u * u) * sh) for t, e in zip(tint, tip))
+            for k in (-1, 1): vs.append(p + side * w * .5 * k); no.append((n + side * k * .45).normalized()); cs.append((*c, 1)); ws.append(W)
+        for q in range(len(ps) - 1): a = n0 + q * 2; fs.append((a, a + 1, a + 3, a + 2))
+    if getattr(m, 'scalp', None):
+        o, col, line = m.scalp; o.data.update(); tree = BVHTree.FromPolygons([v.co[:] for v in o.data.vertices], [tuple(f.vertices) for f in o.data.polygons]); crown = V((.012, CY + .040, 1.835)); hb = {'head': 1.}
+        for p, n in scatter(o, 2300):
+            e = hairline(p, line)
+            if e < -.001: continue
+            d = p - crown; d += V((-d.y, d.x, 0)) * .35; d += V((R.normal() * .02, R.normal() * .02, R.normal() * .02)); d -= n * d.dot(n); d.normalize(); L = (.022 + .016 * R.random()) * (.55 + .45 * min(1, e / .03)); ps, ns = [], []; q = p.copy()
+            for i in range(4):
+                near, nn, _, _ = tree.find_nearest(q); u = i / 3; ps.append(near + nn * (.0004 + .0050 * math.sin(u * 2.2) * (.5 + .8 * R.random()))); ns.append(nn.copy()); d = (d - nn * d.dot(nn) + V((0, 0, -.12))).normalized(); q = near + d * L / 3
+            g = .55 + 1.25 * R.random() ** 1.5; lock(ps, ns, .0050 + .0045 * R.random(), tuple(t * g for t in col), tuple(t * g * 1.5 for t in col), hb)
+    for o in [q for q in m.parts if q.name.split('.')[0] == 'fur']:
+        kd = KDTree(len(o.data.vertices)); [kd.insert(w.co, w.index) for w in o.data.vertices]; kd.balance(); gn = {g.index: g.name for g in o.vertex_groups}; base = m.furcol
+        for p, n in scatter(o, 2400):
+            if n.z < -.6: continue
+            out = V((p.x, p.y - .010, 0)).normalized(); d = (out * .55 + V((0, 0, -.8)) + V((R.normal(), R.normal(), R.normal())) * .28); d -= n * d.dot(n) * .8; d.normalize(); L = .016 + .016 * R.random(); W = {gn[g.group]: g.weight for g in o.data.vertices[kd.find(p)[1]].groups}; g = .35 + 1.0 * R.random(); ps = [p - n * .002, p + n * .0065 + d * L * .4, p + n * .0075 + d * L * .75, p + n * .0045 + d * L]; lock(ps, [n, n, (n + d * .3).normalized(), (n + d * .6).normalized()], .0042 + .003 * R.random(), tuple(t * g for t in base), tuple(min(.8, t * g * 1.6 + .05) for t in base), W)
+    if not vs: return None
+    o = mesh('hairs', vs, fs); smooth(o); a = o.data.color_attributes.new(name='Tag', type='BYTE_COLOR', domain='POINT'); a.data.foreach_set('color', np.array(cs, 'f').ravel()); o.data.normals_split_custom_set_from_vertices([tuple(n) for n in no]); mt = bpy.data.materials.new('hairs'); mt.use_nodes = True; b = next(x for x in mt.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); b.inputs['Roughness'].default_value = .62; b.inputs['Metallic'].default_value = 0; o.data.materials.append(mt); o.data.color_attributes.active_color = a
+    gs = {}
+    for i, W in enumerate(ws):
+        for k, w in W.items(): (gs.get(k) or gs.setdefault(k, o.vertex_groups.new(name=k))).add([i], w, 'REPLACE')
+    print(name, 'locks and tufts, triangles', tris(o)); return o
 
 # ---------- cloth ----------
 TOP, ARMS = 1.500, ('upperL', 'upperR', 'foreL', 'foreR')
@@ -174,9 +225,11 @@ def skirt(m, C, z0, z1, off, flare, folds=11, amp=.07, rows=9, n=60, swing=1., s
         u = j / rows; z = z0 + (z1 - z0) * u
         for i in range(n):
             t = 2 * math.pi * i / n; r = r0[i] * (1 - min(1, u * 2.2)) + max(r0[i], hip[i]) * min(1, u * 2.2) + off + flare * u ** .85; r *= 1 + amp * u * (math.sin(t * folds + 1.1) * .7 + math.sin(t * (folds // 2) + .4) * .5); vs.append((math.cos(t) * r, MID + math.sin(t) * r * 1.02, z + .012 * u * math.sin(t * 5 + 2)))
-    f = [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(rows) for i in range(n)]
+    for turn, (dr, dz) in enumerate(((-.0035, -.003), (-.008, .002), (-.009, .020))):                      # the hem, folded inwards
+        for i in range(n): p = V(vs[rows * n + i]); q = V((p.x, p.y - MID, 0)).normalized(); vs.append((p.x + q.x * dr, p.y + q.y * dr, p.z + dz))
+    rows += 3; f = [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(rows) for i in range(n)]
     if slit: f = [q for q in f if not any(abs(((2 * math.pi * ((q[0] % n) + .5) / n) - sl + math.pi) % (2 * math.pi) - math.pi) < math.pi / n * 1.01 and (q[0] // n) >= 1 for sl in slit)]
-    o = mesh(tag, vs, f); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); solid(o, solid_, 1); P = np.array([w.co for w in o.data.vertices]); m.add(paint(o, C), legs(m, P, 1.0, .56), swing=hang(1.0, .52), plate=0.); m.layer(o); return o
+    o = mesh(tag, vs, f); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); P = np.array([w.co for w in o.data.vertices]); m.add(paint(o, C), legs(m, P, bool(slit)), swing=lambda p: .16, plate=0.); o['cloth'] = 1; m.layer(o); return o
 def surcoat(m, col, col2, sign, length=.52, ragged=0., thick=.013):
     T = mat('tabard', col, .95, 0, 'cloth', col2, sign); c = m.c; x = np.abs(c[:, 0]); k = torso(m, 1.0, 1.497) & (x < np.where(c[:, 2] > 1.36, .150, .20)); base = max(.012, thick); grown = m.layers_off
     o = m.cut('surcoat', k, lambda p: grown + base, 18); rumple(o, .012, (10, 10, 6), seed=5); clear_of(m, o, .005); W0 = m.own(o); m.wear(paint(o, T), .005, W=W0); m.layer(o); s = skirt(m, T, 1.04, length, .016, .092, folds=8, amp=.06, rows=12, slit=(math.pi * 1.5,), solid_=.005, tag='skirts')
@@ -188,7 +241,7 @@ def belt(m, z=1.045, w=.040, col=(.17, .095, .05), pouch=True, scab=True, fancy=
     y = MID - r(math.pi * 1.5); fr = join('buckle', *[box('b', p, q, bevel=.002) for p, q in (((0, y, z + w * .62), (.052, .007, .007)), ((0, y, z - w * .62), (.052, .007, .007)), ((.024, y, z), (.007, .007, w * 1.3)), ((-.024, y, z), (.007, .007, w * 1.3)), ((-.004, y - .002, z), (.042, .005, .005)))]); m.add(paint(fr, br), bone={'hips': 55, 'spine': 45}, plate=1.); m.add(paint(box('tail', (.045, y + .004, z - .055), (.022, .006, .13), Matrix.Rotation(.12, 4, 'Y'), .002), L_), bone='hips', swing=lambda p: max(0, (z - .03 - p[2]) / .3))
     if pouch: a = math.radians(-150); q = V((math.cos(a) * (r(a) + .022), MID + math.sin(a) * (r(a) + .022), z - .065)); o = remesh(join('pouch', box('p', q, (.075, .05, .085), Matrix.Rotation(a + math.pi / 2, 4, 'Z')), box('p2', q + V((0, 0, .022)) + V((math.cos(a), math.sin(a), 0)) * .012, (.082, .040, .045), Matrix.Rotation(a + math.pi / 2, 4, 'Z'))), .008, 3, 300); m.add(paint(o, L_), bone='hips')
     if scab:
-        a0 = math.radians(8); p0 = V((math.cos(a0) * (r(a0) + .028), .02, z - .035)); p1 = p0 + V((.075, .46, -.62)); d = p1 - p0; m.add(paint(loft('scab', [(p0, .027, .013, d), (p0.lerp(p1, .06), .028, .014, d), (p0.lerp(p1, .9), .020, .011, d), (p1, .010, .008, d)], 12), L_), bone='hips'); [m.add(paint(loft('loc', [(p0.lerp(p1, u), .0300 - .009 * u, .0158 - .003 * u, d), (p0.lerp(p1, u + .05), .0295 - .009 * u, .0154 - .003 * u, d)], 12), br if fancy else STEEL()), bone='hips', plate=1.) for u in (.005, .30, .94)]; b = math.radians(-60); q0 = V((math.cos(b) * r(b), MID + math.sin(b) * r(b), z - .01)); m.add(paint(loft('hanger', [(q0, .012, .004), (q0.lerp(p0, .5) + V((.012, 0, -.004)), .012, .004), (p0 + V((.0, 0, -.03)), .012, .004)], 8), L_), bone='hips')
+        a0 = math.radians(8); p0 = V((math.cos(a0) * (r(a0) + .028), .02, z - .035)); p1 = p0 + V((.050, .36, -.66)); d = p1 - p0; m.add(paint(loft('scab', [(p0, .027, .013, d), (p0.lerp(p1, .06), .028, .014, d), (p0.lerp(p1, .9), .020, .011, d), (p1, .010, .008, d)], 12), L_), bone='scab'); [m.add(paint(loft('loc', [(p0.lerp(p1, u), .0300 - .009 * u, .0158 - .003 * u, d), (p0.lerp(p1, u + .05), .0295 - .009 * u, .0154 - .003 * u, d)], 12), br if fancy else STEEL()), bone='scab', plate=1.) for u in (.005, .30, .94)]; b = math.radians(-60); q0 = V((math.cos(b) * r(b), MID + math.sin(b) * r(b), z - .01)); m.add(paint(loft('hanger', [(q0, .012, .004), (q0.lerp(p0, .5) + V((.012, 0, -.004)), .012, .004), (p0 + V((.0, 0, -.03)), .012, .004)], 8), L_), bone='scab')
 def gloves(m, col=(.20, .125, .07), cuff=True):
     G = mat('glove', col, .7, 0, 'leather'); c = m.c; k = (np.abs(c[:, 0]) > .700); o = m.cut('glove', k, .0042, 1); q = tris(o); d = o.modifiers.new('d', 'DECIMATE'); d.ratio = min(1, 2300 / q); apply(o); m.add(paint(o, G))
     if cuff:
@@ -229,9 +282,9 @@ def arms(m, st, full=True, big=1.0):
     for s, n in SIDES:
         # the shoulder: a cap and four lames that slide over one another
         for j in range(5):
-            u = j / 4; x0, x1 = .112 + .036 * j, .170 + .040 * j; r = (.104 - .008 * j) * big; k = .086 if j == 0 else r; o = loft('paul', [((x0 * s, AY - .004, AZ + (.004 if j == 0 else 0)), k * .98, k * 1.02), (((x0 + x1) / 2 * s, AY - .004, AZ), r * 1.045, r * 1.06), ((x1 * s, AY - .004, AZ), r * (1.02 + .02 * (j == 4)), r * 1.04)], 26, False)
+            u = j / 4; x0, x1 = .108 + .034 * j, .188 + .037 * j; r = (.104 - .008 * j) * big; k = .086 if j == 0 else r; o = loft('paul', [((x0 * s, AY - .004, AZ + (.004 if j == 0 else 0)), k * .98, k * 1.02), (((x0 + x1) / 2 * s, AY - .004, AZ), r * 1.045, r * 1.06), ((x1 * s, AY - .004, AZ), r * (1.02 + .02 * (j == 4)), r * 1.04)], 26, False)
             bm = bmesh.new(); bm.from_mesh(o.data); lim = (-.30 - .10 * j); bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median().z - AZ) / r < lim - .12], context='FACES'); bm.to_mesh(o.data); bm.free(); solid(o, .0045, 1); b = o.modifiers.new('b', 'BEVEL'); b.width = .002; b.segments = 1; b.limit_method = 'ANGLE'; b.angle_limit = 1.0; apply(o); smooth(o)
-            m.add(paint(o, st), bone={'shoulder' + n: (4 - j) * 1. + .001, 'upper' + n: j * 1.6 + .5, 'chest': .4 * (j == 0) + .001}, plate=1.)
+            m.add(paint(o, st), bone={'shoulder' + n: (4 - j) / 4 * .82 + .001, 'upper' + n: .18 + .82 * j / 4, 'chest': .12 * (j == 0) + .001}, plate=1.)
         if not full: continue
         tube(m, 'rere', [((.318 * s, AY, AZ), .071, .071), ((.360 * s, AY + .001, AZ), .068, .068), ((.418 * s, AY + .002, AZ), .062, .062)], st, 'upper' + n)
         tube(m, 'vam', [((.520 * s, AY + .003, AZ), .063, .062), ((.560 * s, AY + .003, AZ), .062, .061), ((.625 * s, AY + .001, AZ), .053, .052), ((.690 * s, AY - .001, AZ), .044, .044), ((.700 * s, AY - .001, AZ), .046, .046)], st, 'fore' + n)
@@ -291,6 +344,7 @@ def helmet(m, kind, st, trim=None, crest=None):
         if how == 'crown': o = strip('crown', 1.772, .016, .094, .110, CY + .003, -179, 179, .006, n=48); put(o, br); [put(ball('fleur', (math.sin(a) * .093, CY + .004 + math.cos(a) * .109, 1.796), (.007, .007, .018), 8, 6), br) for a in np.linspace(0, 2 * math.pi, 10, endpoint=False)]
         if how == 'wrap': o = loft('torse', [((math.cos(a) * .098, CY + .003 + math.sin(a) * .114, 1.752 + .003 * math.sin(a * 9)), .013, .013, (-math.sin(a), math.cos(a), 0)) for a in np.linspace(0, 2 * math.pi, 33)], 10, False); put(o, C, 0.); [m.add(paint(loft('tail', [((.02 * s, CY + .118, 1.750), .016, .005), ((.030 * s, CY + .150, 1.66), .022, .005), ((.040 * s, CY + .165, 1.55), .026, .005), ((.045 * s, CY + .160, 1.44), .022, .004)], 8), C), bone='head', swing=lambda p: max(0, (1.75 - p[2]) / .3)) for s in (1, -1)]
 def fur(m, col):
+    m.furcol = col
     o = m.ring('fur', [1.445, 1.455, 1.475, 1.492], [.02] * 4, 8); bpy.data.objects.remove(o); F_ = mat('fur', col, .95, 0, 'hair'); n = 34; pts = []
     for k in range(n + 1): a = 2 * math.pi * k / n; pts.append(((math.cos(a) * .172, .010 + math.sin(a) * .150, 1.462 + .032 * math.sin(a) - .010 * abs(math.cos(a))), .046, .036, (-math.sin(a), math.cos(a), 0)))
     o = loft('fur', pts, 14, False); dense(o, 1); o.data.update(); [setattr(w, 'co', w.co + w.normal * .018 * noise.noise(w.co * 75)) for w in o.data.vertices]; P = np.array([w.co for w in o.data.vertices]); W = m.weights(P); W[:, m.ix['chest']] += 1.5; W /= W.sum(1, keepdims=True); smooth(o); m.add(paint(o, F_), W, spread=4)
@@ -300,10 +354,10 @@ YOUNG, SOBER, DARK_, OLD = 'young_caucasian_male2/young_lightskinned_male_diffus
 RED, RED2, BONE = (.30, .020, .020), (.15, .008, .010), (.60, .54, .41)
 BLUE, BLUE2, GOLD = (.028, .072, .115), (.012, .030, .050), (.62, .45, .13)
 def steel(kind):
-    return {'plain': lambda: mat('steel', (.46, .475, .50), .36, 1, 'steel', (.30, .31, .335)), 'bright': lambda: mat('steelb', (.60, .62, .65), .24, 1, 'steel', (.46, .48, .51)), 'black': lambda: mat('steelk', (.085, .085, .095), .40, 1, 'steel', (.045, .045, .05)), 'worn': lambda: mat('steelw', (.33, .33, .335), .50, 1, 'steel', (.17, .155, .14))}[kind]()
+    return {'plain': lambda: mat('steel', (.27, .28, .30), .34, 1, 'steel', (.14, .145, .16)), 'bright': lambda: mat('steelb', (.40, .415, .44), .25, 1, 'steel', (.25, .26, .285)), 'black': lambda: mat('steelk', (.085, .085, .095), .40, 1, 'steel', (.045, .045, .05)), 'worn': lambda: mat('steelw', (.22, .22, .225), .46, 1, 'steel', (.105, .095, .085))}[kind]()
 MEN = {
  # field-worn: what an army looks like after a month on the road
- 'captain': dict(old=.30, muscle=.88, weight=.52, skin=SOBER, beard=((.085, .045, .022), .0070), hair=((.075, .040, .020), .015), coat=(.13, .10, .08), len=.62, mail=(.80, .46), tab=(RED, RED2, ('cross', BONE)), tablen=.60, arms='plain', gaunt=1, legs=1, coif='down', belt=dict(fancy=True), tris=15000),
+ 'captain': dict(old=.30, muscle=.88, weight=.52, skin=SOBER, beard=((.085, .045, .022), .0070), hair=((.075, .040, .020), .015), coat=(.13, .10, .08), len=.62, mail=(.80, .46), tab=(RED, RED2, ('cross', BONE)), tablen=.60, arms='plain', gaunt=1, legs=1, coif='down', belt=dict(fancy=True), tris=16000, fine=1),
  'knight': dict(old=.3, muscle=.9, weight=.55, skin=SOBER, coat=(.13, .10, .08), len=.66, cuirass='bright', arms='bright', gaunt=1, legs=1, coif='up', helm='visor', belt=dict(pouch=False), tris=15000, bare=1),
  'ours_sword': dict(old=.2, muscle=.8, weight=.55, skin=YOUNG, beard=((.13, .075, .035), .0045), coat=(.40, .32, .21), len=.60, mail=(.78, .47), tab=((.27, .022, .020), (.13, .010, .010), ('cross', (.52, .47, .36))), tablen=.62, coif='up', helm='nasal', belt={}, tris=11000),
  'ours_light': dict(old=.45, muscle=.65, weight=.5, skin=SOBER, beard=((.16, .10, .06), .0060), coat=(.34, .055, .045), len=.56, hood=(.20, .15, .10), helm='kettle', belt={}, tris=10000),
@@ -349,14 +403,14 @@ def skeleton(m):
     [kids.setdefault(hm.PARENT[b], []).append(b) for b in m.bones]
     for b in m.bones: e = a.edit_bones.new(b); e.head = hm.J[b]; k = [c for c in kids.get(b, []) if c[:5] not in ('thigh', 'shoul')]; e.tail = V(hm.J[k[0]]) if k else V(hm.J[b]) + (V((0, 0, .15)) if b in ('head', 'chest', 'hips') else V((.09 * (1 if b[-1] == 'L' else -1), 0, 0)) if 'hand' in b else V((0, -.08, 0))); e.roll = 0; p = hm.PARENT[b]; e.parent = a.edit_bones[p] if p else None
     bpy.ops.object.mode_set(mode='OBJECT'); return o
-def bury(m, reach=.055):
+def bury(m, reach=.045):
     """Take away every face that lies right under another layer. Nobody can see it, and once the model is slimmed down it would only poke through."""
     vs, fs, own = [], [], []
     for k, o in enumerate(m.parts):
         n = len(vs); vs += [v.co[:] for v in o.data.vertices]; fs += [tuple(n + i for i in f.vertices) for f in o.data.polygons]; own += [k] * len(o.data.polygons)
-    tree = BVHTree.FromPolygons(vs, fs); gone = tot = 0
+    cover = {'coat', 'skirt', 'mail', 'mailskirt', 'surcoat', 'skirts', 'cuirass', 'boot', 'foot', 'rere', 'vam', 'cuisse', 'greave', 'coif', 'h', 'glove'}; tree = BVHTree.FromPolygons(vs, [f for f, k in zip(fs, own) if m.parts[k].name.split('.')[0] in cover]); gone = tot = 0
     for k, o in enumerate(m.parts):
-        if o is m.head or o.name.split('.')[0] in ('eye', 'iris', 'pupil', 'riv', 'buckle', 'hole', 'slit', 'brow', 'hair', 'plume', 'fur'): continue
+        if o is m.head or o.name.split('.')[0] in ('eye', 'iris', 'pupil', 'riv', 'buckle', 'hole', 'slit', 'brow', 'hair', 'plume', 'fur', 'skirts', 'surcoat', 'belt', 'pouch', 'scab', 'loc', 'paul', 'cop', 'fan', 'lam', 'knee', 'wing'): continue
         bm = bmesh.new(); bm.from_mesh(o.data); dead = []
         for f in bm.faces:
             c, n = f.calc_center_median(), f.normal; t = n.orthogonal().normalized(); b = n.cross(t); hid = True
@@ -366,12 +420,13 @@ def bury(m, reach=.055):
             if hid: dead.append(f)
         tot += len(bm.faces); gone += len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free()
     print('buried', gone, 'of', tot)
-def finish(m, name, size=1024):
+def finish(m, name):
     """one painted body, and one painted head that can change its expression"""
-    q = MEN[name]; rig = skeleton(m); hd = m.head; bury(m); body = join(name, *[p for p in m.parts if p is not hd]); n = tris(body); cap = q.get('tris', 13000)
+    q = MEN[name]; size, fsize = (2048, 1024) if q.get('fine') else (int(os.environ.get('SIZE', 1024)), 768); rig = skeleton(m); hd = m.head; hs = strands(m, name); bury(m); cloth = [p for p in m.parts if p.get('cloth') or p.get('rigid')]; print(name, 'kept whole', sum(tris(p) for p in cloth), 'thinned from', sum(tris(p) for p in m.parts if p is not hd and p not in cloth)); body = join(name, *[p for p in m.parts if p is not hd and p not in cloth]); n = tris(body); cap = q.get('tris', 13000)
     if n > cap: d = body.modifiers.new('d', 'DECIMATE'); d.ratio = cap / n; apply(body)
+    if cloth: body = join(name, body, *cloth)
     out = []
-    for o, nm, sz in ((body, name, size), (hd, name + '_face', 512)):
+    for o, nm, sz in ((body, name, size), (hd, name + '_face', fsize)):
         if o is None: continue
         t = o.modifiers.new('t', 'TRIANGULATE'); apply(o); smooth(o); ims = bake(o, nm, sz, keep_uv=o is hd); mt = bpy.data.materials.new(nm); mt.use_nodes = True; N, L = mt.node_tree.nodes, mt.node_tree.links; b = next(x for x in N if x.type == 'BSDF_PRINCIPLED'); tx = {}
         for k in ('col', 'nrm', 'orm') if o is body else ('col',): t = N.new('ShaderNodeTexImage'); t.image = ims[k]; tx[k] = t
@@ -381,6 +436,7 @@ def finish(m, name, size=1024):
         o.data.materials.clear(); o.data.materials.append(mt); o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons)); o.data.color_attributes.active_color = o.data.color_attributes['Tag']; o.name = 'body' if o is body else 'face'; o.data.name = o.name
         if o is hd: m.head = o; src = o.data.uv_layers.get('src'); src and o.data.uv_layers.remove(src); 'beard' in o.data.attributes and o.data.attributes.remove(o.data.attributes['beard']); redo(m); expressions(m)
         o.parent = rig; a = o.modifiers.new('arm', 'ARMATURE'); a.object = rig; print(name, o.name, 'triangles', tris(o)); out.append(o)
+    if hs: hs.parent = rig; a = hs.modifiers.new('arm', 'ARMATURE'); a.object = rig; hs.data.name = 'hairs'; out.append(hs)
     return rig, out
 def redo(m):
     f = m.face; bar = []
@@ -391,4 +447,4 @@ if __name__ == '__main__':
     for n in os.environ.get('ONLY', ','.join(k for k in MEN if k[1] != '_')).split(','):
         clear(); m = dress(n); print(n, 'layers', {p.name: tris(p) for p in m.parts} if os.environ.get('V') else len(m.parts), 'triangles', sum(tris(p) for p in m.parts))
         if os.environ.get('LOOK'): import looks; looks.shoot(m, n, OUT); continue
-        finish(m, n, int(os.environ.get('SIZE', 1024))); export(n)
+        finish(m, n); export(n)

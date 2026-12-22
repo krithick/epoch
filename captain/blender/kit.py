@@ -135,7 +135,7 @@ def bake(o, name, size=1024, samples=20, keep_uv=False):
         N, L = m.node_tree.nodes, m.node_tree.links; [N.remove(q) for q in list(N) if q.name.startswith('ORM')]; b = next(q for q in N if q.type == 'BSDF_PRINCIPLED'); L.new(b.outputs[0], next(q for q in N if q.type == 'OUTPUT_MATERIAL').inputs[0]); b.inputs['Metallic'].default_value = metals.get(m.name, 0)
     return ims
 def export(name):
-    bpy.ops.export_scene.gltf(filepath=f'{OUT}/{name}.glb', export_format='GLB', export_image_format='WEBP', export_image_quality=76, export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True, export_morph=True, export_morph_normal=False, export_yup=True, export_tangents=False)
+    bpy.ops.export_scene.gltf(filepath=f'{OUT}/{name}.glb', export_format='GLB', export_image_format='WEBP', export_image_quality=84, export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True, export_morph=True, export_morph_normal=False, export_yup=True, export_tangents=False)
     print(name, os.path.getsize(f'{OUT}/{name}.glb') // 1024, 'KB')
 def shot(name, cam=(1.6, -3.1, 1.55), look=(0, 0, .98), size=(560, 900), lens=50):
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.use_denoising = False; sc.render.resolution_x, sc.render.resolution_y = size; c = bpy.data.cameras.new('c'); c.lens = lens; co = link(bpy.data.objects.new('c', c)); co.location = cam; co.rotation_euler = (V(look) - V(cam)).to_track_quat('-Z', 'Y').to_euler(); sc.camera = co

@@ -1,6 +1,8 @@
 // The pose book. Every fighting move is a row of key poses, set by hand on the skeleton and joined by smooth curves.
 // A pose is a list of numbers in the man's own space: metres, degrees, x to his left, y up, z ahead of him. The hips drive, the chest follows,
 // the hand comes last and the blade last of all: that order is what makes a blow look as if it had weight.
+import blows from './blows.json';
+import seat from './seat.json';
 export const HIP = 0, HR = 3, CH = 6, RH = 9, BL = 12, EL = 15, LH = 18, SN = 21, HD = 24, FL = 27, FR = 29, PM = 31, N = 34;
 export type Pose = Float32Array;
 interface Bits { hip?: number[]; hr?: number[]; c?: number[]; r?: number[]; b?: number[]; e?: number[]; l?: number[]; n?: number[]; h?: number[]; fl?: number[]; fr?: number[]; p?: number[] }
@@ -13,22 +15,41 @@ export const kindOf = (key: string, archer: boolean): Kind => archer ? 'bow' : k
 export const GUARD: Record<Kind, Pose> = {
   one: START,
   two: make(START, { hr: [2, -20, 0], c: [8, -12, 0], r: [-0.10, 1.05, 0.30], b: [0.04, 0.80, 0.60], e: [-0.7, -0.7, -0.1] }),
-  pole: make(START, { hr: [2, -30, 0], c: [8, -28, 0], r: [-0.20, 1.10, 0.20], b: [0.34, 0.76, 0.56], e: [-0.8, -0.5, -0.2] }),
-  spear: make(START, { hr: [2, -32, 0], c: [7, -30, 0], r: [-0.36, 1.12, -0.04], b: [0.10, 0.10, 0.99], e: [-0.5, -0.3, -0.8] }),
+  pole: make(START, { hr: [2, -26, 0], c: [8, -22, 0], r: [-0.10, 1.17, 0.45], b: [0.17, 0.94, 0.28], e: [-0.8, -0.5, -0.2] }),
+  spear: make(START, { hr: [2, -30, 0], c: [7, -26, 0], r: [-0.36, 1.04, 0.12], b: [0.09, 0.14, 0.98], e: [-0.45, -0.55, -0.7] }),
   bow: make(START, { c: [3, -14, 0], hip: [0, -0.06, 0], r: [-0.30, 1.00, 0.12], b: [0, 0.5, 0.8], l: [0.32, 1.02, 0.20], n: [0.6, 0, 0.8] }),
 };
-/** At ease, when no enemy is near. */
-export const EASE = make(START, { hip: [0, -0.03, -0.01], hr: [0, -8, 0], c: [2, -6, 0], r: [-0.33, 0.90, 0.10], b: [0.05, -0.30, 0.95], l: [0.32, 0.98, 0.10], n: [0.85, 0.05, 0.5] });
+/** At ease, when no enemy is near: a sword hangs, a longsword rests on the shoulder, a long shaft stands upright like a staff. One hand is enough for that. */
+const REST = make(START, { hip: [0, -0.03, -0.01], hr: [0, -8, 0], c: [2, -6, 0], r: [-0.34, 0.92, 0.12], b: [0.04, -0.34, 0.94], e: [-0.45, -0.6, -0.65], l: [0.31, 1.00, 0.14], n: [0.80, 0.05, 0.6] });
+const FREE = { l: [0.29, 0.90, 0.10], n: [0.8, 0, 0.6] };
+export const EASE: Record<Kind, Pose> = {
+  one: REST, two: make(REST, { r: [-0.38, 1.10, 0.20], b: [-0.11, 0.80, -0.59], e: [-0.45, -0.8, -0.4], ...FREE }), pole: make(REST, { r: [-0.37, 1.15, 0.20], b: [0.02, 0.99, 0.10], e: [-0.45, -0.8, -0.4], ...FREE }),
+  spear: make(REST, { r: [-0.37, 1.10, 0.18], b: [0.02, 0.99, 0.10], e: [-0.45, -0.8, -0.4] }), bow: make(REST, { l: [0.30, 0.98, 0.16] }),
+};
+/** On the run: the weapon where it can neither trip him nor cut him. */
+const RUN = make(REST, { hip: [0, -0.06, 0.02], hr: [6, 0, 0], c: [13, 0, 0], r: [-0.36, 1.05, 0.12], b: [-0.10, 0.74, 0.66], l: [0.24, 1.18, 0.28], n: [0.45, 0.05, 0.89] });
+export const CARRY: Record<Kind, Pose> = {
+  one: RUN, two: make(RUN, { r: [-0.37, 1.12, 0.24], b: [-0.12, 0.80, -0.58], e: [-0.45, -0.8, -0.4], l: [0.25, 1.06, 0.18], n: [0.8, 0, 0.6] }), pole: make(RUN, { r: [-0.36, 1.00, 0.10], b: [-0.12, 0.52, 0.84], l: [0.25, 1.06, 0.18], n: [0.8, 0, 0.6] }),
+  spear: make(RUN, { r: [-0.37, 1.04, 0.08], b: [-0.08, 0.40, 0.91] }), bow: make(RUN, { r: [-0.27, 1.04, 0.18], b: [0, 0.4, 0.9], l: [0.29, 1.06, 0.20] }),
+};
 /** Shield or weapon carried to the side it guards: 0 high, 1 his right, 2 his left, 3 low. */
 const BLOCK_S: Bits[] = [
   { hip: [0, -0.15, -0.03], c: [2, -26, 0], l: [0.08, 1.52, 0.34], n: [0.04, 0.56, 0.83], h: [6, 0, 0] }, { hip: [0.02, -0.14, -0.03], c: [9, -44, 0], l: [-0.14, 1.27, 0.42], n: [-0.55, 0.06, 0.83] },
-  { hip: [-0.02, -0.14, -0.03], c: [8, 0, 0], l: [0.31, 1.27, 0.30], n: [0.70, 0.05, 0.71] }, { hip: [0, -0.17, -0.05], c: [16, -22, 0], l: [0.10, 1.00, 0.40], n: [0.05, -0.30, 0.95] },
+  { hip: [-0.02, -0.14, -0.03], c: [8, -4, 0], l: [0.31, 1.27, 0.30], n: [0.70, 0.05, 0.71], r: [-0.37, 1.06, 0.26] }, { hip: [0, -0.17, -0.05], c: [16, -22, 0], l: [0.10, 1.00, 0.40], n: [0.05, -0.30, 0.95], r: [-0.37, 1.02, 0.20] },
 ];
 const BLOCK_W: Bits[] = [
-  { hip: [0, -0.15, -0.02], c: [3, -8, 0], r: [-0.30, 1.62, 0.34], b: [0.95, 0.12, 0.28], e: [-0.8, -0.4, 0.2], p: [0, -0.5, 0.85] }, { hip: [0.02, -0.14, -0.02], c: [8, -30, 0], r: [-0.36, 1.06, 0.36], b: [0.06, 0.97, 0.22], e: [-0.6, -0.8, 0] },
-  { hip: [-0.02, -0.14, -0.02], c: [8, 14, 0], r: [0.12, 1.06, 0.40], b: [0.04, 0.97, 0.22], e: [-0.6, -0.8, 0.1] }, { hip: [0, -0.17, -0.04], c: [14, -10, 0], r: [-0.22, 1.10, 0.38], b: [0.70, -0.64, 0.30], e: [-0.8, -0.3, 0], p: [-0.5, -0.8, -0.2] },
+  { hip: [0, -0.15, -0.02], c: [3, -6, 0], r: [-0.02, 1.60, 0.45], b: [0.82, -0.26, 0.50], e: [-0.8, -0.4, 0.2], p: [0, -0.35, 0.95] }, { hip: [0.02, -0.14, -0.02], c: [8, -38, 0], r: [-0.24, 1.10, 0.36], b: [-0.02, 0.97, 0.24], e: [-0.6, -0.8, 0] },
+  { hip: [-0.02, -0.14, -0.02], c: [8, 16, 0], r: [0.10, 1.08, 0.40], b: [0.08, 0.96, 0.24], e: [-0.6, -0.8, 0.1] }, { hip: [0, -0.17, -0.04], c: [14, -6, 0], r: [-0.06, 1.16, 0.46], b: [0.52, -0.70, 0.48], e: [-0.8, -0.3, 0], p: [-0.4, -0.85, -0.2] },
 ];
-export const block = (k: Kind, side: number): Pose => make(GUARD[k], (k === 'one' || k === 'spear' ? BLOCK_S : BLOCK_W)[side]);
+/** Where on the shaft the left hand holds, measured from the right one. */
+export const SECOND: Partial<Record<Kind, number>> = { two: -0.15, pole: -0.28 };
+const plainBlock = (k: Kind, side: number): Pose => make(make(GUARD[k], (k === 'one' || k === 'spear' ? BLOCK_S : BLOCK_W)[side]), k === 'pole' && side === 2 ? { r: [0.10, 1.12, 0.47], b: [0.08, 0.98, 0.14] } : {});
+/** The held poses as written above, before the arms were fitted: what tools/seat.ts starts from. */
+export const PLAIN = Object.fromEntries((['one', 'two', 'pole', 'spear'] as Kind[]).map(k => [k, { guard: new Float32Array(GUARD[k]), ease: new Float32Array(EASE[k]), carry: new Float32Array(CARRY[k]), b0: plainBlock(k, 0), b1: plainBlock(k, 1), b2: plainBlock(k, 2), b3: plainBlock(k, 3) }])) as Record<string, Record<string, Pose>>;
+// Hands and elbows fitted by tools/seat.ts, so that every weapon lies in the closed fist and no arm goes through the body.
+const FIT = seat as unknown as Record<string, Record<string, Bits>>, BLOCKS: Record<string, Pose[]> = {};
+for (const k of ['one', 'two', 'pole', 'spear'] as Kind[]) { BLOCKS[k] = [0, 1, 2, 3].map(i => make(PLAIN[k]['b' + i], FIT[k]?.['b' + i] ?? {})); GUARD[k].set(make(GUARD[k], FIT[k]?.guard ?? {})); EASE[k].set(make(EASE[k], FIT[k]?.ease ?? {})); CARRY[k].set(make(CARRY[k], FIT[k]?.carry ?? {})); }
+export const block = (k: Kind, side: number): Pose => BLOCKS[k]?.[side] ?? plainBlock(k, side);
 /** The parry: the blade meets his on that side, then sweeps it out and away. */
 export const PARRY_MEET: Bits[] = [
   { hip: [0, -0.12, 0.05], hr: [2, -10, 0], c: [2, -8, 0], r: [-0.24, 1.60, 0.42], b: [0.86, 0.38, 0.34], e: [-0.8, -0.3, 0.2], p: [0, -0.5, 0.85], l: [0.30, 1.05, 0.14], n: [0.8, 0, 0.6] }, { hip: [-0.03, -0.12, 0.04], hr: [2, -26, 0], c: [6, -30, 0], r: [-0.36, 1.16, 0.44], b: [0.14, 0.93, 0.33], e: [-0.5, -0.8, 0], l: [0.30, 1.10, 0.14], n: [0.8, 0, 0.6] },
@@ -69,9 +90,11 @@ const PUSH: Blow = {
   hit: { hip: [0, -0.15, 0.20], hr: [10, -34, 0], c: [17, -34, 0], l: [0.06, 1.30, 0.62], n: [0, 0.05, 1], r: [-0.42, 1.08, -0.02], b: [-0.2, 0.8, 0.4], fl: [0, 0.24] }, past: { hip: [0, -0.15, 0.22], hr: [10, -36, 0], c: [19, -38, 0], l: [0.05, 1.30, 0.64], n: [0, 0.05, 1], r: [-0.42, 1.08, -0.02], b: [-0.2, 0.8, 0.4], fl: [0, 0.24] },
 };
 const BAR = { r: [-0.18, 1.22, 0.24], b: [0.92, 0.34, 0.10], e: [-0.8, -0.6, 0], p: [0, -0.95, 0.3] }, SHAFT: Blow = { raise: { ...PUSH.raise, ...BAR }, coil: { ...PUSH.coil, ...BAR }, lead: { ...PUSH.lead, ...BAR, r: [-0.18, 1.26, 0.36] }, hit: { ...PUSH.hit, ...BAR, r: [-0.20, 1.30, 0.56], c: [17, -8, 0] }, past: { ...PUSH.past, ...BAR, r: [-0.20, 1.30, 0.58], c: [19, -8, 0] } };
-export const blow = (k: Kind, zone: number, shove: boolean): Blow => shove ? (k === 'one' || k === 'spear' ? PUSH : SHAFT) : k === 'spear' ? POKE[zone] : k === 'one' || k === 'bow' ? CUT[zone] : TWO[zone];
+export const plainBlow = (k: Kind, zone: number, shove: boolean): Blow => shove ? (k === 'one' || k === 'spear' ? PUSH : SHAFT) : k === 'spear' ? POKE[zone] : k === 'one' || k === 'bow' ? CUT[zone] : TWO[zone];
 /** Knocked off his guard: arms wide, weight on the heels. And his blade beaten aside by a parry. */
 export const REEL: Bits = { hip: [0, -0.12, -0.08], hr: [-2, -10, 0], c: [-7, -8, 0], r: [-0.47, 1.00, 0.10], b: [-0.42, 0.48, 0.77], e: [-0.7, -0.5, -0.5], l: [0.46, 1.02, 0.08], n: [0.8, -0.1, 0.6], h: [6, 0, 0] };
+/** The same with a long weapon in the right hand only: held out to the side, upright, clear of the legs. */
+export const REEL_W: Bits = { ...REEL, r: [-0.54, 1.10, 0.18], b: [-0.22, 0.90, 0.36] };
 export const FLUNG: Bits[] = [
   { hip: [0, -0.06, -0.10], hr: [-4, -30, 0], c: [-16, -44, 6], r: [-0.42, 1.70, -0.14], b: [-0.30, 0.80, -0.52], e: [-0.95, 0, 0], l: [0.44, 1.06, 0.12], n: [0.8, 0, 0.6] }, { hip: [-0.03, -0.08, -0.10], hr: [-2, -40, 0], c: [-10, -62, 8], r: [-0.60, 1.42, -0.18], b: [-0.70, 0.52, -0.48], e: [-0.9, -0.3, -0.3], p: [0.5, 0.85, 0], l: [0.42, 1.06, 0.14], n: [0.8, 0, 0.6] },
   { hip: [0.03, -0.08, -0.10], hr: [-2, 14, 0], c: [-8, 46, -8], r: [0.24, 1.40, 0.16], b: [0.80, 0.50, -0.34], e: [-0.6, -0.1, 0.8], p: [0, -0.85, -0.5], l: [0.46, 1.02, -0.08], n: [0.9, 0, 0.3] }, { hip: [0, -0.10, -0.10], hr: [-2, -34, 0], c: [-6, -50, 4], r: [-0.54, 1.02, -0.04], b: [-0.62, -0.42, 0.66], e: [-0.7, -0.5, -0.5], p: [0.6, 0.7, 0.2], l: [0.42, 1.08, 0.14], n: [0.8, 0, 0.6] },
@@ -88,3 +111,7 @@ export function curve(t: number, T: number[], K: Pose[], v0: Pose | null, out: P
   const slope = (k: number, j: number) => { if (k <= 0) return v0 ? v0[j] : 0; if (k >= n - 1) return 0; const h0 = Math.max(1e-4, T[k] - T[k - 1]), h1 = Math.max(1e-4, T[k + 1] - T[k]), s0 = (K[k][j] - K[k - 1][j]) / h0, s1 = (K[k + 1][j] - K[k][j]) / h1; if (s0 * s1 <= 0) return 0; const w0 = 2 * h1 + h0, w1 = h1 + 2 * h0; return (w0 + w1) / (w0 / s0 + w1 / s1); };
   for (let j = 0; j < N; j++) out[j] = a * K[i][j] + b * h * slope(i, j) + c * K[i + 1][j] + d * h * slope(i + 1, j); return out;
 }
+/** Blows with the arm fitted at every key by tools/blows.ts: where the blade goes is written above, how elbow, palm and grip get it there is not. */
+export const PARTS = ['raise', 'coil', 'lead', 'hit', 'past'] as const; export const FITTED: Record<string, Record<string, Bits>[]> = blows as any;
+const MADE = new Map<string, Blow>(); export const forget = () => MADE.clear();
+export const blow = (k: Kind, zone: number, shove: boolean): Blow => { const id = k + zone + shove; let B = MADE.get(id); if (!B) { B = plainBlow(k, zone, shove); const fit = shove ? null : FITTED[k]?.[zone]; if (fit) B = Object.fromEntries(PARTS.map(p => [p, { ...B![p], ...fit[p] }])) as unknown as Blow; MADE.set(id, B); } return B; };

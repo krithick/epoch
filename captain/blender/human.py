@@ -82,7 +82,7 @@ class Human:
     """verts (our rest pose, metres), faces, uvs, groups, weights per bone; `morph` gives the same body with a different face"""
     def __init__(s, base, mix):
         s.b = base; s.mix = mix; v = z_up(base.shape(mix)); gather(base.sk['bones']); s.jm = {k: v[base.sk['joints'][a]].mean(0) for k, a in AT.items()}; jm = s.jm
-        s.bones = [k for k in J]; ix = {k: i for i, k in enumerate(s.bones)}; W = np.zeros((len(v), len(s.bones)))
+        s.bones = [k for k in J if not k.startswith(('sk', 'scab'))]; ix = {k: i for i, k in enumerate(s.bones)}; W = np.zeros((len(v), len(s.bones)))
         for n, l in base.w.items():
             g = GROUP.get(n, 'head'); g = g if g in ix else 'hand' + g[-1]
             for i, k in l: W[int(i), ix[g]] += k

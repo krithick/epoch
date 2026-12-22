@@ -1,0 +1,34 @@
+// Finds, for every held pose, where hand and elbow have to be so that the weapon lies in the closed fist instead of sticking out of it,
+// without the weapon or the arms going through the body. Writes src/client/seat.json. Usage: node dist/seat.cjs
+import * as THREE from 'three';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { Body, HOLDS as HOLD, Kit, Rest, restOf } from '../src/client/rig';
+import * as P from '../src/client/poses';
+import { Battle } from '../src/sim/battle';
+import { WEAPONS } from '../src/sim/core';
+import { load } from '../src/sim/brain';
+import joints from '../blender/joints.json';
+const J = joints as { parent: Record<string, string | null>; at: Record<string, number[]> }, net = load(JSON.parse(readFileSync('assets/brain.json', 'utf8')).net), v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), g = new THREE.Group(), b: Record<string, THREE.Bone> = {}, list: THREE.Bone[] = [];
+for (const [n, p] of Object.entries(J.parent)) { const q = (b[n] = new THREE.Bone()), a = J.at[n], o = p ? J.at[p] : [0, 0, 0]; q.name = n; q.position.set(a[0] - o[0], a[1] - o[1], a[2] - o[2]); (p ? b[p] : g).add(q); list.push(q); } const mesh = new THREE.SkinnedMesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial()); g.add(mesh); g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(list)); const rest: Rest = restOf(g);
+const LEN: Record<string, [number, number]> = { one: [-0.12, 0.92], two: [-0.27, 1.08], spear: [-0.95, 1.55], pole: [-0.62, 1.18] }, KEY: Record<string, string> = { one: 'sword', two: 'long', pole: 'axe', spear: 'spear' };
+const seg = (p: THREE.Vector3, q: THREE.Vector3, a: THREE.Vector3, c: THREE.Vector3) => { let m = 9; const u = v(), d = c.clone().sub(a), L = d.lengthSq(), w = v(); for (let i = 0; i <= 16; i++) { u.copy(p).lerp(q, i / 16); const t = Math.max(0, Math.min(1, w.copy(u).sub(a).dot(d) / L)); m = Math.min(m, w.copy(a).addScaledVector(d, t).distanceTo(u)); } return m; };
+function look(B: any, f: any, K: P.Kind, pose: P.Pose, hold: number) {
+  B.arms.L.on = B.arms.R.on = B.arms.L.on2 = B.arms.R.on2 = false; B.hold2 = hold; B.low = 0; for (let i = 0; i < 14; i++) { for (const q of [B.arms.L, B.arms.R]) q.pole.lerp(q.want, 0.5).normalize(); B.solve(pose, f, K, false, 0); }
+  const D = B.D, Q = B.P, dir = B.bladeDir.clone().normalize(), out: any = { slip: B.gauge.slip, slipL: 0, wrist: B.gauge.wrist, cut: 0, arm: 0, off: 0 }, two = P.SECOND[K] !== undefined && hold > 0.5, gr = B.grip.copy(v(...HOLD.R)).applyQuaternion(D.handR).add(Q.handR).clone();
+  const p0 = gr.clone().addScaledVector(dir, LEN[K][0]), p1 = gr.clone().addScaledVector(dir, LEN[K][1]), h1 = gr.clone().addScaledVector(dir, 0.15), h0 = gr.clone().addScaledVector(dir, -0.10), body: [THREE.Vector3, THREE.Vector3, number][] = [[Q.hips, Q.chest, 0.165], [Q.chest, Q.neck, 0.145], [Q.thighL.clone().lerp(Q.shinL, 0.1), Q.shinL, 0.115], [Q.thighR.clone().lerp(Q.shinR, 0.1), Q.shinR, 0.115], [Q.hips.clone().setY(Q.hips.y - 0.1), Q.hips.clone().setY(Q.hips.y - 0.32), 0.21], [Q.neck, Q.head.clone().setY(Q.head.y + 0.16), 0.13]];
+  for (const [a, c, r] of body) out.cut = Math.max(out.cut, r - seg(h1, p1, a, c), r - seg(p0, h0, a, c)); out.cut = Math.max(out.cut, 0.075 - seg(h1, p1, Q.upperR, Q.foreR), 0.075 - seg(h1, p1, Q.upperL, Q.foreL), two ? 0 : 0.07 - seg(h1, p1, Q.foreL, Q.handL), 0.04 - Math.min(p0.y, p1.y));
+  for (const s of ['L', 'R']) for (const [a, c, r] of [[Q.hips, Q.chest, 0.15], [Q.chest, Q.neck, 0.125]] as const) out.arm = Math.max(out.arm, r + 0.045 - seg(Q['fore' + s], Q['hand' + s], a, c), r + 0.045 - seg(Q['upper' + s].clone().lerp(Q['fore' + s], 0.55), Q['fore' + s], a, c));
+  { const mid = Q.upperR.clone().lerp(Q.handR, 0.5), e = Q.foreR.clone().sub(mid), l = e.length(), high = Q.handR.y > 1.42; e.divideScalar(Math.max(l, 1e-3)); out.joint = Math.min(1, l / 0.08) * (Math.max(0, e.y - (high ? 0.4 : -0.15)) + Math.max(0, e.z - (high ? 0.6 : 0.1)) + Math.max(0, e.x - 0.15)); }
+  if (two) { const gl = v(...HOLD.L).applyQuaternion(D.handL).add(Q.handL); out.off = gl.distanceTo(gr.clone().addScaledVector(dir, P.SECOND[K]!)); out.slipL = Math.acos(Math.min(1, Math.abs(v(...HOLD.AL).applyQuaternion(D.handL).dot(dir)))) * 57.3; } return out;
+}
+const score = (o: any) => o.joint * 45 + Math.max(0, o.slip - 6) ** 1.3 * 0.4 + Math.max(0, o.slipL - 6) ** 1.2 * 0.35 + Math.max(0, o.wrist - 35) * 0.25 + o.cut * 260 + o.arm * 200 + Math.max(0, o.off - 0.004) * 500;
+const file: any = {}; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1, say = (o: any) => `slip ${o.slip.toFixed(0)}°/${o.slipL.toFixed(0)}° wrist ${o.wrist.toFixed(0)}° cut ${(o.cut * 100).toFixed(1)} arm ${(o.arm * 100).toFixed(1)} off ${(o.off * 100).toFixed(1)} elbow ${o.joint.toFixed(2)}`;
+for (const K of (process.argv[2] ? [process.argv[2]] : ['one', 'two', 'pole', 'spear']) as P.Kind[]) {
+  const key = KEY[K], bt = new Battle({ seed: 5, mode: 'duel', rung: 0, weapon: key, net }), kit: Kit = { weapon: new THREE.Group(), shield: WEAPONS[key].shield ? new THREE.Group() : undefined, tip: 0.9, key }, B = new Body(g, rest, kit), f = bt.cap; B.update(f, 0, 0, 0, 1 / 60, 2, 0);
+  for (const [name, pose, hold] of Object.entries(P.PLAIN[K]).map(([n, q]) => [n, q, n === 'ease' || n === 'carry' ? 0 : 1]) as [string, P.Pose, number][]) {
+    const two = P.SECOND[K] !== undefined, h = two ? hold : 1, base = new Float32Array(pose), before = look(B, f, K, base, h), idx = [P.RH, P.RH + 1, P.RH + 2, P.EL, P.EL + 1, P.EL + 2, P.PM, P.PM + 1, P.PM + 2, P.BL, P.BL + 1, P.BL + 2, ...(two && h ? [] : [P.LH, P.LH + 1, P.LH + 2])], size = (i: number) => i >= P.RH && i < P.RH + 3 ? 0.05 : i >= P.LH && i < P.LH + 3 ? 0.03 : i >= P.BL && i < P.BL + 3 ? 0.12 : 0.6, cost = (q: P.Pose, o: any) => { let c = score(o); for (const i of idx) { const s = size(i), d = (q[i] - base[i]) / s; c += d * d * (i >= P.RH && i < P.RH + 3 || i >= P.BL && i < P.BL + 3 || i >= P.LH && i < P.LH + 3 ? 0.8 : 0.12); } return c; };
+    let best = new Float32Array(base), bo = before, bc = cost(best, before), w = 1; for (let n = 0; n < 700; n++) { const q = new Float32Array(best); for (const i of idx) if (rnd() > 0) q[i] += rnd() * size(i) * w; const o = look(B, f, K, q, h), c = cost(q, o); if (c < bc) { best = q; bo = o; bc = c; w = Math.min(1.4, w * 1.25); } else w = Math.max(0.05, w * 0.985); }
+    const n3 = (i: number, u = false) => { const q = v(best[i], best[i + 1], best[i + 2]); if (u) q.normalize(); return [q.x, q.y, q.z].map(x => +x.toFixed(3)); }; (file[K] ??= {})[name] = { r: n3(P.RH), b: n3(P.BL, true), e: n3(P.EL, true), p: n3(P.PM, true), ...(two && h ? {} : { l: n3(P.LH) }) }; console.log(`${K.padEnd(5)} ${name.padEnd(6)} was ${say(before)}\n${''.padEnd(13)}now ${say(bo)}`);
+  }
+}
+writeFileSync('src/client/seat.json', JSON.stringify(file).replace(/"guard"/g, '\n "guard"') + '\n');
