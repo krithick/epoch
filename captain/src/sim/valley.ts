@@ -93,7 +93,7 @@ export class Valley {
     this.rest = 0; this.asking = false; this.camp(this.near);
   } asking = false;
   camp(id: string) {
-    const b = this.b, w = b.world, c = b.cap, s = this.s; s.fire = id; c.hp = c.maxHp; c.st = 100; c.wounds.fill(0); const there = new Set<string>(); for (const f of w.fighters) if (f.side === 0 && f !== c && !(f as any).hosted && f.phase !== 'dead' && f.phase !== 'gone') { there.add(f.name); f.hp = f.maxHp; f.wounds.fill(0); f.fleeing = false; f.morale = 1; f.rescued = false; if (f.phase !== 'free') { f.set('stagger', 1.1, w.time); f.rising = true; } }
+    const b = this.b, w = b.world, c = b.cap, s = this.s; s.fire = id; c.hp = c.maxHp; c.st = 100; c.binds = 2; c.wounds.fill(0); const there = new Set<string>(); for (const f of w.fighters) if (f.side === 0 && f !== c && !(f as any).hosted && f.phase !== 'dead' && f.phase !== 'gone') { there.add(f.name); f.hp = f.maxHp; f.wounds.fill(0); f.fleeing = false; f.morale = 1; f.rescued = false; if (f.phase !== 'free') { f.set('stagger', 1.1, w.time); f.rising = true; } }
     const riding = new Set(s.men.slice(0, RIDE).map(m => m.name)); for (const f of w.fighters.slice()) if (f.side === 0 && f !== c && !(f as any).hosted && !riding.has(f.name)) { w.ev('despawn', f); w.fighters = w.fighters.filter(q => q !== f); }
     s.men.slice(0, RIDE).forEach((m, i) => { if (!there.has(m.name)) { const g = w.fighters.find(f => f.side === 0 && f.name === m.name && !(f as any).hosted); if (g) { w.ev('despawn', g); w.fighters = w.fighters.filter(f => f !== g); } const f = this.join(m, i); w.ev('spawn', f); } }); this.beaten.clear(); const back = this.war.rest(); w.ev('rest', c, { place: id, back });
   }
