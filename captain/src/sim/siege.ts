@@ -144,7 +144,7 @@ export class Siege {
     for (const c of live) {
       if (c.spots) { // on the wall: swords crowd round the tops of the ladders
         if (c.kind === 'sword') { let n = [0, 0]; for (const m of c.men) { if (!m.up) continue; const p: P | undefined = c.spots.get(m.id); if (!p) continue; const s = p.x < GATE.x ? 0 : 1, L = ups[s]; if (L.length) { const l = L[n[s] % L.length], k = Math.floor(n[s] / L.length); p.x = clamp(l.lx + [0, 0.95, -0.95, 1.9, -1.9, 0.5, -0.5][k % 7], WALK.sides[s].x0 + 0.6, WALK.sides[s].x1 - 0.6); p.z = k < 3 ? 98.0 : 99.3; } n[s]++; } }
-        if (this.opened && !aloft[0] && !aloft[1] && yard + 1 > 0 && c.kind === 'sword') { c.spots = null; W.give(c, 'charge'); }
+        if (this.opened && !aloft[0] && !aloft[1] && yard + 1 > 0 && (c.kind === 'sword' || c.kind === 'axe')) { c.spots = null; W.give(c, 'charge'); }
         // archers do not sit up there for ever when the rest are beaten: they come down and fight
         if (c.kind === 'bow' && this.opened && yard > 0) { if (live.some(k => k.kind !== 'bow')) this.lastT = W.t; else if (W.t - this.lastT > 6) { c.spots = null; W.give(c, 'charge'); this.once('down', 'Their archers are coming down from the wall!'); } } continue; }
       if (c.order === 'charge') { if (!c.prey || !c.prey.fit) W.give(c, 'charge'); continue; }
