@@ -3,6 +3,7 @@
 import { Rng } from './rng';
 import { GameMap, floor } from './map';
 import { type Doing, type Item, arrive, begin, drop, during, finishing, hurl } from './deeds';
+import { type Plate, batter, burst, caught } from './shield';
 
 export type Phase = 'free' | 'wind' | 'act' | 'rec' | 'stagger' | 'dodge' | 'down' | 'dead' | 'yield' | 'gone' | 'out' | 'exec' | 'held';
 export type Move = 'strike' | 'power' | 'shove' | 'shot' | 'whirl';
@@ -38,7 +39,7 @@ export const COMBOS: { name: string; seq: [Zone, Zone, Zone] }[] = [{ name: 'Cro
 export type Trick = '' | 'leap' | 'spin' | 'low' | 'stab' | 'ram';
 export const TRICKS: Record<Exclude<Trick, ''>, { name: string; wind: number; act: number; rec: number; dmg: number; st: number }> = { leap: { name: 'Leap', wind: 0.40, act: 0.2, rec: 0.5, dmg: 1.55, st: 20 }, spin: { name: 'Spinning cut', wind: 0.14, act: 0.36, rec: 0.36, dmg: 1.15, st: 16 }, low: { name: 'Leg cut', wind: 0.32, act: 0.2, rec: 0.42, dmg: 0.95, st: 13 }, stab: { name: 'Down stab', wind: 0.34, act: 0.16, rec: 0.55, dmg: 2.4, st: 10 }, ram: { name: 'Ram', wind: 0.16, act: 0.3, rec: 0.4, dmg: 1, st: 18 } };
 
-export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; zone: Zone; guard: Zone; strike: boolean; hold: boolean; power: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; cancel: boolean; shoot: boolean; fury?: boolean; trick?: Trick; /** Where his arrow should go: a point in the world. */ at?: { x: number; y: number; z: number }; /** Throw what he holds; pick up what lies there; pull an arrow out or bind a wound; shout; finish a beaten man. */ hurl?: boolean; take?: boolean; pluck?: boolean; cry?: boolean; finish?: boolean }
+export interface Intent { mx: number; mz: number; sprint: boolean; yaw: number; zone: Zone; guard: Zone; strike: boolean; hold: boolean; power: boolean; shove: boolean; block: boolean; dodge: boolean; feint: boolean; cancel: boolean; shoot: boolean; fury?: boolean; trick?: Trick; /** Where his arrow should go: a point in the world. */ at?: { x: number; y: number; z: number }; /** Throw what he holds; pick up what lies there; pull an arrow out or bind a wound; shout; finish a beaten man. */ hurl?: boolean; take?: boolean; pluck?: boolean; cry?: boolean; finish?: boolean; /** A man on his knees before you: take him in, or make an end of him. */ spare?: boolean; slay?: boolean }
 export const idle = (): Intent => ({ mx: 0, mz: 0, sprint: false, yaw: NaN, zone: 1, guard: 1, strike: false, hold: false, power: false, shove: false, block: false, dodge: false, feint: false, cancel: false, shoot: false });
 
 // What the enemy can learn: which side the captain strikes from, and how he answers a raised weapon or a wound.
@@ -61,6 +62,8 @@ export class Fighter {
   intent: Intent = idle(); deathless = false; rising = false; arming = false; floored = false; trick: Trick = '';       // thrown on his back: he lies a moment, then has to get up
   /** Fury fills with good blows, 0 to 100; furyT is how much of it is left once let loose. `lost` is what has been cut off him, `leak` how fast he bleeds from it, `wood` what his shield can still take. */
   fury = 0; furyT = 0; lost: Part[] = []; leak = 0; wood = 100; swept: number[] = []; eager = false;
+  /** Pieces hacked off his shield: each a straight cut across it (which way, and how far out). `plate` is where the shield really is, told by the picture. */
+  chips: number[][] = []; plate: Plate | null = null; plateT = -9; /** The coat he came in, if he has changed sides. */ coat = '';
   /** What he is busy with, and what he has about him: weapons he can change to, arrows in his body, a thrown weapon stuck in him, strips of linen for wounds. */
   doing: Doing = ''; deedDone = false; carry: string[] = ['sword', 'long', 'spear', 'axe', 'bow']; darts = 0; stuck = ''; binds = 2; hurl = ''; item = -1; criedAt = -99; thrown = false; rolling = false; exec = ''; mate = -1; execN = 0;
   /** In the valley: which band he belongs to, and what the smith and the road have made of him. */
@@ -79,7 +82,7 @@ export interface Arrow { x: number; z: number; y: number; vx: number; vz: number
 export type Ev = { k: string; id: number; x: number; z: number; [key: string]: any };
 
 export class World {
-  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; /** Where the captain's last arrow came down: whoever stands near has heard it. */ fell: { x: number; z: number; t: number } | null = null; events: Ev[] = []; private nextArrow = 1; items: Item[] = []; nextItem = 1; hurledAt = -9; captain: Fighter | null = null; quiet = false; ease = false; force: '' | 'floor' | 'stand' = ''; hard = 0; soft = 1; private capT = -9; private cuts: Rng; private edge = false;
+  time = 0; fighters: Fighter[] = []; arrows: Arrow[] = []; /** Where the captain's last arrow came down: whoever stands near has heard it. */ fell: { x: number; z: number; t: number } | null = null; events: Ev[] = []; private nextArrow = 1; items: Item[] = []; nextItem = 1; hurledAt = -9; captain: Fighter | null = null; quiet = false; ease = false; force: '' | 'floor' | 'stand' = ''; hard = 0; soft = 1; private capT = -9; cuts: Rng; private edge = false;
   onCaptain: ((ctx: number, c: number) => void) | null = null;
   nextId() { return this.nextArrow++; }
   constructor(public map: GameMap, public rng: Rng) { this.cuts = new Rng(4711); }
@@ -103,7 +106,7 @@ export class World {
     const i = f.intent; f.t += dt; f.idleSt += dt;
     if (f.phase === 'down') { this.slide(f, dt); f.bleed -= dt; if (f.bleed <= 0) { f.set('dead', 9, now); this.ev('die', f, { bled: true }); } return; }
     if (f.phase === 'exec') { finishing(this, f, dt, now); return; } if (f.phase === 'held') { const m = this.by(f.mate); if (!m || m.phase !== 'exec') f.set('stagger', 0.4, now); return; }
-    if (f.phase === 'yield' || f.phase === 'out') return;
+    if (f.phase === 'yield' || f.phase === 'out') { f.kx *= 0.8; f.kz *= 0.8; return; }
     if (f.furyT > 0) { f.furyT -= dt; f.st = Math.min(100, f.st + 22 * dt); if (f.furyT <= 0 && !(f.move === 'whirl' && (f.phase === 'wind' || f.phase === 'act'))) { f.furyT = 0; this.ev('furyEnd', f); } }
     if (f.leak && f.up) { f.hp -= f.leak * dt; if (f.hp <= 0) { f.hp = 0; f.blocking = false; f.set('dead', 9, now); this.ev('die', f, { by: f.hurtBy, bled: true }); return; } }
     if (i.fury && (f.phase === 'free' || f.phase === 'rec' || f.phase === 'wind' || (f.phase === 'stagger' && !f.arming))) this.rage(f, now);
@@ -114,7 +117,7 @@ export class World {
     if (i.guard !== f.guardTo) { f.guardTo = i.guard; f.guardT = 0; } if (f.guard !== f.guardTo) { f.guardT += dt; if (f.guardT >= GUARD_TIME * (f.w.two ? 1.2 : 1)) f.guard = f.guardTo; }
     const want = (i.block || f.side === 1 && this.aimedAt(f)) && f.phase === 'free' && f.st > 1; if (want && !f.blocking) { f.blocking = true; f.blockT = now - f.raisedAt < 0.6 ? 9 : 0; if (!f.blockT) this.ev('guard', f, { zone: i.guard }); f.raisedAt = now; if (f === this.captain) this.answer(f, 0); } else if (!want) f.blocking = false; if (f.blocking) f.blockT += dt;
     if (f.phase === 'stagger' && f.doing) during(this, f, now);
-    if (f.phase === 'free' && (i.hurl || i.take || i.pluck || i.cry || i.finish) && begin(this, f, i, now)) { /* his hands are full */ }
+    if (f.phase === 'free' && (i.hurl || i.take || i.pluck || i.cry || i.finish || i.spare || i.slay) && begin(this, f, i, now)) { /* his hands are full */ }
     else if (f.phase === 'free') {
       if (i.dodge && f.st > 12) this.dodge(f, i, now); else if (i.shove && f.st > 10 && !(want && f !== this.captain && !i.block)) this.start(f, 'shove', i.zone, now, false, i.trick === 'ram' ? 'ram' : ''); else if (i.shoot || f.w.key === 'bow' && (i.strike || i.power) && f.st > 8) this.start(f, 'shot', 0, now); else if ((i.strike || i.power) && f.st > 6) this.start(f, i.power ? 'power' : 'strike', i.zone, now, false, i.trick);
     } else if (f.phase === 'wind') this.wind(f, i, now, dt);
@@ -230,7 +233,7 @@ export class World {
       if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.feed(v, 24); this.ev('parry', v, { by: a.id, zone: z }); return; }
       if (covers) {
         const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; this.feed(v, 4); const fury = a.furyT > 0;
-        if (a === this.captain && v.w.shield && (v.wood -= power ? (a.w.two ? 58 : 46) : fury ? 40 : a.w.two ? 15 : 11) <= 0) { v.w = { ...v.w, shield: false }; v.blocking = false; v.st = Math.max(20, v.st); v.set('stagger', 1.15, now); v.kx += nx * 6; v.kz += nz * 6; this.feed(a, 18); this.ev('shatter', v, { by: a.id, zone: z }); if (a.chain.length) a.chain.pop(); return; }
+        if (v.w.shield && batter(this, v, a === this.captain ? power ? (a.w.two ? 58 : 46) : fury ? 40 : a.w.two ? 21 : 16 : power ? 17 : a.w.two ? 7 : 4, a.id, z) === 'broken') { v.st = Math.max(20, v.st); v.set('stagger', 1.15, now); v.kx += nx * 6; v.kz += nz * 6; this.feed(a, 18); if (a.chain.length) a.chain.pop(); return; }
         if (!through && !(fury && !power)) { a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; } const drive = power ? (a === this.captain ? 7.5 : 5) : a === this.captain ? 2.4 : 1.8; v.kx += nx * drive; v.kz += nz * drive; if (a.chain.length) a.chain.pop();
         if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 1.15, now); this.ev('open', v, { by: a.id, spent: true }); return; }
         if (power) { v.blocking = false; v.set('stagger', 0.36, now); } this.ev('block', v, { by: a.id, zone: z, power, shield: v.w.shield }); return;
@@ -240,7 +243,7 @@ export class World {
     const arm = v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1), rear = off > 2, mine = a === this.captain, dmg = a.w.dmg * (T ? TRICKS[T].dmg : power ? 1.75 : whirl ? 1.6 : 1) * (mine ? 1.16 : 1) * a.might * (a.furyT > 0 && !whirl ? 1.45 : 1) * (through || 1) * (cap && v.move === 'whirl' && v.phase !== 'free' ? 0.4 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.floored ? 1.7 : v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
     a.landed++; if (!through) { if (now - a.chainT > 1.5) a.chain.length = 0; a.chain.push(z); a.chainT = now; a.lastZone = z; if (a.finisher) a.chain.length = 0; }
     const heavy = power || a.finisher || rip || whirl || T === 'low' || (mine && a.furyT > 0), shrug = cap ? !heavy && now - v.reeled < 1.1 : !heavy && (v.streak >= 2 || (v.phase === 'wind' && v.move === 'power' && v.w.two && v.t > v.dur * 0.5)); v.streak++; v.wounds[at === 0 ? 0 : at === 3 ? 3 : 2] += dmg > 16 ? 1 : 0.5;
-    const sharp = (z !== 3 || T === 'low') && T !== 'stab' && a.w.key !== 'spear' && a.w.key !== 'knife' && !cap, clean = this.cuts.next(); this.edge = sharp && clean < (mine ? (heavy ? 1 : 0.92) : v.side === 1 ? 0.34 : heavy ? 0.35 : 0); const lay = v.floored, real = this.hurt(a, v, dmg, now), fell = !v.up; if (fell) { const push = mine ? (lay ? 1.2 : heavy ? 7.2 : 4) : heavy ? 4 : 2.2; v.kx = nx * push; v.kz = nz * push; } if (fell && this.edge && v.phase === 'dead') this.sever(v, this.through(a, at, heavy), a, true); this.edge = false; this.feed(a, fell ? 30 : heavy ? 19 : 13); if (cap) this.feed(v, 7);
+    const sharp = (z !== 3 || T === 'low') && T !== 'stab' && a.w.key !== 'spear' && a.w.key !== 'knife' && !cap, clean = this.cuts.next(); this.edge = sharp && clean < (mine ? (heavy ? 1 : 0.92) : v.side === 1 ? 0.34 : heavy ? 0.35 : 0); const lay = v.floored, real = this.hurt(a, v, dmg, now), fell = !v.up; if (fell) { const push = mine ? (lay ? 1.2 : heavy ? 7.2 : 4) : heavy ? 4 : 2.2; v.kx = nx * push; v.kz = nz * push; } if (fell && mine && v.w.shield && (heavy || this.edge) && this.cuts.next() < 0.75) burst(this, v, a.id, z, { quiet: true }); if (fell && this.edge && v.phase === 'dead') this.sever(v, this.through(a, at, heavy), a, true); this.edge = false; this.feed(a, fell ? 30 : heavy ? 19 : 13); if (cap) this.feed(v, 7);
     this.ev('hit', v, { by: a.id, zone: z, heavy, rear, dmg: real, arm, w: a.w.key, finisher: a.finisher, combo: a.combo, riposte: rip, shrug, whirl, through: !!through, lay, trick: T });
     if (at === 0 && v.up) v.st -= heavy ? 22 : 10; if (v.up && lay) { v.kx += nx * 1.2; v.kz += nz * 1.2; }                             // he is on the ground already
     else if (v.up && !shrug && !(v.furyT > 0 && (!heavy || v.move === 'whirl'))) {
@@ -249,7 +252,7 @@ export class World {
     }
     // a heavy cut on a man already half dead can cost him an arm: without the shield arm he fights on, bleeding; without the sword arm he is finished
     if (mine && heavy && sharp && v.up && !v.deathless && !v.lost.length && v.hp < v.maxHp * 0.5 && this.cuts.next() < (a.furyT > 0 ? 0.8 : 0.5)) {
-      const S = !whirl && at === 1 ? 'R' : !whirl && at === 2 ? 'L' : this.cuts.next() < 0.5 ? 'R' : 'L'; if (T === 'low' || (at !== 0 && this.cuts.next() < 0.45)) { v.blocking = false; v.bleed = 12; v.hurtBy = a.id; a.kills++; v.set('down', 9, now); v.kx += nx * 3; v.kz += nz * 3; this.sever(v, `leg${S}` as Part, a, false); this.ev('down', v, { by: a.id, zone: z, maimed: true }); return; } v.leak = 5; v.morale -= 0.35; if (S === 'L' && !v.w.two) { v.w = { ...v.w, shield: false }; v.set('stagger', 1.5, now); this.sever(v, 'armL', a, false); } else { v.blocking = false; v.set('yield', 9, now); this.sever(v, S === 'L' ? 'armL' : 'armR', a, false); this.ev('yield', v, { maimed: true }); }
+      const S = !whirl && at === 1 ? 'R' : !whirl && at === 2 ? 'L' : this.cuts.next() < 0.5 ? 'R' : 'L'; if (T === 'low' || (at !== 0 && this.cuts.next() < 0.45)) { v.blocking = false; v.bleed = 12; v.hurtBy = a.id; a.kills++; v.set('down', 9, now); v.kx += nx * 3; v.kz += nz * 3; this.sever(v, `leg${S}` as Part, a, false); this.ev('down', v, { by: a.id, zone: z, maimed: true }); return; } v.leak = 5; v.morale -= 0.35; if (S === 'L' && !v.w.two) { if (v.w.shield) burst(this, v, a.id, z, { quiet: true }); v.set('stagger', 1.5, now); this.sever(v, 'armL', a, false); } else { v.blocking = false; v.set('yield', 9, now); this.sever(v, S === 'L' ? 'armL' : 'armR', a, false); this.ev('yield', v, { maimed: true }); }
     }
   }
   /** Does this blow of the captain's take him off his feet? Heavy ones often do: the more hurt, tired or lightly built he is, the likelier. */
@@ -277,10 +280,13 @@ export class World {
   private fly(dt: number) {
     for (const a of this.arrows) {
       const n = 3, h = dt / n; a.life += dt; for (let k = 0; k < n && a.life < 9; k++) {
-        a.x += a.vx * h; a.z += a.vz * h; a.y += a.vy * h; a.vy -= 9.8 * h; const g = floor(a.x, a.z), up = a.y - g; if (up < 0 || (a.life > 0.05 && !this.map.flat && up < 3 && this.map.solid(a.x, a.z, 0))) { if (a.key) { arrive(this, a, null, 0, this.time); a.life = 99; break; } if (a.by === this.captain?.id) this.fell = { x: a.x, z: a.z, t: this.time }; this.ev('stuck', { id: a.by, x: a.x, z: a.z }, { y: Math.max(0, up), vx: a.vx, vz: a.vz }); a.life = 99; break; }
+        const x0 = a.x, y0 = a.y, z0 = a.z; a.x += a.vx * h; a.z += a.vz * h; a.y += a.vy * h; a.vy -= 9.8 * h; const g = floor(a.x, a.z), up = a.y - g; if (up < 0 || (a.life > 0.05 && !this.map.flat && up < 3 && this.map.solid(a.x, a.z, 0))) { if (a.key) { arrive(this, a, null, 0, this.time); a.life = 99; break; } if (a.by === this.captain?.id) this.fell = { x: a.x, z: a.z, t: this.time }; this.ev('stuck', { id: a.by, x: a.x, z: a.z }, { y: Math.max(0, up), vx: a.vx, vz: a.vz }); a.life = 99; break; }
         for (const v of this.fighters) {
+          if (v.id !== a.by && v.up && v.w.shield && v.phase !== 'held' && v.phase !== 'exec' && !(v.phase === 'dodge' && v.rolling) && (v.side !== a.side || a.life > 0.12)) {
+            const at = caught(v, this.time, x0, y0, z0, a.x, a.y, a.z); if (at) { if (a.key) arrive(this, a, v, up, this.time, true); else { v.st -= v.blocking ? 5 : 3; batter(this, v, 4, a.by, 3); this.ev('shieldArrow', v, { by: a.by, lx: at[0], ly: at[1], vx: a.vx, vy: a.vy, vz: a.vz }); } a.life = 99; break; }
+          }
           if (v.id === a.by || !v.up || up > 1.92 || (v.x - a.x) ** 2 + (v.z - a.z) ** 2 > 0.13) continue; if (v.side === a.side && a.life < 0.12) continue; const by = this.by(a.by), now = this.time; if (v.phase === 'dodge' && v.t < (v.rolling ? 0.5 : 0.3) || v.phase === 'held' || v.phase === 'exec') continue; if (a.key) { arrive(this, a, v, up, now); a.life = 99; break; } const off = Math.abs(ANGLE(Math.atan2(-a.vx, -a.vz) - v.yaw));
-          const mine = a.by === this.captain?.id, head = up > 1.52, shin = up < 0.52; if (v.blocking && v.w.shield && off < 1.2 && !(mine && (shin || (v.guard === 0 ? up < 1.05 : head)))) { v.st -= 5; this.ev('shieldArrow', v, { vx: a.vx, vz: a.vz }); } else { this.hurt(by, v, a.dmg * (1 - v.armour[mine && head ? 0 : 3] * (mine ? 0.8 : 1)) * (off > 2 ? 1.25 : 1) * (mine && head ? 1.7 : mine && shin ? 0.7 : 1), now); if (mine && by) this.feed(by, head ? 16 : 8); if (mine && head && v.phase === 'down') { v.set('dead', 9, now); this.ev('die', v, { by: a.by, zone: 0 }); } this.ev('arrowHit', v, { head: mine && head, y: up, by: a.by, friend: v.side === a.side, vx: a.vx, vz: a.vz }); if (v.up && v.phase !== 'act') v.set('stagger', 0.3, now); if (v.up && v.darts < 4) v.darts++; } a.life = 99; break;
+          const mine = a.by === this.captain?.id, head = up > 1.52, shin = up < 0.52; { this.hurt(by, v, a.dmg * (1 - v.armour[mine && head ? 0 : 3] * (mine ? 0.8 : 1)) * (off > 2 ? 1.25 : 1) * (mine && head ? 1.7 : mine && shin ? 0.7 : 1), now); if (mine && by) this.feed(by, head ? 16 : 8); if (mine && head && v.phase === 'down') { v.set('dead', 9, now); this.ev('die', v, { by: a.by, zone: 0 }); } this.ev('arrowHit', v, { head: mine && head, y: up, by: a.by, friend: v.side === a.side, vx: a.vx, vy: a.vy, vz: a.vz, ax: a.x, az: a.z }); if (v.up && v.phase !== 'act') v.set('stagger', 0.3, now); if (v.up && v.darts < 4) v.darts++; } a.life = 99; break;
         }
       }
     } this.arrows = this.arrows.filter(a => a.life < 6);

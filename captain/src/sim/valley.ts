@@ -47,6 +47,8 @@ export class Valley {
   private arm(f: Fighter) { const k = 1 + 0.10 * this.s.up.men, r = f.hp / f.maxHp; f.might = k; f.maxHp = this.b.base(f.kind) * k * 1.12; f.hp = f.maxHp * r; }
   /** One more of ours, behind the captain. */
   join(m: Man, i = 0, x?: number, z?: number) { const c = this.b.cap, p = this.b.map.nearest(x ?? c.x + (i % 2 ? 1 : -1) * (1.6 + (i >> 1) * 1.1), z ?? c.z - 1.4 - (i >> 1) * 0.5), f = this.b.make(0, m.kind, m.name, p.x, p.z); f.order = { do: 'follow', t: 0 }; f.yaw = c.yaw; this.arm(f); f.hp = f.maxHp; return f; }
+  /** Is there bread for one more? */
+  get room() { return this.s.men.length < BAND; }
   recruit(kind: string, x?: number, z?: number): Man | null { if (this.s.men.length >= BAND) { this.pay(HIRE / 2, null); return null; } const used = new Set(this.b.world.fighters.map(f => f.name).concat(this.s.men.map(m => m.name))), m = { name: this.b.name(used), kind }; this.s.men.push(m); if (this.s.men.length > RIDE) { this.b.world.ev('recruit', this.b.cap, { name: m.name, waits: true }); return m; } const f = this.join(m, this.s.men.length, x, z); this.b.world.ev('spawn', f); this.b.world.ev('recruit', f, { name: m.name }); return m; }
   pay(n: number, f: Fighter | null) { this.s.silver += n; this.b.world.ev('silver', f || this.b.cap, { n }); }
   // ---------- bands ----------
@@ -99,7 +101,8 @@ export class Valley {
     }
   }
   /** Silver for the fallen. */
-  hear(e: any) { if ((e.k === 'die' || e.k === 'down' || e.k === 'yield') && e.by !== undefined) { const v = this.b.world.by(e.id), a = this.b.world.by(e.by); if (v && v.side === 1 && a?.side === 0 && !(v as any).paid) { (v as any).paid = true; this.s.kills++; this.pay((KIND[v.kind] || 6) + (v.eager ? -2 : 0), v); } } }
+  hear(e: any) {
+    if (e.k === 'turned') { const f = this.b.world.by(e.id); if (f) { this.arm(f); f.hp = f.maxHp * 0.7; if (!this.s.men.some(m => m.name === f.name)) this.s.men.push({ name: f.name, kind: f.kind }); } } if ((e.k === 'die' || e.k === 'down' || e.k === 'yield') && e.by !== undefined) { const v = this.b.world.by(e.id), a = this.b.world.by(e.by); if (v && v.side === 1 && a?.side === 0 && !(v as any).paid) { (v as any).paid = true; this.s.kills++; this.pay((KIND[v.kind] || 6) + (v.eager ? -2 : 0), v); } } }
   /** From one fire that is ours to another. */
   travel(id: string) { const w = this.b.world, c = this.b.cap, f = FIRES[id]; for (const k of this.bands.slice()) this.sleep(k); this.s.fire = id; c.x = c.px = f.x + 0.4; c.z = c.pz = f.z + 2.2; c.vx = c.vz = 0; c.set('free', 0, w.time); let i = 0; for (const m of w.fighters) if (m.side === 0 && m !== c && m.phase !== 'dead') { const p = this.b.map.nearest(c.x + (i % 2 ? 1 : -1) * (1.7 + (i >> 1) * 1.1), c.z - 1.5 - (i >> 1) * 0.5); m.x = m.px = p.x; m.z = m.pz = p.z; m.path = []; i++; } this.calls = 0; }
   buy(k: Up) { const s = this.s, n = s.up[k], p = price(n); if (n >= TOP || s.silver < p) return false; s.silver -= p; s.up[k]++; this.fit(this.b.cap); return true; }

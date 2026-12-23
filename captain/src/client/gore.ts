@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import type { Part } from '../sim/core';
 import { floor } from '../sim/map';
+import { onPlate } from '../sim/shield';
 import type { Body } from './rig';
 import type { Scene3 } from './scene';
-import { BIT, type Cuts, type Hide } from './skin';
+import { BIT, type Cuts, Hide, type Wood } from './skin';
 type V3 = THREE.Vector3; const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rr = (a: number, b: number) => a + Math.random() * (b - a), clamp = (t: number, a = 0, b = 1) => Math.max(a, Math.min(b, t));
 /** Cut meat: muscle in bundles, a rim of fat, bone in the middle. */
 function meat(bone: number, seed: number) {
@@ -78,7 +79,7 @@ export class Gore {
       };
       for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), d = ix.getX(i + 1), e = ix.getX(i + 2); if (keep[a] || keep[d] || keep[e]) I.push(put(a), put(d), put(e)); } if (!I.length) continue; any = true;
       const G = new THREE.BufferGeometry(); const F = (k: string, a: number[], s: number) => { if (a.length) G.setAttribute(k, new THREE.Float32BufferAttribute(a, s)); }; F('position', P, 3); F('normal', N, 3); F('uv', UV, 2); F('color', C, 4); F('aRest', RP, 3); F('aRestN', RN, 3); if (xa) F(xn, X, xa.itemSize); G.setIndex(I);
-      const src = sk.material as THREE.MeshStandardMaterial, me = new THREE.Mesh(G, hair ? src : H.wear(src.clone(), i0, bit, 0, own)); if (!hair) { (me.material as THREE.Material).side = THREE.DoubleSide; me.customDepthMaterial = H.shade(i0, bit, own); } me.castShadow = me.receiveShadow = true; root.add(me);
+      const src = sk.material as THREE.MeshStandardMaterial, me = new THREE.Mesh(G, hair ? src : H.wear(src.clone(), i0, bit, null, own)); if (!hair) { (me.material as THREE.Material).side = THREE.DoubleSide; me.customDepthMaterial = H.shade(i0, bit, own); } me.castShadow = me.receiveShadow = true; root.add(me);
     } void n4; if (!any) return null;
     this.S.scene.add(root); root.updateMatrixWorld(true); const cap = this.cap(c, part, true), hold = new THREE.Group(); b.pinRest(cap, c.bone); cap.updateWorldMatrix(true, false); root.attach(cap); void hold;
     // what the hand held goes with the hand
@@ -93,14 +94,23 @@ export class Gore {
     const c = b.restWorld('head', v(0, 1.735, 0.02), v()), up = v(0, 1, 0).applyQuaternion(b.D.head).applyQuaternion(b.root.quaternion), o = new THREE.Mesh(s.geometry, H.wear((s.material as THREE.MeshStandardMaterial).clone(), i)), root = new THREE.Group(); o.castShadow = o.receiveShadow = true; const R0 = b.rest, m = this.m.compose(b.P.head, this.q1.copy(b.D.head), this.t1.setScalar(1)).multiply(new THREE.Matrix4().makeTranslation(-R0.p.head.x, -R0.p.head.y, -R0.p.head.z)).premultiply(b.root.matrixWorld);
     m.decompose(o.position, o.quaternion, o.scale); root.position.copy(c); this.S.scene.add(root); root.updateMatrixWorld(true); this.S.scene.add(o); o.updateMatrixWorld(true); root.attach(o); const P = this.toss(root, c.clone().addScaledVector(up, -0.06), c.clone().addScaledVector(up, 0.06), 0.10, true); for (const [e, k] of [[P.va, -1], [P.vb, 1]] as const) { e.copy(dir).setY(0).normalize().multiplyScalar(rr(1.8, 2.8)); e.y = rr(2.4, 3.4); e.add(this.t1.set(rr(-1, 1), rr(-0.4, 1), rr(-1, 1)).multiplyScalar(0.8 * k)); } P.roll = rr(-14, 14); return true;
   }
-  /** Something is torn out of his hand whole, and flies. */
-  fling(b: Body, dir: V3) { const s = b.release('L'); if (!s) return; b.root.updateMatrixWorld(true); const c = s.getWorldPosition(v()), root = new THREE.Group(), up = v(0, 1, 0).applyQuaternion(s.getWorldQuaternion(this.q1)); root.position.copy(c); this.S.scene.add(root); root.updateMatrixWorld(true); root.attach(s); const P = this.toss(root, c.clone().addScaledVector(up, -0.24), c.clone().addScaledVector(up, 0.24), 0.05, true); for (const [e, k] of [[P.va, -1], [P.vb, 1]] as const) e.copy(dir).setY(0).normalize().multiplyScalar(rr(2.4, 3.6)).add(this.t1.set(rr(-0.6, 0.6), rr(1.6, 2.6), rr(-0.6, 0.6)).multiplyScalar(1 + 0.2 * k)); P.roll = rr(-9, 9); }
-  /** A shield beaten to pieces: two halves of it fly apart. */
-  shatter(b: Body, dir: V3) {
-    const s = b.kit.shield, h = b.kit.shieldHide; if (!s || !h) return; s.updateWorldMatrix(true, true); const c = s.getWorldPosition(v()), ax = v(0, 1, 0).applyQuaternion(s.getWorldQuaternion(this.q1)), sx = v(1, 0, 0).applyQuaternion(this.q1); b.release('L');
-    for (const k of [1, -1]) { const root = new THREE.Group(); root.position.copy(c); this.S.scene.add(root); root.updateMatrixWorld(true); const o = s.clone(true); o.traverse(q => { const m = q as THREE.Mesh; if (m.isMesh && (m.material as any).defines?.WOOD !== undefined) m.material = h.wear((m.material as THREE.MeshStandardMaterial).clone(), 0, 0, k); }); o.matrix.copy(s.matrixWorld); root.updateMatrixWorld(true); o.matrix.premultiply(this.m.copy(root.matrixWorld).invert()); o.matrix.decompose(o.position, o.quaternion, o.scale); root.add(o); const P = this.toss(root, c.clone().addScaledVector(ax, -0.24), c.clone().addScaledVector(ax, 0.24), 0.05, true); for (const e of [P.va, P.vb]) e.copy(dir).setY(0).multiplyScalar(rr(1.6, 2.6)).addScaledVector(sx, k * rr(1.2, 2.2)).add(this.t1.set(rr(-1.4, 1.4), rr(1.4, 3), rr(-1.4, 1.4))); P.roll = rr(-10, 10); }
-    s.removeFromParent();
-  } private m = new THREE.Matrix4();
+  /** One piece of a shield that is where `s` is: cut number `w.piece`, or a board. `a` and `z` are its two ends on the shield. Arrows that stuck in it go along. */
+  private plank(s: THREE.Object3D, h: Hide, w: Wood, a: V3, z: V3, dir: V3, push: number, pins: THREE.Object3D[]) {
+    const M = s.matrixWorld, root = new THREE.Group(), wa = a.clone().applyMatrix4(M), wz = z.clone().applyMatrix4(M), mid = a.clone().add(z).multiplyScalar(0.5), out = v(mid.x, mid.y * 0.6, 0.25).applyQuaternion(s.getWorldQuaternion(this.q1)).normalize(); root.position.copy(wa).lerp(wz, 0.5); this.S.scene.add(root); root.updateMatrixWorld(true);
+    s.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh || q.userData.pin || !((m.material as any).defines?.WOOD !== undefined)) return; const o = new THREE.Mesh(m.geometry, h.wear((m.material as THREE.MeshStandardMaterial).clone(), 0, 0, w)); (o.material as THREE.Material).side = THREE.DoubleSide; o.customDepthMaterial = h.woodShade(0, w); o.castShadow = o.receiveShadow = true; m.updateWorldMatrix(true, false); this.m.copy(root.matrixWorld).invert().multiply(m.matrixWorld).decompose(o.position, o.quaternion, o.scale); root.add(o); }); for (const p of pins) root.attach(p);
+    const P = this.toss(root, wa, wz, 0.03, true); for (const [e, k] of [[P.va, 1], [P.vb, -1]] as const) { e.copy(dir).setY(0).normalize().multiplyScalar(push * rr(0.7, 1.3)).addScaledVector(out, rr(0.8, 2.0)); e.y += rr(1.2, 2.9); e.add(this.t1.set(rr(-1, 1), rr(-0.7, 0.7), rr(-1, 1)).multiplyScalar(1.5 * k)); } P.roll = rr(-12, 12); return P;
+  }
+  private stuck(s: THREE.Object3D) { return s.children.filter(q => q.userData.pin); }
+  /** The last blow took a piece off his shield: here it goes. */
+  chip(b: Body, chips: number[][], k: number, dir: V3) { const s = b.kit.shield, h = b.kit.shieldHide; if (!s || !h) return false; s.updateWorldMatrix(true, true); h.hewn(chips); this.chunk(s, h, chips, k, dir); return true; }
+  private chunk(s: THREE.Object3D, h: Hide, chips: number[][], k: number, dir: V3) { const [nx, ny, d] = chips[k], c = v(nx * (d + 0.075), ny * (d + 0.075), 0.05), t = v(-ny, nx, 0), own = new Hide(h.surfs, h.u.nt.value, 'WOOD'); for (const n of ['wP', 'wD', 'wK']) own.u[n] = h.u[n]; own.hewn(chips); this.plank(s, own, { piece: k, board: null }, c.clone().addScaledVector(t, 0.10), c.clone().addScaledVector(t, -0.10), dir, 2.4, this.stuck(s).filter(p => p.userData.pin[0] * nx + p.userData.pin[1] * ny > d - 0.01)); }
+  /** A shield beaten to pieces: it bursts along the grain, board by board. */
+  shatter(b: Body, dir: V3, chips: number[][] = [], push = 2.2) { const s = b.kit.shield, h = b.kit.shieldHide; if (!s || !h) return; s.updateWorldMatrix(true, true); this.boards(s, h, chips, dir, push); b.release('L'); s.removeFromParent(); }
+  boards(s: THREE.Object3D, h: Hide, chips: number[][], dir: V3, push = 2.2) {
+    const xs = [-0.42, -0.135 + rr(-0.03, 0.03), 0.015 + rr(-0.03, 0.03), 0.165 + rr(-0.025, 0.025), 0.42], pins = this.stuck(s), own = new Hide(h.surfs, h.u.nt.value, 'WOOD'); for (const n of ['wP', 'wD', 'wK']) own.u[n] = h.u[n]; own.hewn(chips);
+    for (let i = 0; i < 4; i++) { const cut = Math.random() < 0.72 ? rr(-0.12, 0.16) : 9, rows = cut < 9 ? [[-0.6, cut], [cut, 0.6]] : [[-0.6, 0.6]]; for (const [lo, hi] of rows) { const xc = Math.max(-0.26, Math.min(0.26, (xs[i] + xs[i + 1]) / 2)), top = Math.min(hi, 0.33), low = Math.max(lo, -0.42 + 0.22 * Math.abs(xc) / 0.3); if (top - low < 0.07) continue; let some = false; for (let k = 0; k < 5; k++) if (onPlate(xc, low + (top - low) * (k + 0.5) / 5, chips)) some = true; if (!some) continue; this.plank(s, own, { piece: -1, board: new THREE.Vector4(xs[i], xs[i + 1], lo, hi) }, v(xc, low, 0.05), v(xc, top, 0.05), dir, push, pins.filter(p => { const [x, y] = p.userData.pin; return x >= xs[i] && x < xs[i + 1] && y >= lo && y < hi; })); } }
+  }
+  private m = new THREE.Matrix4();
   /** Where everything lies, for the timeline of the animation room: how much had come off, and the place and turn of each piece. */
   snap() { const o = new Float32Array(1 + this.pieces.length * 7); o[0] = this.pieces.length; this.pieces.forEach((p, i) => { p.root.position.toArray(o, 1 + i * 7); p.root.quaternion.toArray(o, 4 + i * 7); }); return o; }
   recall(s: Float32Array) { this.pieces.forEach((p, i) => { p.root.visible = i < s[0]; if (i < s[0]) { p.root.position.fromArray(s, 1 + i * 7); p.root.quaternion.fromArray(s, 4 + i * 7); } }); for (const k of this.stumps) { const on = s[0] > 0; k.cap.visible = on; k.hide.u.iLost.value = on ? k.bits : 0; } }

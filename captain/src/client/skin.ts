@@ -5,6 +5,13 @@
 import * as THREE from 'three';
 import type { Rest } from './rig';
 
+/** Wood that has been hacked: straight cuts take pieces off a shield (chop), and in the end it bursts into boards. The breaks run ragged, and splinter along the grain. */
+const SPLIT = `
+uniform vec4 chop[4]; uniform int iPiece; uniform vec4 board; float gEdge=9.;
+float edgeOf(vec2 p,int i){ vec2 n=chop[i].xy; float al=dot(p,vec2(-n.y,n.x)), sp=abs(fract(p.x*31.+float(i)*.3)-.5)*2.; return dot(p,n)-chop[i].z+(texture2D(nt,vec2(al*2.3+float(i)*.37,.21)).r-.5)*.085+(texture2D(nt,vec2(al*13.,.63)).g-.5)*.030+(sp*sp-.4)*.030*abs(n.y); }
+bool splitOff(vec2 p){ for(int i=0;i<4;i++){ if(chop[i].w<.5) continue; if(iPiece>=0&&i>iPiece) continue; float e=edgeOf(p,i); if(i==iPiece){ if(e<0.) return true; gEdge=min(gEdge,e); } else { if(e>0.) return true; gEdge=min(gEdge,-e); } }
+ if(board.y>board.x){ float u=p.x+(texture2D(nt,vec2(.41,p.y*1.7)).r-.5)*.075+(texture2D(nt,vec2(.17,p.y*11.)).g-.5)*.016, sp=abs(fract(p.x*27.)-.5)*2., w=p.y+(texture2D(nt,vec2(p.x*2.9,.83)).r-.5)*.11+(sp*sp-.4)*.055; if(u<board.x||u>board.y||w<board.z||w>board.w) return true; gEdge=min(gEdge,min(min(u-board.x,board.y-u),min(w-board.z,board.w-w))); } return false; }
+`;
 const N = 10, v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export interface Surface { dq: THREE.Matrix4; dqi: THREE.Matrix3; pos: Float32Array; nor: Float32Array }
 /** Read a model's points in its rest pose, so that a wound can be put on the nearest real surface. */
@@ -55,9 +62,13 @@ bool off(vec3 p,float sw,int b){ return limb(p,sw,b)&&toCut(p,b)>0.; }
 bool unseen(vec3 p,float sw){ if(torn(p,sw)>0.) return true; if(iLost==0&&iKeep==0) return false; if(iKeep==0||iKeep==32){ for(int b=1;b<64;b*=2) if((iLost&b)!=0&&b!=iKeep&&off(p,sw,b)) return true; return iKeep==32&&!off(p,sw,32); } return !off(p,sw,iKeep)||toFar(p,iKeep)<0.; }
 float rim(vec3 p,float sw){ float d=9.; if(iKeep!=0) return min(abs(toCut(p,iKeep)),abs(toFar(p,iKeep))); for(int b=1;b<64;b*=2) if((iLost&b)!=0&&limb(p,sw,b)) d=min(d,abs(toCut(p,b))); return d; }
 `, FRAG = `
-uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw; float gFine=0., gMail=0.; uniform float soak, half2;
+uniform vec4 wP[${N}]; uniform vec4 wD[${N}]; uniform vec4 wK[${N}]; uniform sampler2D nt; uniform float bladeBlood; varying vec3 vR; varying vec3 vRn; varying float vFace; varying float vMade; varying float vSw; float gFine=0., gMail=0.; uniform float soak;
+#ifdef WOOD
+${SPLIT}
+#endif
 #ifdef BODY
 ${PARTS}
+uniform float dye;
 float ring(vec2 p){ float row=mod(floor(p.y),2.); vec2 c=vec2(fract(p.x+.5*row)-.5,fract(p.y)-.5); c.y*=.80; float l=1.-row*2.; return (1.-smoothstep(.06,.15,abs(length(c)-.37)))*(.70+.62*c.x*l+.30*c.y); }
 vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1); vec3 q=abs(det)*N-sign(det)*(dFdx(h)*r1+dFdy(h)*r2); float l=dot(q,q); return l>1e-24?q/sqrt(l):N; }
 #endif`, MADE = `
@@ -65,6 +76,7 @@ vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPositio
 { vec3 an=abs(vRn); vec2 q=an.y>.72?vR.xz:an.x>an.z*1.15?vR.zy:vR.xy; float isMail=smoothstep(.13,.20,vMade)*(1.-smoothstep(.40,.60,vMade)), isCloth=smoothstep(.03,.06,vMade)*(1.-smoothstep(.11,.15,vMade)), isSteel=smoothstep(.75,.95,vMade);
  if(isMail>.01){ vec2 p=q/vec2(.0098,.0072); float px=max(fwidth(q.x),fwidth(q.y))/.0072, near=clamp(1.35-px*2.1,0.,1.), a=max(ring(p),ring(p+vec2(.5,.5))*.8), mid=clamp(1.5-px*.75,0.,1.); a=mix(.40+.16*mid*sin(q.y/.0072*3.14159),a,near); gMail=isMail; diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.045,.043,.041),vec3(.37,.375,.385),a)*(.74+.22*texture2D(nt,q*3.1).g+.30*texture2D(nt,q*.9).r)*mix(.60,1.,near),isMail); metalnessFactor=mix(metalnessFactor,mix(.72,.25+.70*a,near),isMail); roughnessFactor=mix(roughnessFactor,mix(.50,.62-.26*a,near),isMail); gFine+=a*.0008*isMail*near; }
  if(isCloth>.01){ vec3 w=texture2D(nt,q*vec2(11.,8.)).rgb, w2=texture2D(nt,q.yx*vec2(31.,27.)).rgb; float t=w.r*.6+w2.g*.4; diffuseColor.rgb*=mix(1.,.74+.52*t,isCloth); gFine+=(w.r*.0016+w2.g*.0009)*isCloth; }
+ if(dye>.001){ vec3 c=diffuseColor.rgb; float bl=smoothstep(1.10,1.45,c.b/max(c.r,.004))*smoothstep(.012,.03,c.b), w=smoothstep(0.,.16,dye*1.75-(1.72-vR.y)+(texture2D(nt,vR.xy*2.1).r-.5)*.22); diffuseColor.rgb=mix(c,vec3(c.b*1.75+.035,c.g*.16,c.r*.22),bl*w); }
  if(isSteel>.01){ vec3 w=texture2D(nt,q*vec2(5.,3.6)).rgb, w2=texture2D(nt,q*vec2(3.,41.)).rgb; roughnessFactor=clamp(roughnessFactor+isSteel*((w.r-.5)*.34+(w2.g-.5)*.16),.14,.8); diffuseColor.rgb*=mix(1.,.78+.40*w.g,isSteel); } }
 #endif
 `, HURT = `
@@ -80,7 +92,7 @@ vec3 bumped(vec3 N,float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPositio
  if(clo>.01){ Ed=clamp(Ed-Tr,0.,1.); float th=step(.42,texture2D(nt,vec2(vR.x-vR.z,vR.y)*27.).r); vec3 shirt=vec3(.40,.35,.27)*(.55+.7*texture2D(nt,vR.xy*31.+vR.z*17.).g); diffuseColor.rgb=mix(diffuseColor.rgb,shirt*.62,Tr*clo); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.5+vec3(.10,.09,.075),Ed*clo*th*.85); gFine-=Tr*clo*.0045; gFine+=Ed*clo*.0022; float hem=torn(vR,vSw); if(hem>-.013&&hem<=0.) diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.6+vec3(.09,.08,.065),(.35+.65*th)*(1.+hem/.013)); Cu*=1.-.35*Tr*clo; }
 #endif
 #ifdef WOOD
- vec3 pale=mix(vec3(.50,.36,.21),vec3(.72,.56,.36),n2.g); diffuseColor.rgb=mix(diffuseColor.rgb,pale,clamp(Rm*1.1,0.,1.)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.06,.035),Cu*.85); roughnessFactor=mix(roughnessFactor,.95,Rm); metalnessFactor*=1.-Rm;
+ vec3 pale=mix(vec3(.50,.36,.21),vec3(.72,.56,.36),n2.g); { float gr=texture2D(nt,vec2(vR.x*21.,vR.y*1.3)).g, fresh=1.-smoothstep(.004,.021,gEdge); if(!gl_FrontFacing) fresh=max(fresh,.9); diffuseColor.rgb=mix(diffuseColor.rgb,pale*(.55+.75*gr),fresh); roughnessFactor=mix(roughnessFactor,.95,fresh); metalnessFactor*=1.-fresh; } diffuseColor.rgb=mix(diffuseColor.rgb,pale,clamp(Rm*1.1,0.,1.)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.06,.035),Cu*.85); roughnessFactor=mix(roughnessFactor,.95,Rm); metalnessFactor*=1.-Rm;
 #else
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.81,.82),Sc*metal*.85); roughnessFactor=mix(roughnessFactor,.22,Sc*metal); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86),clamp(Rm-Cu,0.,1.)*metal*.8); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.030,.020),clamp(Rm-Cu,0.,1.)*(1.-metal)*.8);
  vec3 bc=mix(vec3(.17,.004,.004),vec3(.40,.016,.012),n2.r*n1.a*1.5); float k=Bl*mix(.96,.80,metal); diffuseColor.rgb=mix(diffuseColor.rgb,bc,k); metalnessFactor*=1.-k*.92; roughnessFactor=mix(roughnessFactor,.30+.25*n1.g,k); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.30,.012,.010),vec3(.03,.012,.010),metal*.5),Cu); metalnessFactor*=1.-Cu; roughnessFactor=mix(roughnessFactor,.26,Cu);
@@ -101,27 +113,33 @@ const FLESH = `
 if(unseen(vR,vSw)) discard;
 #endif
 #ifdef WOOD
-if(half2!=0.){ float j=vR.x+vR.y*.30+(texture2D(nt,vec2(vR.y*1.7,.37)).r-.5)*.16; if(j*half2<0.) discard; }
+if(splitOff(vR.xy)) discard;
 #endif
 `;
 export const BIT: Record<string, number> = { head: 1, armR: 2, armL: 4, legL: 8, legR: 16, waist: 32 };
 interface U { [k: string]: { value: any } }
 /** Where a loose piece was cut. It keeps its own, so that a later cut on the same limb does not change it. */
 export interface Cuts { cutAt: { value: THREE.Vector4 }; cutB: { value: THREE.Vector4 }; cutTo: { value: THREE.Vector4 }; [k: string]: { value: any } }
+/** A piece of a shield: the one that cut number `piece` took off (-1: none), or a board between two ragged lines (left, right, low, high). */
+export interface Wood { piece: number; board: THREE.Vector4 | null }
 export class Hide {
   u: U; private n = 0; private grow: number[] = new Array(N).fill(0); mats: THREE.MeshStandardMaterial[] = [];
   constructor(public surfs: Surface[], noise: THREE.Texture, kind: 'BODY' | 'WOOD' | 'BLADE') {
-    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, bulk: { value: new THREE.Vector2() }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 }, iLost: { value: 0 }, cutAt: { value: new THREE.Vector4(0.3, 0.3, 0.46, 1.09) }, cutB: { value: new THREE.Vector4(1.518, 0, 0.46, 0) }, cutTo: { value: new THREE.Vector4(9, -9, 9, 0) }, slit: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, hole: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0)) }, soak: { value: 0 } }; this.kind = kind;
+    const arr = () => Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)); this.u = { wP: { value: arr() }, wD: { value: arr() }, wK: { value: arr() }, nt: { value: noise }, sway: { value: v() }, breath: { value: 0 }, puff: { value: 0 }, bulk: { value: new THREE.Vector2() }, tm: { value: Math.random() * 50 }, bladeBlood: { value: 0 }, iLost: { value: 0 }, cutAt: { value: new THREE.Vector4(0.3, 0.3, 0.46, 1.09) }, cutB: { value: new THREE.Vector4(1.518, 0, 0.46, 0) }, cutTo: { value: new THREE.Vector4(9, -9, 9, 0) }, slit: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, hole: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0)) }, soak: { value: 0 }, dye: { value: 0 }, chop: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 9, 0)) } }; this.kind = kind;
   }
   private kind: string; /** For each part of him, what goes over the plain surface (skin, on his face). */ over: ((m: THREE.MeshStandardMaterial) => void)[] = [];
+  /** The cuts a shield has taken so far. */
+  hewn(chips: number[][]) { const c = this.u.chop.value as THREE.Vector4[]; for (let i = 0; i < 4; i++) { const q = chips[i]; c[i].set(q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 9, q ? 1 : 0); } }
   /** Give a material this body's damage. Every fighter needs his own copy of the material. */
-  wear(m: THREE.MeshStandardMaterial, part = 0, keep = 0, half = 0, cut: Cuts | null = null) {
-    const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi }, iKeep: { value: keep }, half2: { value: half }, ...(cut || {}) }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; if (keep) m.defines.PIECE = '';
+  wear(m: THREE.MeshStandardMaterial, part = 0, keep = 0, wood: Wood | null = null, cut: Cuts | null = null) {
+    const k = this.kind, own = { dq: { value: this.surfs[part].dq }, dqi: { value: this.surfs[part].dqi }, iKeep: { value: keep }, iPiece: { value: wood ? wood.piece : -1 }, board: { value: wood?.board || new THREE.Vector4() }, ...(cut || {}) }; m.vertexColors = false; m.defines = { ...(m.defines || {}), [k]: '' }; if (keep) m.defines.PIECE = '';
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef PIECE\ntransformed+=dqi*gOff;\n#endif');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + GONE).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + MADE + HURT + FLESH).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BODY\nif(gMail>0.) normal=normalize(mix(normal,nonPerturbedNormal,gMail*.82));\nif(gFine!=0.) normal=bumped(normal,gFine);\n#endif');
     }; m.customProgramCacheKey = () => 'hide-' + k + (keep ? '-piece' : ''); m.needsUpdate = true; this.over[part]?.(m); this.mats.push(m); return m;
   }
+  /** The shadow of a hacked shield, or of a piece of it. */
+  woodShade(part = 0, wood: Wood | null = null) { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), own = { dq: { value: this.surfs[part].dq }, iPiece: { value: wood ? wood.piece : -1 }, board: { value: wood?.board || new THREE.Vector4() } }; m.onBeforeCompile = s => { Object.assign(s.uniforms, { chop: this.u.chop, nt: this.u.nt }, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vR; uniform mat4 dq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR=(dq*vec4(position,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vR; uniform sampler2D nt;' + SPLIT).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(splitOff(vR.xy)) discard;'); }; m.customProgramCacheKey = () => 'wood-shade'; return m; }
   /** The same cuts for the shadow. */
   shade(part = 0, keep = 0, cut: Cuts | null = null) {
     const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), own = { dq: { value: this.surfs[part].dq }, iKeep: { value: keep } }; if (keep) m.defines = { ...(m.defines || {}), PIECE: '' };
