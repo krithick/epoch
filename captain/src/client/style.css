@@ -131,3 +131,6 @@ body.touch #fate { bottom: 180px; padding: 9px 14px 10px; } body.touch #fate kbd
 body.touch #hud.war #men { display: none; } body.touch #hud.war #way { top: 6px; } body.touch #hud.war #goal { font-size: 14px; margin-top: 2px; } body.touch #hud.war.clash #armyBar { top: 92px; } body.touch #hud.war #fieldO { top: 118px; } body.touch #hud.war #purse { top: 62px; right: 12px; } body.touch #hud.war #hint { top: 214px; }
 @media (orientation: portrait) { body.touch #hud.war #way { top: 6px; } body.touch #hud.war #fieldO { top: 150px; } body.touch #hud.war #hint { top: 330px; } }
 #hud.war.clash #goal { visibility: hidden; } #hud.war.clash #armyBar { top: 74px; }
+#hud.war.above #toast { opacity: 0; } body:not(.touch) #hud.war:has(#toast.on):not(.fighting) #hint { top: calc(23% + 132px); } body.touch #hud.war:has(#hint.on) #goal { visibility: hidden; } body.touch #hud.war #hint { top: 64px; font-size: 17px; width: min(420px, 60vw); }
+@media (orientation: landscape) { body.touch #hud.war #toast { top: 164px; width: 400px; left: 46%; } body.touch #hud.war.above #hint { top: 212px !important; } body.touch #hud.war #toast b { font-size: 28px; } body.touch #hud.war #toast span { font-size: 15px; } } @media (orientation: portrait) { body.touch #hud.war #hint { top: 330px; width: 82vw; } }
+#hud.war.above.clash #armyBar { top: auto; }

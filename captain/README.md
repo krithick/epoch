@@ -10,6 +10,17 @@ At a fire that is yours you rest (hold E), heal, spend silver with the smith, hi
 
 Practice with Hob, the duel ladder and the single battle at the ford are still there.
 
+### The war for the valley
+
+You start with about twenty soldiers in companies of spears, swords and archers, and they march behind you in a column wherever you go. Every place is held by a garrison (10 to 60 men) next to Ranulf's few best fighters, and it is yours when both are beaten.
+
+- **Your army grows.** Each place you free sends men, and at a fire you hire five at a time. Half of the fallen come back wounded after a rest. The most is 110. Falling yourself costs about a fifth of the men who were with you.
+- **Commanding** is the same as on the battlefield: `1` to `6`, `Z` for one company, `C` for the view from above, `T` to say it. Companies that charge come back to you when nobody is left close by.
+- **On the map (`M`)** you choose where each company goes: with you, or on guard at a place that is yours. Said aloud it works too: "archers, guard the camp".
+- **Ranulf strikes back.** Once a place is yours, armies leave the castle now and then to take one back. A horn warns you, and compass and map show where they are. A place without defenders falls after about ten seconds; one with a company on guard usually holds. The men he sends out are missing at the castle.
+
+`src/sim/war.ts` is that war: `class War extends Host`, the same soldiers as in the army battles with roads, houses, a river and a gate in the way. Companies far from the captain sleep: they are one point on the road, and fights between them are settled by numbers. `node dist/ride.cjs 3 0.4` rides through it with a stand-in captain, and `PROF=1` lists what the slowest moments are made of.
+
 ## How the fighting works
 
 Every blow comes from one of four sides: above, right, left, or a thrust from below. A guard covers one side at a time, and it takes a moment to move. So a fight is about finding the open side, making him guard the wrong one (a feint), or being faster than he can answer (combos, and the riposte after a parry). Where a blow lands matters: helmets turn cuts to the head, mail turns cuts to the side, a thrust gets through both.
