@@ -1,13 +1,13 @@
 // How to play: everything that can be done in the game, by topic, with its key. Keys stand in [brackets]; `t` is the same thing on a phone.
-// tools/manual.ts reads this file and presses every key it names, so what is written here has to be true.
+// What is written here has to be true: tools/manual.ts holds its numbers and rules against the game.
 import { COMBOS } from '../sim/core';
 
-export interface Entry { /** What it is called. */ n: string; /** How it is done, with keys; and on a phone, where that is different. */ k: string; t?: string; /** What it does, and when it helps. */ x: string; /** A move in the animation room that shows it, and the weapon for it. */ see?: string; arm?: string; /** A lesson with Hob that teaches it. */ try?: string; /** Other words people might look for. */ w?: string; /** A mode to begin. */ go?: string }
+export interface Entry { /** What it is called. */ n: string; /** How it is done, with keys; and on a phone, where that is different. */ k: string; t?: string; /** What it does, and when it helps; and on a phone, where that is different. */ x: string; tx?: string; /** Makes no sense on a phone. */ desk?: boolean; /** A move in the animation room that shows it, and the weapon for it. */ see?: string; arm?: string; /** A lesson with Hob that teaches it. */ try?: string; /** Other words people might look for. */ w?: string; /** A mode to begin. */ go?: string }
 export interface Topic { id: string; name: string; intro: string; list: Entry[] }
 const ARROW = ['↑', '→', '←', '↓'], SAY = ['above', 'right', 'left', 'thrust'];
 export const TOPICS: Topic[] = [
   { id: 'start', name: 'Where to begin', intro: 'You are a captain. You fight with your own hands, and your soldiers fight beside you. If you are new, take these in order.', list: [
-    { n: 'Learn to fight', k: '', x: 'Hob shows you one thing at a time and waits until you have done it. N skips a lesson.', go: 'spar', w: 'tutorial practice training lesson beginner' },
+    { n: 'Learn to fight', k: '', x: 'Hob shows you one thing at a time and waits until you have done it. [N] skips a lesson.', tx: 'Hob shows you one thing at a time and waits until you have done it. [Next] skips a lesson.', go: 'spar', w: 'tutorial practice training lesson beginner' },
     { n: 'Duel', k: '', x: 'One enemy at a time. There are five, each better than the last.', go: 'duel', w: 'one against one 1v1' },
     { n: 'Battle at the ford', k: '', x: 'You and a small band against Ranulf’s men, for one river crossing. A short battle.', go: 'ford', w: 'small battle' },
     { n: 'Win back the valley', k: '', x: 'The main game. Free six places, let your army grow, and take the castle at the end. It saves by itself.', go: 'valley', w: 'campaign story main game' },
@@ -37,8 +37,8 @@ export const TOPICS: Topic[] = [
     { n: 'Step aside', k: '[Space] with a direction', t: '[Dodge]', x: 'A blow that misses you leaves him off balance. Without a direction you step back.', see: 'dodgeL', w: 'dodge evade' },
     { n: 'Three blows in a row', k: 'Two blows, then the side the gold arc shows', t: 'Two blows, then the side the gold arc shows', x: 'The third is a finisher and cannot be blocked. All eight are under Special attacks.', try: 'combo', w: 'combo finisher' },
     { n: 'Breath', k: 'The yellow bar', t: 'The yellow bar', x: 'Every blow and every block takes some. It comes back when you do nothing for a moment. Empty means slow.', w: 'stamina energy bar tired' },
-    { n: 'Fury', k: '[R] when the orange bar is full', t: '[Fury]', x: 'You spin and cut everyone around you. For eight seconds you hit harder and faster. R again: one more spin, for some of that time.', see: 'whirl', try: 'fury', w: 'rage special ultimate whirl spin' },
-    { n: 'Without a mouse', k: '[Arrow keys] choose the side, [J] strikes, [K] blocks', x: 'For keyboards only.', w: 'keyboard only laptop trackpad' },
+    { n: 'Fury', k: '[R] when the orange bar is full', t: '[Fury]', x: 'You spin and cut everyone around you. For eight seconds you hit harder and faster. [R] again: one more spin, for some of that time.', tx: 'You spin and cut everyone around you. For eight seconds you hit harder and faster. Press it again: one more spin, for some of that time.', see: 'whirl', try: 'fury', w: 'rage special ultimate whirl spin' },
+    { n: 'Without a mouse', k: '[Arrow keys] choose the side, [J] strikes, [K] blocks', x: 'For keyboards only.', desk: true, w: 'keyboard only laptop trackpad' },
   ] },
   { id: 'special', name: 'Special attacks', intro: 'These come from what you are doing when you strike.', list: [
     { n: 'Leap', k: 'Run with [Shift], then [Left click]', t: 'Run, then [Strike]', x: 'You land on him with a blow from above. Good when he backs away.', see: 'leap', try: 'leap', w: 'jump attack' },
@@ -53,7 +53,7 @@ export const TOPICS: Topic[] = [
   { id: 'arms', name: 'Weapons, bow and wounds', intro: 'You carry a sword and shield, a longsword, a spear and shield, a poleaxe and a longbow.', list: [
     { n: 'Change weapon', k: '[X]', t: 'The button with the weapon’s name', x: 'It takes half a second, and you are open for as long.', w: 'switch weapon sword spear axe bow' },
     { n: 'Which weapon for what', k: 'Sword: quick, with a shield. Longsword: cuts deep. Spear: keeps them away. Poleaxe: breaks shields and armour. Bow: from afar', t: 'Sword: quick, with a shield. Longsword: cuts deep. Spear: keeps them away. Poleaxe: breaks shields and armour. Bow: from afar', x: 'Spears and thrusts do not cut limbs off. The others do.', w: 'best weapon choose' },
-    { n: 'Shoot the bow', k: '[X] until you hold it. Hold [Left click], let go', t: 'Hold [Draw], let go', x: 'The ring in the middle closes as you draw. Closed means full strength. [Right click] lets the string down.', see: 'bow1', arm: 'bow', try: 'bow', w: 'archery arrow aim shoot' },
+    { n: 'Shoot the bow', k: '[X] until you hold it. Hold [Left click], let go', t: 'Hold [Draw], let go', x: 'The ring in the middle closes as you draw. Closed means full strength. [Right click] lets the string down.', tx: 'The ring in the middle closes as you draw. Closed means full strength.', see: 'bow1', arm: 'bow', try: 'bow', w: 'archery arrow aim shoot' },
     { n: 'Where to aim', k: 'Head, belly or legs', t: 'Drag to aim', x: 'Shields stop arrows. Aim high and he lifts his shield, which opens his belly. The shins are never covered.', see: 'bowH', arm: 'bow', w: 'headshot shield arrow' },
     { n: 'Throw your weapon', k: '[G]', t: '[Throw]', x: 'A spear goes furthest and stays in him. Then you draw your next weapon. The bow cannot be thrown.', see: 'd:hurl', arm: 'spear', try: 'throw', w: 'throw spear axe sword' },
     { n: 'Pick a weapon up', k: '[E] beside it', t: 'Tap the words on the screen', x: 'Your own, or one a dead man dropped. A sword or spear from the ground comes with a fresh shield.', see: 'd:take', try: 'throw', w: 'loot take shield new' },
@@ -92,11 +92,11 @@ export const TOPICS: Topic[] = [
     { n: 'If you fall', k: '', x: 'You wake at your last fire. You keep the places, and lose some silver and about a fifth of the soldiers who were with you.', w: 'die death lose' },
   ] },
   { id: 'army', name: 'Leading an army', intro: 'Your soldiers fight in four companies. An order goes to all of them, unless you have chosen one.', list: [
-    { n: 'See the field from above', k: '[C]', t: '[See the field]', x: 'Time almost stops. [C] again brings you back. [W] [A] [S] [D] move the view, the wheel goes nearer.', w: 'top down view strategy command' },
-    { n: 'Send a company somewhere', k: '[C], click the company, click the ground', t: '[See the field], tap the company, tap the ground', x: 'Or click its card at the left. [Shift] and click chooses more than one.', w: 'move troops select' },
+    { n: 'See the field from above', k: '[C]', t: '[See the field]', x: 'Time almost stops. [C] again brings you back. [W] [A] [S] [D] move the view, the wheel goes nearer.', tx: 'Time almost stops. Drag the ground to move the view. [Back to the fight] brings you back.', w: 'top down view strategy command' },
+    { n: 'Send a company somewhere', k: '[C], click the company, click the ground', t: '[See the field], tap the company, tap the ground', x: 'Or click its card at the left. [Shift] and click chooses more than one.', tx: 'Or tap its card at the left. Tap more cards to choose more companies.', w: 'move troops select' },
     { n: 'Send it at an enemy', k: '[C], click the company, click the enemy', t: 'Tap the company, tap the enemy', x: 'It charges exactly that company.', w: 'attack target' },
     { n: 'Draw the line they stand in', k: '[C], choose, then drag over the ground', t: 'Choose, then drag', x: 'As long as the line you draw. They face the enemy.', w: 'formation width line' },
-    { n: 'Choose one company', k: '[Z]', t: 'Tap its card', x: 'Press it again for the next one, and then for all of them.', w: 'select group' },
+    { n: 'Choose one company', k: '[Z]', t: 'Tap its card', x: 'Press it again for the next one, and then for all of them.', tx: 'Orders go to it alone. Tap it again, and they go to everyone.', w: 'select group' },
     { n: 'Follow me', k: '[1]', t: '[Follow me]', x: 'They march behind you, and form up when enemies are near.' },
     { n: 'Hold', k: '[2]', t: '[Hold]', x: 'They stand where they are and face the enemy.' },
     { n: 'Charge', k: '[3]', t: '[Charge]', x: 'Best against men who are tired, already fighting, or turned the other way. Running far makes them tired.' },
@@ -128,7 +128,7 @@ export const TOPICS: Topic[] = [
   ] },
   { id: 'help', name: 'If something is wrong', intro: 'The settings are on the first screen, and on the page you get when you stop the game.', list: [
     { n: 'It is slow or jerky', k: 'Menu, Picture, Fast', t: 'Menu, Picture, Fast', x: 'Then open the page again. In army battles a smaller army helps too.', w: 'lag fps performance slow freeze' },
-    { n: 'The mouse does not look around', k: 'Click the picture', x: 'The browser gives the mouse back when you press Esc.', w: 'mouse stuck cursor pointer' },
+    { n: 'The mouse does not look around', k: 'Click the picture', x: 'The browser gives the mouse back when you press Esc.', desk: true, w: 'mouse stuck cursor pointer' },
     { n: 'The fights are too fast', k: 'Menu, Fight speed', t: 'Menu, Fight speed', x: 'It makes everything slower or quicker, for them and for you.', w: 'difficulty easy hard speed' },
     { n: 'It shakes too much', k: 'Menu, Impact', t: 'Menu, Impact', x: 'How long a hit pauses, and how much the picture shakes.', w: 'motion sickness shake' },
     { n: 'It is too hard', k: '', x: 'Block more than you strike, and wait for the white flash. In the valley, rest often and buy better mail first.', w: 'difficulty die lose tips' },
@@ -163,7 +163,7 @@ export class Book {
   /** A button that leaves the fight asks once more. */
   private arm(b: HTMLElement, f: () => void) { const t = b.textContent!; b.onclick = () => { if (this.h.fighting() && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Leave this fight?'; setTimeout(() => { delete b.dataset.sure; b.textContent = t; }, 3500); return; } this.open = false; $('book').hidden = true; f(); }; }
   private list(P: HTMLElement, L: Entry[], from?: string[]) {
-    L.forEach((e, i) => { const r = el('div', 'entry'), k = this.h.touch && e.t ? e.t : e.k, left = el('div', 'how'), right = el('div'); left.append(...caps(k)); right.append(el('h3', '', e.n), el('p')); right.lastElementChild!.append(...caps(e.x)); if (from) right.append(el('small', '', from[i]));
+    L.forEach((e, i) => { if (e.desk && this.h.touch) return; const r = el('div', 'entry'), k = this.h.touch && e.t ? e.t : e.k, left = el('div', 'how'), right = el('div'); left.append(...caps(k)); right.append(el('h3', '', e.n), el('p')); right.lastElementChild!.append(...caps(this.h.touch && e.tx ? e.tx : e.x)); if (from) right.append(el('small', '', from[i]));
       const row = el('div', 'acts'); if (e.go) { const b = el('button', 'go', e.go === 'guides' ? 'Show them again' : 'Begin'); if (e.go === 'guides') b.onclick = () => { this.h.start('guides'); b.textContent = 'You will see them again'; }; else this.arm(b, () => this.h.start(e.go!)); row.append(b); } if (e.see) { const b = el('button', '', 'Show me'); this.arm(b, () => this.h.watch(e.see!, e.arm)); row.append(b); } if (e.try) { const b = el('button', '', 'Practise it'); this.arm(b, () => this.h.practise(e.try!)); row.append(b); } if (row.children.length) right.append(row); if (k) r.append(left); else r.classList.add('plain'); r.append(right); P.append(r); });
   }
 }

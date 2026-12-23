@@ -100,6 +100,14 @@ A tab in the game: one to eight opponents, with everything they do and think lai
 
 The recorder sits inside `duel()` in `brain.ts` and never draws a random number, so a fight is the same with or without it. `node dist/mind.cjs` checks that, and compares the chances shown with what he then did. The page is `src/client/ring.ts`.
 
+## How to play
+
+The game has its own manual: `F1`, `?`, or **How to play** on the menu and in the pause screen (the `?` button on a phone). It opens at the topic that fits what is going on, the fight waits meanwhile, and it can be searched in plain words. **Show me** plays the move in the animation room, **Practise it** starts that lesson with Hob.
+
+- `src/client/book.ts` is the text: every topic, key and phone control. What is written there has to be true: `node dist/manual.cjs` holds its numbers and rules against the game itself.
+- Practice has 18 lessons, each of which can be started alone (`LESSONS` in `main.ts`).
+- `src/client/guide.ts` leads through the first valley, army battle and siege one step at a time. `N` skips a step.
+
 ## The animation room
 
 A tab in the game. Pick two men, a weapon and a move, and choose whether it lands, is blocked, parried or misses. Slow it down, step frame by frame, drag the timeline, turn the camera, show the skeleton and the blade's path, and switch each part of the rig on or off. It drives the same fight and the same bodies as the game.
@@ -115,6 +123,7 @@ npm run check        # type-check
 npm run train        # one minute of self-play, continues from assets/brain.json
 npm run arena        # whole battles without graphics, with a stand-in captain
 node dist/ride.cjs 3 0.25    # rides through the whole valley without graphics: won, falls, time, anyone stuck
+node dist/manual.cjs         # is every number and rule in the manual true?
 node dist/motion.cjs sword   # chest, wrist, feet and blade, in numbers, for one weapon
 node dist/measure.cjs # win rates of the trained brain
 ```
