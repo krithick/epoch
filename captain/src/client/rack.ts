@@ -1,10 +1,10 @@
 // The rack: every weapon the captain has, side by side, with what each is good for. Hold X, point at one, let go. The figures under it are measured (tools/power.ts), not guessed.
-import { RACK, WEAPONS, type Weapon } from '../sim/core';
+import { RACK, SHOOTS, WEAPONS, type Weapon } from '../sim/core';
 import measured from '../../assets/measured.json';
 import sheet from '../../assets/rack.webp';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, el = (t: string, c = '', x = '') => { const e = document.createElement(t); if (c) e.className = c; if (x) e.textContent = x; return e; };
-const M = measured as Record<string, { cloth: number; mail: number; plate: number; shield: number; down: number }>;
-const speed = (w: Weapon) => 1 / (w.wind + w.act + w.rec), most = (f: (w: Weapon) => number) => Math.max(...RACK.filter(k => k !== 'bow').map(k => f(WEAPONS[k])));
+const M = measured as Record<string, { cloth: number; mail: number; plate: number; shield: number; down: number; behind?: number }>;
+const speed = (w: Weapon) => 1 / (w.wind + w.act + w.rec), most = (f: (w: Weapon) => number) => Math.max(...RACK.filter(k => !SHOOTS(k)).map(k => f(WEAPONS[k])));
 const BARS: [string, (w: Weapon) => number][] = [['Power', w => w.dmg / most(w => w.dmg)], ['Speed', w => speed(w) / most(speed)], ['Reach', w => w.reach / most(w => w.reach)], ['Against armour', w => { const f = (w: Weapon) => w.dmg * (1 - 0.46 * (1 - w.pierce)); return f(w) / most(f); }], ['Against shields', w => w.wreck * (w.two ? 1.26 : 1) / most(w => w.wreck * (w.two ? 1.26 : 1))], ['Throws them down', w => Math.max(0.06, (w.heft + (w.two ? 0.2 : 0) - 0.7) / most(w => w.heft + (w.two ? 0.2 : 0) - 0.7))], ['Takes limbs', w => w.cut / most(w => w.cut)]];
 export interface RackHooks { touch: boolean; now(): string; has(k: string): boolean; pick(k: string): void; free(on: boolean): void; play(k: string, g?: number): void }
 export class Rack {
@@ -28,7 +28,7 @@ export class Rack {
   go(i: number, quiet = false) {
     if (i < 0 || i >= RACK.length || i === this.at && !quiet) return; this.at = i; if (!quiet) { this.moved = true; this.h.play('tick'); } const k = RACK[i], w = WEAPONS[k], c = WEAPONS[this.h.now()] || w; this.cards.forEach((b, n) => { b.setAttribute('aria-pressed', String(n === i)); b.classList.toggle('now', RACK[n] === this.h.now()); b.classList.toggle('gone', !this.h.has(RACK[n])); }); this.cards[i].scrollIntoView({ block: 'nearest' });
     $('rackN').textContent = w.name; $('rackS').textContent = this.h.has(k) ? w.say : 'You have thrown it away. Pick it up again.'; $('rackT').toggleAttribute('disabled', !this.h.has(k)); $('rackT').textContent = k === this.h.now() ? 'Keep it' : 'Take it';
-    const rows = $('rackB').children, bow = k === 'bow'; BARS.forEach(([, f], n) => { const [a, s] = rows[n].lastElementChild!.children as unknown as HTMLElement[]; a.style.width = `${Math.max(0, bow ? 0 : f(w)) * 100}%`; s.style.left = `${c.key === 'bow' ? 0 : f(c) * 100}%`; s.style.display = c === w || c.key === 'bow' ? 'none' : ''; }); $('rackB').style.visibility = bow ? 'hidden' : ''; $('rackL').style.visibility = bow || c === w || c.key === 'bow' ? 'hidden' : '';
-    const m = M[k]; $('rackM').textContent = bow || !m ? 'Arrows hit harder the further you draw. Aim for the head.' : `Blows to bring a man down: ${m.cloth} in cloth, ${m.mail} in mail, ${m.plate} in plate. To break his shield: ${m.shield}.`;
+    const rows = $('rackB').children, bow = SHOOTS(k), was = SHOOTS(c.key); BARS.forEach(([, f], n) => { const [a, s] = rows[n].lastElementChild!.children as unknown as HTMLElement[]; a.style.width = `${Math.max(0, bow ? 0 : f(w)) * 100}%`; s.style.left = `${was ? 0 : f(c) * 100}%`; s.style.display = c === w || was ? 'none' : ''; }); $('rackB').style.visibility = bow ? 'hidden' : ''; $('rackL').style.visibility = bow || c === w || was ? 'hidden' : '';
+    const m = M[k]; $('rackM').textContent = !m ? '' : k === 'bow' ? `Arrows to bring a man down, fully drawn: ${m.cloth} in cloth, ${m.mail} in mail, ${m.plate} in plate. Fewer in the head. Shields stop them.` : k === 'cross' ? `Bolts to bring a man down: ${m.cloth} in cloth, ${m.mail} in mail, ${m.plate} in plate. A shield does not stop them. Loading takes 2.3 seconds.` : `Blows to bring a man down: ${m.cloth} in cloth, ${m.mail} in mail, ${m.plate} in plate. To break his shield: ${m.shield}.${m.behind ? ` From behind, in mail: ${m.behind}.` : ''}`;
   }
 }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { World } from '../sim/core';
 import { floor } from '../sim/map';
-const Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), s = new THREE.Vector3(), q = new THREE.Quaternion(), LEN: Record<string, number> = { sword: 0.92, long: 1.08, spear: 1.55, axe: 1.16, knife: 0.3, falchion: 0.72, hatchet: 0.70, mace: 0.70, flail: 0.78, great: 1.42, hammer: 1.12, halberd: 1.52 }, SPIN: Record<string, number> = { axe: 13, sword: 15, long: 11, knife: 24, falchion: 15, hatchet: 17, mace: 15, flail: 12, great: 9, hammer: 11, halberd: 10 };
+const Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), s = new THREE.Vector3(), q = new THREE.Quaternion(), LEN: Record<string, number> = { sword: 0.92, long: 1.08, spear: 1.55, axe: 1.16, knife: 0.3, falchion: 0.72, hatchet: 0.70, mace: 0.70, flail: 0.78, great: 1.42, hammer: 1.12, halberd: 1.52, daggers: 0.33 }, SPIN: Record<string, number> = { axe: 13, sword: 15, long: 11, knife: 24, falchion: 15, hatchet: 17, mace: 15, flail: 12, great: 9, hammer: 11, halberd: 10 };
 export class Loose {
   private air = new Map<number, THREE.Object3D>(); private lie = new Map<number, THREE.Object3D>();
   constructor(private scene: THREE.Scene, private arms: Record<string, THREE.Object3D>) {}

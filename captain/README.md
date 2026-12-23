@@ -110,10 +110,12 @@ The game has its own manual: `F1`, `?`, or **How to play** on the menu and in th
 
 ## Weapons
 
-Twelve, all in `WEAPONS` in `src/sim/core.ts`: sword, falchion, battle axe, mace, flail, longsword, greatsword, spear, poleaxe, war hammer, halberd, longbow. Besides damage, speed and reach each has six qualities: `pierce` (how much of the armour does not help), `wreck` (against shields), `heft` (pushes, throws down, tires), `cut` (takes limbs; 0 is blunt), `wide` (how far a sweep carries on into others) and `wrap` (how much of a blow gets round a shield: the flail).
+Fourteen, all in `WEAPONS` in `src/sim/core.ts`: sword, falchion, battle axe, mace, flail, two daggers, longsword, greatsword, spear, poleaxe, war hammer, halberd, longbow, crossbow. Besides damage, speed and reach each has six qualities: `pierce` (how much of the armour does not help), `wreck` (against shields), `heft` (pushes, throws down, tires), `cut` (takes limbs; 0 is blunt), `wide` (how far a sweep carries on into others) and `wrap` (how much of a blow gets round a shield: the flail).
 
 - **The rack** (`src/client/rack.ts`): hold `X`, point at one, let go. A tap goes back to the weapon before. Its figures come from `assets/measured.json`, which `node dist/power.cjs 40 save` measures by striking men who stand still. Run it again after changing a number.
 - **Who carries what:** `outfit()` gives fighters of the sword and poleaxe kind a weapon that goes with their name. Levies and the simple soldiers of the armies keep to the plain ones.
+- **Two daggers** use both hands: poses have a second blade (`lb`, `le`, `lp` in `poses.ts`), and blows from the left are the right-hand ones turned over (`flip`). `back` makes them hit harder from behind, or on a man who is down or off his guard. `G` throws a small knife instead of the daggers.
+- **The crossbow** needs no drawing. Its bolts go through a shield (`pierced`) and ignore most armour. Loading (`span` in `deeds.ts`) takes 2.3 seconds, standing still, in two stages: the string first, then the bolt; what is done stays done. String and bolt are moved by `src/client/bolt.ts`. Some archers carry one.
 - **The flail's chain** is simulated (`src/client/chain.ts`). Models: `blender/arms.py` (`assets/arms.glb`), pictures on the rack: `blender/rack.py`.
 
 ## Surrender

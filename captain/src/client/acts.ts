@@ -1,6 +1,6 @@
 // Everything a body does besides swinging a weapon, set by hand pose by pose: throwing, bending for what lies on the ground, pulling an arrow out,
 // shouting, kicking, and the executions, where two men move as one. Times are seconds; what a key does not say stays as it was.
-import { type Bits, GUARD, type Kind, type Pose, curve, make } from './poses';
+import { AIMED, KICKED, type Bits, GUARD, type Kind, type Pose, curve, make } from './poses';
 type Key = [number, Bits];
 const DOWN = { b: [0.05, -0.55, 0.83], r: [-0.34, 0.98, 0.14] };
 /** Thrown: a spear from beside the ear, anything else from behind the head, end over end. The right foot steps through. */
@@ -74,7 +74,10 @@ export const PAIRS: Record<string, Pair> = {
   },
 };
 // something heavy and blunt falls the same way as the axe and the sword do, it only takes nothing off
-PAIRS.crush = PAIRS.split; PAIRS.club = PAIRS.judge;
+PAIRS.crush = PAIRS.split; PAIRS.club = PAIRS.judge; PAIRS.throat = PAIRS.arrow;
+// a crossbow, from as close as it gets: he looks along it, and that is all
+PAIRS.bolt = { a: [[0.26, { ...AIMED, b: [0.02, -0.10, 0.99] }], [0.60, { ...AIMED, b: [0.02, -0.12, 0.99] }], [0.67, { ...KICKED, b: [0.02, 0.06, 0.99] }], [0.90, { ...AIMED, b: [0.02, -0.05, 0.99] }]], v: [[0.24, { hip: [0, -0.10, -0.05], c: [-6, 0, 0], h: [-6, 0, 0], r: [-0.40, 1.24, 0.34], b: [-0.5, 0.6, 0.6], l: [0.38, 1.30, 0.36] }], [0.62, { c: [-8, 0, 0] }], [0.70, { hip: [0, -0.10, -0.20], c: [26, 8, 0], h: [22, 0, 6], r: [-0.30, 1.10, 0.36], l: [0.20, 1.14, 0.30] }], [1.05, { hip: [0.02, -0.16, -0.22], c: [20, 12, 10], h: [26, 6, 12] }]] };
+PAIRS.shot = { a: [[0.40, { ...AIMED, b: [0.02, -0.42, 0.90], c: [14, -40, 2] }], [0.78, { ...AIMED, b: [0.02, -0.44, 0.89], c: [14, -40, 2] }], [0.85, { ...KICKED, b: [0.02, -0.30, 0.95] }], [1.20, { ...AIMED, b: [0.02, -0.40, 0.91] }]], v: PAIRS.judge.v }; PAIRS.gut = PAIRS.through; PAIRS.slit = PAIRS.stab;
 const made = new Map<string, { T: number[]; K: Pose[] }>();
 /** Turn a list of keys into poses for a man with this kind of weapon; the last one is his guard again. */
 function build(id: string, k: Kind, keys: Key[], end: number, back = true) { const n = id + k; let q = made.get(n); if (!q) { const T = [0], K: Pose[] = [GUARD[k]]; let p = GUARD[k]; for (const [t, b] of keys) { p = make(p, b); T.push(t); K.push(p); } if (back && end > T[T.length - 1] + 0.05) { T.push(end); K.push(GUARD[k]); } made.set(n, (q = { T, K })); } return q; }

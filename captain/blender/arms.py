@@ -1,4 +1,4 @@
-# Seven more weapons for the rack: falchion, battle axe, mace, flail, greatsword, war hammer, halberd. The hand is at the origin, the point is up (+z), the edge faces -y.
+# More weapons for the rack: falchion, battle axe, mace, flail, greatsword, war hammer, halberd, dagger, crossbow. The hand is at the origin, the point is up (+z), the edge faces -y.
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 from props import blade, baked, only, BRASS, WOOD
@@ -62,9 +62,25 @@ def hammer():
 def halberd():
     ed = lambda y, z: min(1, max(0, (y + .235) / .085)); h = slab('axe', crescent(-.014, -.235, .905, 1.250, 1.015, 1.165), .024, ed)
     return [haft(-.62, 1.06), paint(h, STEEL()), paint(box('sock', (0, 0, 1.09), (.046, .050, .20), bevel=.007), STEEL()), paint(box('lang', (0, 0, .90), (.044, .013, .34), bevel=.003), STEEL()), paint(slab('hook', [(.018, 1.130), (.070, 1.135), (.128, 1.105), (.160, 1.050), (.118, 1.072), (.070, 1.078), (.018, 1.070)], .016, lambda y, z: max(.15, 1 - y / .18)), STEEL()), paint(blade('top', 1.17, 1.50, .0165, .0075, .0095, .06), STEEL())]
+def dagger():
+    """one of a pair: a stiff narrow blade, two round plates, and nothing to spare"""
+    return [paint(blade('b', .062, .315, .0145, .0065, .0070, .030), STEEL()), paint(loft('up', [((0, 0, .052), .026, .026), ((0, 0, .057), .029, .029), ((0, 0, .062), .024, .024)], 14), STEEL()), grip(-.052, .052, .0150), paint(loft('down', [((0, 0, -.068), .022, .022), ((0, 0, -.060), .027, .027), ((0, 0, -.053), .022, .022)], 14), STEEL())]
+def cross():
+    """the hand at the trigger, the nose up (+z), the top of the stock facing -y; string and bolt are added by the game"""
+    st = loft('stock', [((0, .030, -.345), .017, .030), ((0, .026, -.330), .021, .036), ((0, .014, -.20), .019, .031), ((0, .006, -.06), .019, .026), ((0, .006, .06), .021, .026), ((0, .004, .20), .022, .025), ((0, .002, .36), .020, .024), ((0, .002, .425), .017, .020)], 12)
+    p = [paint(st, WOOD()), paint(box('rail', (0, -.0225, .21), (.016, .006, .36), bevel=.002), LEATHER()), paint(loft('nut', [((-.013, -.018, .072), .017, .017), ((.013, -.018, .072), .017, .017)], 14), BRASS())]
+    limb = []
+    for k in range(17): u = k / 8 - 1; limb.append(((u * .345, -.012, .388 - .105 * abs(u) ** 1.8), .0105 - .0035 * abs(u), .0190 - .0070 * abs(u)))
+    p.append(paint(loft('prod', limb, 10), STEEL())); p.append(paint(box('bind', (0, 0, .382), (.052, .058, .040), bevel=.008), LEATHER()))
+    ring = [((.046 * math.cos(a), .0, .470 + .058 * math.sin(a)), .0062, .0062) for a in [math.radians(-62 + d) for d in range(0, 305, 20)]]; p.append(paint(loft('stirrup', ring, 8), STEEL()))
+    p.append(paint(loft('lever', [((0, .030, .035), .0055, .0055), ((0, .052, -.02), .0055, .0055), ((0, .056, -.10), .0050, .0050), ((0, .062, -.17), .0045, .0045)], 8), STEEL())); return p
+def bolt():
+    p = [paint(loft('s', [((0, 0, -.16), .0060, .0060), ((0, 0, .13), .0060, .0060)], 8), WOOD()), paint(blade('h', .13, .185, .0110, .0085, .0075, .022), STEEL())]
+    for k in range(2): a = k * math.pi; f = mesh('f', [(math.cos(a) * .005, 0, -.155), (math.cos(a) * .022, 0, -.145), (math.cos(a) * .020, 0, -.075), (math.cos(a) * .005, 0, -.055)], [(0, 1, 2, 3)]); solid(f, .0015, 0); p.append(paint(f, mat('vane', (.40, .30, .18), .9, 0, 'leather')))
+    return p
 if __name__ == '__main__':
     clear(); props.MUD[0] = .0; done = []
-    for n, f, z in (('falchion', falchion, 256), ('hatchet', hatchet, 256), ('mace', mace, 256), ('flail', flail, 128), ('flailball', flailball, 128), ('link', link, 32), ('great', great, 256), ('hammer', hammer, 256), ('halberd', halberd, 256)):
+    for n, f, z in (('falchion', falchion, 256), ('hatchet', hatchet, 256), ('mace', mace, 256), ('flail', flail, 128), ('flailball', flailball, 128), ('link', link, 32), ('great', great, 256), ('hammer', hammer, 256), ('halberd', halberd, 256), ('dagger', dagger, 128), ('cross', cross, 256), ('bolt', bolt, 64)):
         if os.environ.get('ONLY') and n not in os.environ['ONLY'].split(): continue
         ps = f(); done.append(only(ps, lambda: baked(n, ps, z)))
     for q in done: q.hide_set(False); q.hide_render = False; select(q); bpy.ops.object.shade_smooth()
