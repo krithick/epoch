@@ -23,7 +23,7 @@ export const CLIMB_TIME = CLIMB + OVER;
 export const AT_LEVER = LEVER;
 export class Siege {
   ladders: Ladder[] = []; stones: Stone[] = []; private nextStone = 1; ram = { ...RAM_AT, yaw: 0, s: 0, state: 'idle' as 'idle' | 'rolling' | 'gate' | 'through' | 'done', co: null as Company | null, crew: [] as (Soldier | null)[], n: 0, /** Where the log is in its swing: 0 to 1, struck at 1. */ sw: 0, moving: 0, hits: 0, roof: 0 };
-  max: number; /** Broken or opened: 0 shut, 1 swung open, 2 in pieces. */ opened: 0 | 1 | 2 = 0; private lever = 0; private slow = 0; private manned = false; private told = new Set<string>(); private aloft = 0; private turnT = 0; begun = false;
+  max: number; /** Broken or opened: 0 shut, 1 swung open, 2 in pieces. */ opened: 0 | 1 | 2 = 0; private lever = 0; private slow = 0; private manned = false; private told = new Set<string>(); private aloft = 0; private turnT = 0; private lastT = 0; begun = false;
   constructor(public war: War) {
     const s = war.s; this.max = 190 + 30 * s.round; s.gate ??= this.max; for (let i = 0; i < 6; i++) this.ladders.push({ id: i, side: 0, lx: 0, x: STACK.x + (i % 3) * 0.75, z: STACK.z - Math.floor(i / 3) * 0.3, yaw: 0, state: 'stack', t: 0, co: null, path: [], push: 0, last: 9 }); this.ram.crew = SEATS.map(() => null); RAM.on = false; if (s.breach) { this.opened = 2; this.ram.state = 'done'; }
     if (this.ready) this.park();
@@ -144,7 +144,9 @@ export class Siege {
     for (const c of live) {
       if (c.spots) { // on the wall: swords crowd round the tops of the ladders
         if (c.kind === 'sword') { let n = [0, 0]; for (const m of c.men) { if (!m.up) continue; const p: P | undefined = c.spots.get(m.id); if (!p) continue; const s = p.x < GATE.x ? 0 : 1, L = ups[s]; if (L.length) { const l = L[n[s] % L.length], k = Math.floor(n[s] / L.length); p.x = clamp(l.lx + [0, 0.95, -0.95, 1.9, -1.9, 0.5, -0.5][k % 7], WALK.sides[s].x0 + 0.6, WALK.sides[s].x1 - 0.6); p.z = k < 3 ? 98.0 : 99.3; } n[s]++; } }
-        if (this.opened && !aloft[0] && !aloft[1] && yard + 1 > 0 && c.kind === 'sword') { c.spots = null; W.give(c, 'charge'); } continue; }
+        if (this.opened && !aloft[0] && !aloft[1] && yard + 1 > 0 && c.kind === 'sword') { c.spots = null; W.give(c, 'charge'); }
+        // archers do not sit up there for ever when the rest are beaten: they come down and fight
+        if (c.kind === 'bow' && this.opened && yard > 0) { if (live.some(k => k.kind !== 'bow')) this.lastT = W.t; else if (W.t - this.lastT > 6) { c.spots = null; W.give(c, 'charge'); this.once('down', 'Their archers are coming down from the wall!'); } } continue; }
       if (c.order === 'charge') { if (!c.prey || !c.prey.fit) W.give(c, 'charge'); continue; }
       if (c.kind === 'axe') { const s = aloft[0] >= aloft[1] ? 0 : 1; if (aloft[s] > 1 && this.shut) { const q = WALK.sides[s]; c.spots = new Map(); c.men.forEach((m, i) => c.spots!.set(m.id, { x: clamp((q.s0 + q.s1) / 2 + ((i % 5) - 2) * 1.0, q.x0 + 0.6, q.x1 - 0.6), z: 98.1 + (i % 2) * 1.2 })); this.once('axes', 'Their axes are running up to the wall!'); continue; } if (yard > 1 || this.opened) W.give(c, 'charge'); }
       if (c.kind === 'spear') { if (this.opened) { if (!this.turnT) this.turnT = W.t; if (W.t - this.turnT > 9 || c.engaged > 0.3) W.give(c, 'charge'); } else if (yard > 3) W.give(c, 'charge'); else if (c.order !== 'wall') W.give(c, 'wall', undefined, Math.PI); }

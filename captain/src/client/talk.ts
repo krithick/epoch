@@ -34,7 +34,7 @@ export function understand(text: string, b: Battle): Plan {
   }
   if (!out.list.length && out.help === undefined) out.sure = false; if (/\?|\b(how|why|what|who|where|sorry|thank|please|careful|brave|good|well|think|afraid|ready)\b/.test(t)) out.sure = false; return out;
 }
-const role = (f: Fighter) => f.archer ? 'archer' : f.kind === 'axe' ? 'poleaxe man' : f.kind === 'spear' ? 'spear' : 'sword and shield';
+const role = (f: Fighter) => f.archer ? 'archer' : f.w.name.toLowerCase();
 function picture(b: Battle) {
   const c = b.cap, dir = (f: Fighter) => { const d = Math.hypot(f.x - c.x, f.z - c.z), a = Math.atan2(f.x - c.x, f.z - c.z) - c.yaw, s = Math.atan2(Math.sin(a), Math.cos(a)); return `${Math.round(d)} m ${Math.abs(s) < 0.7 ? 'ahead' : Math.abs(s) > 2.4 ? 'behind' : s > 0 ? 'to the left' : 'to the right'}`; };
   const men = b.world.fighters.filter(f => f.side === 0 && f !== c && f.phase !== 'dead'), foe = b.world.fighters.filter(f => f.side === 1 && f.up);

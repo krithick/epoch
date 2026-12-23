@@ -111,8 +111,8 @@ export class War extends Host {
   private trudge(c: Company, dt: number) { if (!c.to) return; const n = this.lead1(c); if (!n) return; const dx = n.x - c.x, dz = n.z - c.z, d = Math.hypot(dx, dz) || 1, v = Math.min(d, 1.75 * dt); c.x += dx / d * v; c.z += dz / d * v; c.face = Math.atan2(dx, dz); this.crumb(c); if (c.path.length <= 1 && hyp(c, c.to) < 0.5) { c.face = c.to.face; c.to = null; c.order = 'hold'; } }
   /** Round the corner of a house, back onto the road, through the gate. */
   protected steer(m: Soldier) {
-    m.way = null; const c = m.co, map = this.w.map; if (c.broken) return; let p: P; if (m.foe) { if (hyp(m, m.foe) < 2.7) return; p = m.foe; } else if (c.order === 'charge') { if (!c.prey) return; p = c.prey.middle(); } else { const q = this.place(c, m); p = map.open(q.x, q.z) ? { x: q.x, z: q.z } : map.nearest(q.x, q.z); if (p.x !== q.x || p.z !== q.z) m.way = p; }
-    if (hyp(p, m) < 1.5 || map.clear(m.x, m.z, p.x, p.z)) return;
+    m.way = null; const c = m.co, map = this.w.map; if (c.broken) return; let p: P; if (m.foe) { if (this.apart(m, m.foe) < 2.7) return; p = m.foe; } else if (c.order === 'charge') { if (!c.prey) return; p = c.prey.middle(); } else { const q = this.place(c, m); p = map.open(q.x, q.z) ? { x: q.x, z: q.z } : map.nearest(q.x, q.z); if (p.x !== q.x || p.z !== q.z) m.way = p; }
+    if (this.apart(p, m) < 1.5 || map.clear(m.x, m.z, p.x, p.z)) return;
     if (c.column) { const T = c.order === 'follow' ? this.road : c.trail, i0 = Math.floor((c.off + Math.floor(m.slot / COL) * 1.45) / GAP); for (let i = i0; i < T.length; i += 3) if (map.clear(m.x, m.z, T[i].x, T[i].z)) { m.way = T[i]; return; } }
     if (this.t - c.routeT > 0.7 && this.budget > 0) { this.budget--; c.routeT = this.t; const a = c.middle(), q = map.nearest(p.x, p.z), o = map.nearest(a.x, a.z); c.route = [o, ...map.path(o.x, o.z, q.x, q.z)]; }
     for (let i = c.route.length - 1; i >= 0; i--) if (hyp(c.route[i], m) > 0.8 && map.clear(m.x, m.z, c.route[i].x, c.route[i].z)) { m.way = c.route[i]; return; } if (this.budget > 0) { this.budget--; const q = map.nearest(p.x, p.z); m.way = map.path(m.x, m.z, q.x, q.z)[0] || null; }

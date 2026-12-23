@@ -1,7 +1,7 @@
 // The valley as a game: a place at a time to win back, bands that hold them, patrols on the roads, what each victory gives you,
 // fires to rest at, silver for the smith, and a castle whose gate opens once enough of the valley is free.
 import type { Battle } from './battle';
-import { Fighter } from './core';
+import { Fighter, outfit } from './core';
 import { within, SITES } from './map';
 import { Ground, Squad } from './squad';
 import type { Kind } from './host';
@@ -50,7 +50,7 @@ export class Valley {
   fit(c: Fighter) { const u = this.s.up, old = c.maxHp; c.maxHp = 145 + 14 * u.mail; c.hp = Math.min(c.maxHp, c.hp + Math.max(0, c.maxHp - old)); c.might = 1 + 0.09 * u.edge; c.wind = 1 + 0.14 * u.wind; c.heat = 1 + 0.18 * u.rage; for (const f of this.b.world.fighters) if (f.side === 0 && f !== c && !(f as any).hosted) this.arm(f); if (this.war) this.war.arms = [1 + 0.07 * u.men, 1 + 0.08 * this.s.round]; }
   private arm(f: Fighter) { const k = 1 + 0.10 * this.s.up.men, r = f.hp / f.maxHp; f.might = k; f.maxHp = this.b.base(f.kind) * k * 1.12; f.hp = f.maxHp * r; }
   /** One more of ours, behind the captain. */
-  join(m: Man, i = 0, x?: number, z?: number) { const c = this.b.cap, p = this.b.map.nearest(x ?? c.x + (i % 2 ? 1 : -1) * (1.6 + (i >> 1) * 1.1), z ?? c.z - 1.4 - (i >> 1) * 0.5), f = this.b.make(0, m.kind, m.name, p.x, p.z); f.order = { do: 'follow', t: 0 }; f.yaw = c.yaw; this.arm(f); f.hp = f.maxHp; return f; }
+  join(m: Man, i = 0, x?: number, z?: number) { const c = this.b.cap, p = this.b.map.nearest(x ?? c.x + (i % 2 ? 1 : -1) * (1.6 + (i >> 1) * 1.1), z ?? c.z - 1.4 - (i >> 1) * 0.5), f = outfit(this.b.make(0, m.kind, m.name, p.x, p.z)); f.order = { do: 'follow', t: 0 }; f.yaw = c.yaw; this.arm(f); f.hp = f.maxHp; return f; }
   /** Is there bread for one more? */
   get room() { return this.s.men.length < BAND; }
   recruit(kind: string, x?: number, z?: number): Man | null { if (this.s.men.length >= BAND) { this.pay(HIRE / 2, null); return null; } const used = new Set(this.b.world.fighters.map(f => f.name).concat(this.s.men.map(m => m.name))), m = { name: this.b.name(used), kind }; this.s.men.push(m); if (this.s.men.length > RIDE) { this.b.world.ev('recruit', this.b.cap, { name: m.name, waits: true }); return m; } const f = this.join(m, this.s.men.length, x, z); this.b.world.ev('spawn', f); this.b.world.ev('recruit', f, { name: m.name }); return m; }
@@ -58,7 +58,7 @@ export class Valley {
   // ---------- bands ----------
   private wake(id: string, crew: Post[], land: Ground, beat: boolean) {
     const b = this.b, w = b.world, g = this.next++, q = new Squad(1, w, b.net), r = this.s.round; q.group = g; q.land = land; q.mercy = b.squads[1].mercy; q.maxTokens = r > 0 || this.s.free.length > 2 ? 3 : 2; q.lessons = b.squads[1].lessons.slice(); const n = beat ? crew : crew.filter(p => !p[3]).slice(0, id === 'keep' ? this.s.free.includes('tower') ? 4 : 5 : id === 'village' ? 2 : 3), used = new Set(w.fighters.map(f => f.name));
-    n.forEach(([kind, dx, dz, levy], i) => { const spot = beat ? [land.x + (i % 2) * 1.4, land.z - i] : [land.x + dx, land.z + dz], p = b.map.nearest(spot[0], spot[1]), f = b.make(1, kind, id === 'keep' && kind === 'leader' ? 'Ranulf' : b.name(used, 1), p.x, p.z); used.add(f.name); f.group = g; f.yaw = land.face; if (levy) { f.hp = f.maxHp = 52; f.react += 0.05; f.temp = 1.3; f.bold = 0.7; f.slowArm = 1.55; } else if (kind === 'leader' && id !== 'keep') { f.maxHp = f.hp = 125; } if (id === 'keep') f.maxHp = f.hp *= kind === 'leader' ? 1.5 : 1.08; f.maxHp = f.hp *= 1 + 0.12 * r; f.react -= 0.012 * r; if (i % 3 === 2) f.eager = true; f.might = (levy ? 1.28 : 1.52) + 0.11 * this.s.free.length; w.ev('spawn', f); });
+    n.forEach(([kind, dx, dz, levy], i) => { const spot = beat ? [land.x + (i % 2) * 1.4, land.z - i] : [land.x + dx, land.z + dz], p = b.map.nearest(spot[0], spot[1]), f = b.make(1, kind, id === 'keep' && kind === 'leader' ? 'Ranulf' : b.name(used, 1), p.x, p.z); used.add(f.name); f.group = g; f.yaw = land.face; if (levy) { f.hp = f.maxHp = 52; f.react += 0.05; f.temp = 1.3; f.bold = 0.7; f.slowArm = 1.55; } else if (kind === 'leader' && id !== 'keep') { f.maxHp = f.hp = 125; } if (id === 'keep') f.maxHp = f.hp *= kind === 'leader' ? 1.5 : 1.08; f.maxHp = f.hp *= 1 + 0.12 * r; f.react -= 0.012 * r; if (i % 3 === 2) f.eager = true; f.might = (levy ? 1.28 : 1.52) + 0.11 * this.s.free.length; outfit(f); w.ev('spawn', f); });
     this.bands.push({ id, squad: q, beat, from: w.time, quiet: 0, rout: 0 }); return q;
   }
   private sleep(k: Band) { const w = this.b.world; for (const f of w.fighters.filter(f => f.side === 1 && f.group === k.squad.group)) { f.phase = 'gone'; w.ev('despawn', f); } w.fighters = w.fighters.filter(f => !(f.side === 1 && f.group === k.squad.group)); this.bands = this.bands.filter(q => q !== k); }

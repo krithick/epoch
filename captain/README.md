@@ -108,6 +108,14 @@ The game has its own manual: `F1`, `?`, or **How to play** on the menu and in th
 - Practice has 18 lessons, each of which can be started alone (`LESSONS` in `main.ts`).
 - `src/client/guide.ts` leads through the first valley, army battle and siege one step at a time. `N` skips a step.
 
+## Weapons
+
+Twelve, all in `WEAPONS` in `src/sim/core.ts`: sword, falchion, battle axe, mace, flail, longsword, greatsword, spear, poleaxe, war hammer, halberd, longbow. Besides damage, speed and reach each has six qualities: `pierce` (how much of the armour does not help), `wreck` (against shields), `heft` (pushes, throws down, tires), `cut` (takes limbs; 0 is blunt), `wide` (how far a sweep carries on into others) and `wrap` (how much of a blow gets round a shield: the flail).
+
+- **The rack** (`src/client/rack.ts`): hold `X`, point at one, let go. A tap goes back to the weapon before. Its figures come from `assets/measured.json`, which `node dist/power.cjs 40 save` measures by striking men who stand still. Run it again after changing a number.
+- **Who carries what:** `outfit()` gives fighters of the sword and poleaxe kind a weapon that goes with their name. Levies and the simple soldiers of the armies keep to the plain ones.
+- **The flail's chain** is simulated (`src/client/chain.ts`). Models: `blender/arms.py` (`assets/arms.glb`), pictures on the rack: `blender/rack.py`.
+
 ## Surrender
 
 A beaten man may drop to his knees. `src/client/white.ts` puts a small white flag above each of them (fighters and the simple soldiers of the armies alike); it grows with the distance, so he can be found in a crowd, from far away and from above. Beside him, `E` takes him in and `F` kills him.
@@ -127,6 +135,7 @@ npm run check        # type-check
 npm run train        # one minute of self-play, continues from assets/brain.json
 npm run arena        # whole battles without graphics, with a stand-in captain
 node dist/ride.cjs 3 0.25    # rides through the whole valley without graphics: won, falls, time, anyone stuck
+node dist/power.cjs 40       # what each weapon really does: blows to kill, against cloth, mail, plate and shields
 node dist/manual.cjs         # is every number and rule in the manual true?
 node dist/motion.cjs sword   # chest, wrist, feet and blade, in numbers, for one weapon
 node dist/measure.cjs # win rates of the trained brain

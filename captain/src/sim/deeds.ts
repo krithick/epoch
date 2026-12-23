@@ -8,16 +8,19 @@ import { batter } from './shield';
 export interface Item { id: number; key: string; x: number; z: number; y: number; yaw: number; tilt: number; from: number }
 export type Doing = 'stone' | '' | 'take' | 'pluck' | 'bind' | 'cry' | 'dub' | 'stand';
 /** How weapons fly: metres a second, and what they do when they arrive. */
-export const FLY: Record<string, { v: number; dmg: number }> = { spear: { v: 22, dmg: 86 }, axe: { v: 14.5, dmg: 90 }, sword: { v: 15, dmg: 56 }, long: { v: 13.5, dmg: 66 }, knife: { v: 20, dmg: 42 } };
+export const FLY: Record<string, { v: number; dmg: number }> = { spear: { v: 22, dmg: 86 }, axe: { v: 14.5, dmg: 90 }, sword: { v: 15, dmg: 56 }, long: { v: 13.5, dmg: 66 }, knife: { v: 20, dmg: 42 }, falchion: { v: 15, dmg: 60 }, hatchet: { v: 17, dmg: 84 }, mace: { v: 16, dmg: 66 }, flail: { v: 14, dmg: 60 }, great: { v: 12, dmg: 78 }, hammer: { v: 12.5, dmg: 98 }, halberd: { v: 13, dmg: 88 } };
 /** The five ways to finish a man. How long each lasts, when the blow falls, what it takes off, and how far apart the two stand. */
 export interface Exec { name: string; dur: number; at: number; gap: number; part?: 'head' | 'waist'; /** What else is heard and seen on the way: when, and what. */ beats?: [number, 'cut' | 'bash' | 'kick'][] }
 export const EXECS: Record<string, Exec> = {
+  /** Something heavy and blunt, straight down. */ crush: { name: 'Crushed', dur: 1.55, at: 0.84, gap: 1.28, beats: [[0.26, 'bash']] }, club: { name: 'No mercy', dur: 2.25, at: 1.22, gap: 1.30 },
   through: { name: 'Run through', dur: 2.05, at: 0.42, gap: 1.02, beats: [[1.56, 'kick']] }, knees: { name: 'To his knees', dur: 1.85, at: 1.22, gap: 1.12, part: 'head', beats: [[0.38, 'cut']] }, split: { name: 'Split', dur: 1.55, at: 0.84, gap: 1.28, part: 'waist', beats: [[0.26, 'bash']] },
   bash: { name: 'Shield and sword', dur: 2.10, at: 1.52, gap: 0.98, beats: [[0.26, 'bash'], [0.60, 'bash']] }, arrow: { name: 'With an arrow', dur: 1.50, at: 0.62, gap: 0.82 },
   // for a man who has given himself up
   judge: { name: 'No mercy', dur: 2.25, at: 1.22, gap: 1.30, part: 'head' }, pierce: { name: 'No mercy', dur: 1.95, at: 0.86, gap: 1.42 }, stab: { name: 'No mercy', dur: 1.75, at: 0.80, gap: 0.86 },
 };
-const WAYS: Record<string, string[]> = { sword: ['through', 'knees', 'bash'], long: ['through', 'knees', 'split'], spear: ['through', 'bash'], axe: ['split', 'knees'], bow: ['arrow'], knife: ['arrow'] };
+const WAYS: Record<string, string[]> = { sword: ['through', 'knees', 'bash'], long: ['through', 'knees', 'split'], spear: ['through', 'bash'], axe: ['split', 'knees'], bow: ['arrow'], knife: ['arrow'], falchion: ['knees', 'bash'], hatchet: ['knees', 'bash'], mace: ['crush', 'bash'], flail: ['crush'], great: ['split', 'knees', 'through'], hammer: ['crush'], halberd: ['split', 'knees'] };
+/** Which way a man on his knees dies: by the point, by the edge, or by weight. */
+const mercyless = (f: Fighter) => f.w.key === 'bow' || f.w.key === 'knife' ? 'stab' : f.w.form === 'spear' ? 'pierce' : f.w.cut > 0 ? 'judge' : 'club', KNELT = ['judge', 'pierce', 'stab', 'club'];
 
 /** Somebody in reach who can be finished: badly hurt and off his guard, or knocked flat. */
 export function victim(w: World, f: Fighter): Fighter | null {
@@ -29,7 +32,7 @@ export function captive(w: World, f: Fighter, r = 2.5): Fighter | null { let b: 
 export const willing = (v: Fighter) => v.kind !== 'leader' && !v.lost.length;
 /** He changes sides: up from his knees, a new coat, a weapon in his hand. Whoever lets the men in (the band in the valley, the army) hears of it by the event. */
 export function turn(w: World, v: Fighter, now: number) {
-  v.coat ||= (v.side ? 'theirs_' : 'ours_') + (v.kind === 'spear' || v.kind === 'archer' ? 'light' : 'sword'); if (v.side && v.eager) v.coat = 'levy'; v.side = 0; v.group = -1; v.eager = false; v.fleeing = false; v.role = 'line'; v.token = false; v.target = v.help = -1; v.kx = v.kz = 0; v.path = []; v.maxHp = Math.max(v.maxHp, 80); v.hp = v.maxHp * 0.7; v.morale = 0.95; v.bold = Math.max(0.6, v.bold); v.style = null; v.w = WEAPONS[v.kind === 'archer' ? 'knife' : v.kind] || WEAPONS.sword; v.wood = 100; v.chips = []; v.darts = 0; v.stuck = ''; v.leak = 0; v.rescued = false; v.slowArm = Math.min(1.42, v.slowArm); v.order = { do: 'follow', t: now }; v.set('stagger', 1.25, now); v.arming = true; v.doing = 'stand'; v.deedDone = true; w.ev('turned', v, { name: v.name });
+  v.coat ||= (v.side ? 'theirs_' : 'ours_') + (v.kind === 'spear' || v.kind === 'archer' ? 'light' : 'sword'); if (v.side && v.eager) v.coat = 'levy'; v.side = 0; v.group = -1; v.eager = false; v.fleeing = false; v.role = 'line'; v.token = false; v.target = v.help = -1; v.kx = v.kz = 0; v.path = []; v.maxHp = Math.max(v.maxHp, 80); v.hp = v.maxHp * 0.7; v.morale = 0.95; v.bold = Math.max(0.6, v.bold); v.style = null; v.w = WEAPONS[v.own || (v.kind === 'archer' ? 'knife' : v.kind)] || WEAPONS.sword; v.wood = 100; v.chips = []; v.darts = 0; v.stuck = ''; v.leak = 0; v.rescued = false; v.slowArm = Math.min(1.42, v.slowArm); v.order = { do: 'follow', t: now }; v.set('stagger', 1.25, now); v.arming = true; v.doing = 'stand'; v.deedDone = true; w.ev('turned', v, { name: v.name });
 }
 /** The nearest weapon he could pick up. */
 export function within(w: World, f: Fighter, r = 1.75): Item | null { let b: Item | null = null, bd = r; for (const i of w.items) { const d = Math.hypot(i.x - f.x, i.z - f.z); if (d < bd && !(f.carry.includes(i.key) && f.w.key === i.key)) { bd = d; b = i; } } return b; }
@@ -39,7 +42,7 @@ export const drop = (w: World, key: string, x: number, z: number, y: number, yaw
 export function begin(w: World, f: Fighter, i: Intent, now: number): boolean {
   const cap = f === w.captain, busy = (d: Doing, dur: number) => { f.set('stagger', dur, now); f.arming = true; f.blocking = false; f.doing = d; f.deedDone = false; f.idleSt = 0; w.ev('doing', f, { what: d }); return true; };
   if (i.finish) { const v = victim(w, f); if (v) return execute(w, f, v, now); }
-  if (i.slay) { const v = captive(w, f); if (v) return execute(w, f, v, now, f.w.key === 'spear' ? 'pierce' : f.w.key === 'bow' || f.w.key === 'knife' ? 'stab' : 'judge'); }
+  if (i.slay) { const v = captive(w, f); if (v) return execute(w, f, v, now, mercyless(f)); }
   if (i.spare) { const v = captive(w, f); if (v && willing(v)) { f.mate = v.id; return busy('dub', 1.75); } }
   if (i.hurl && f.w.key !== 'bow' && f.st > 8) { f.hurl = f.w.key; w.start(f, 'shot', 0, now); return true; }
   if (i.take) { const it = within(w, f); if (it) { f.item = it.id; return busy('take', 0.62); } }
@@ -58,19 +61,19 @@ export function during(w: World, f: Fighter, now: number) {
 }
 /** Two men, one death. From here until the end neither has any say in it. */
 export function execute(w: World, f: Fighter, v: Fighter, now: number, way = '') {
-  const L = WAYS[f.w.key] || WAYS.sword, k = way || L[(f.execN++) % L.length], E = EXECS[k]; f.exec = k; v.exec = k; f.mate = v.id; v.mate = f.id; f.blocking = v.blocking = false; f.set('exec', E.dur, now); v.set('held', E.dur, now); f.deedDone = false; f.chain.length = 0; const had = v.w.shield && !['judge', 'pierce', 'stab'].includes(k); if (had) v.w = { ...v.w, shield: false }; w.ev('exec', f, { on: v.id, way: k, name: E.name, shield: had }); return true;
+  const L = WAYS[f.w.key] || WAYS.sword, k = way || L[(f.execN++) % L.length], E = EXECS[k]; f.exec = k; v.exec = k; f.mate = v.id; v.mate = f.id; f.blocking = v.blocking = false; f.set('exec', E.dur, now); v.set('held', E.dur, now); f.deedDone = false; f.chain.length = 0; const had = v.w.shield && !KNELT.includes(k); if (had) v.w = { ...v.w, shield: false }; w.ev('exec', f, { on: v.id, way: k, name: E.name, shield: had }); return true;
 }
 /** The two are drawn together, turned to face each other, and the blow falls when it must. */
 export function finishing(w: World, f: Fighter, dt: number, now: number) {
   const v = w.by(f.mate), E = EXECS[f.exec]; if (!v || v.phase !== 'held' && v.phase !== 'dead' || !E) { f.set('free', 0, now); return; }
-  const a = Math.atan2(v.x - f.x, v.z - f.z), k = 1 - Math.exp(-(f.exec === 'judge' || f.exec === 'pierce' || f.exec === 'stab' ? 7 : 14) * dt); f.yaw = ANGLE(f.yaw + ANGLE(a - f.yaw) * k); if (v.phase === 'held') { v.yaw = ANGLE(v.yaw + ANGLE(a + Math.PI - v.yaw) * k); const d = Math.hypot(v.x - f.x, v.z - f.z) || 0.01, e = (E.gap - d) * k; if (f.t < 0.5) { f.x -= Math.sin(a) * e * 0.6; f.z -= Math.cos(a) * e * 0.6; v.x += Math.sin(a) * e * 0.4; v.z += Math.cos(a) * e * 0.4; } }
+  const a = Math.atan2(v.x - f.x, v.z - f.z), k = 1 - Math.exp(-(KNELT.includes(f.exec) ? 7 : 14) * dt); f.yaw = ANGLE(f.yaw + ANGLE(a - f.yaw) * k); if (v.phase === 'held') { v.yaw = ANGLE(v.yaw + ANGLE(a + Math.PI - v.yaw) * k); const d = Math.hypot(v.x - f.x, v.z - f.z) || 0.01, e = (E.gap - d) * k; if (f.t < 0.5) { f.x -= Math.sin(a) * e * 0.6; f.z -= Math.cos(a) * e * 0.6; v.x += Math.sin(a) * e * 0.4; v.z += Math.cos(a) * e * 0.4; } }
   for (const [t, k] of E.beats || []) if (f.t >= t && f.t - dt < t) w.ev('execBeat', f, { on: v.id, what: k });
   if (f.exec === 'bash' && f.t > 0.7 && f.t < 1.4) { f.x += Math.sin(f.yaw) * 0.85 * dt; f.z += Math.cos(f.yaw) * 0.85 * dt; }                      // up to where he lies
   if (!f.deedDone && f.t >= E.at) { f.deedDone = true; w.ev('execHit', f, { on: v.id, way: f.exec }); if (E.part) kill(w, f, v, E, now); }
   if (f.t >= E.dur) { if (v.phase === 'held') kill(w, f, v, E, now); f.set('free', 0, now); f.st = Math.min(100, f.st + 35); if (f === w.captain) f.hp = Math.min(f.maxHp, f.hp + 8); }
 }
 function kill(w: World, f: Fighter, v: Fighter, E: Exec, now: number) {
-  if (!v.archer && WEAPONS[v.w.key]) drop(w, v.w.key, v.x - Math.cos(v.yaw) * 0.7, v.z + Math.sin(v.yaw) * 0.7, 0, v.yaw, 0, v.id); v.hp = 0; v.hurtBy = f.id; f.kills++; const yaw = Math.atan2(v.x - f.x, v.z - f.z); v.kx = Math.sin(yaw) * (f.exec === 'through' ? 2.6 : 1.2); v.kz = Math.cos(yaw) * (f.exec === 'through' ? 2.6 : 1.2); v.set('dead', 9, now); if (E.part) { v.lost.push(E.part); w.ev('sever', v, { part: E.part, by: f.id, zone: E.part === 'head' ? 1 : 0, kill: true, combo: E.part === 'waist' ? 'Splitter' : 'Headsman' }); } w.ev('die', v, { by: f.id, zone: 0, exec: true }); if (f.exec === 'judge' || f.exec === 'pierce' || f.exec === 'stab') w.ev('murder', v, { by: f.id, done: true }); w.feed(f, 22);
+  if (!v.archer && WEAPONS[v.w.key]) drop(w, v.w.key, v.x - Math.cos(v.yaw) * 0.7, v.z + Math.sin(v.yaw) * 0.7, 0, v.yaw, 0, v.id); v.hp = 0; v.hurtBy = f.id; f.kills++; const yaw = Math.atan2(v.x - f.x, v.z - f.z); v.kx = Math.sin(yaw) * (f.exec === 'through' ? 2.6 : 1.2); v.kz = Math.cos(yaw) * (f.exec === 'through' ? 2.6 : 1.2); v.set('dead', 9, now); if (E.part) { v.lost.push(E.part); w.ev('sever', v, { part: E.part, by: f.id, zone: E.part === 'head' ? 1 : 0, kill: true, combo: E.part === 'waist' ? 'Splitter' : 'Headsman' }); } w.ev('die', v, { by: f.id, zone: 0, exec: true }); if (KNELT.includes(f.exec)) w.ev('murder', v, { by: f.id, done: true }); w.feed(f, 22);
   for (const o of w.fighters) if (o.side === v.side && o.up && w.dist(o, v) < 11) o.morale -= 0.09;                                                                     // they have all seen it
 }
 /** Out of his hand, turning over in the air (a spear does not turn). */
@@ -83,8 +86,8 @@ export function hurl(w: World, f: Fighter, now: number) {
 export function arrive(w: World, a: { x: number; z: number; y: number; vx: number; vz: number; by: number; dmg: number; key?: string }, v: Fighter | null, up: number, now: number, plate = false) {
   const key = a.key!, yaw = Math.atan2(a.vx, a.vz), by = w.by(a.by); if (!v) { drop(w, key, a.x, a.z, floor(a.x, a.z), yaw, key === 'spear' ? 1 : w.rng.chance(0.55) ? 1 : 0); w.ev('landed', { id: a.by, x: a.x, z: a.z }, { key }); return; }
   const off = Math.abs(ANGLE(Math.atan2(-a.vx, -a.vz) - v.yaw)), n = Math.hypot(a.vx, a.vz) || 1, nx = a.vx / n, nz = a.vz / n, lie = () => drop(w, key, v.x + nx * 0.7 + w.rng.range(-0.5, 0.5), v.z + nz * 0.7 + w.rng.range(-0.5, 0.5), 0, yaw + w.rng.range(-1, 1), 0);
-  if (plate && v.w.shield) { v.st -= 22; v.kx += nx * 3; v.kz += nz * 3; if (batter(w, v, key === 'axe' ? 74 : 46, a.by, 3) === 'broken') v.set('stagger', 1.1, now); else { v.set('stagger', 0.32, now); w.ev('shieldThrown', v, { key, vx: a.vx, vz: a.vz }); } lie(); return; }
-  const head = up > 1.50, arm = v.armour[head ? 0 : 3]; w.hurt(by, v, a.dmg * (1 - arm * 0.6) * (head ? 1.5 : 1) * (off > 2 ? 1.25 : 1), now); if (by) w.feed(by, 20); v.kx += nx * 4.2; v.kz += nz * 4.2; const heavy = key === 'axe' || key === 'long'; if (!v.up && v.phase === 'down' && by === w.captain) { v.set('dead', 9, now); w.ev('die', v, { by: a.by, zone: 0 }); }
-  if (v.phase === 'dead' && head && heavy && by === w.captain && !v.lost.includes('head')) { v.lost.push('head'); w.ev('sever', v, { part: 'head', by: a.by, zone: 0, kill: true }); }
+  if (plate && v.w.shield) { v.st -= 22; v.kx += nx * 3; v.kz += nz * 3; if (batter(w, v, 46 * (WEAPONS[key]?.wreck ?? 1), a.by, 3) === 'broken') v.set('stagger', 1.1, now); else { v.set('stagger', 0.32, now); w.ev('shieldThrown', v, { key, vx: a.vx, vz: a.vz }); } lie(); return; }
+  const head = up > 1.50, arm = v.armour[head ? 0 : 3] * (1 - (WEAPONS[key]?.pierce ?? 0)); w.hurt(by, v, a.dmg * (1 - arm * 0.6) * (head ? 1.5 : 1) * (off > 2 ? 1.25 : 1), now); if (by) w.feed(by, 20); v.kx += nx * 4.2; v.kz += nz * 4.2; const T = WEAPONS[key] || WEAPONS.sword, heavy = T.heft > 1.09; if (!v.up && v.phase === 'down' && by === w.captain) { v.set('dead', 9, now); w.ev('die', v, { by: a.by, zone: 0 }); }
+  if (v.phase === 'dead' && head && heavy && T.cut > 0 && by === w.captain && !v.lost.includes('head')) { v.lost.push('head'); w.ev('sever', v, { part: 'head', by: a.by, zone: 0, kill: true }); }
   w.ev('thrownHit', v, { key, head, by: a.by, vx: a.vx, vz: a.vz, y: up }); if (v.up) { if (heavy) { v.set('stagger', 1.3, now); v.floored = true; v.chain.length = 0; w.ev('floored', v, { by: a.by, zone: 3 }); } else v.set('stagger', 0.6, now); if (key === 'spear' && !v.stuck) { v.stuck = key; return; } } lie();
 }

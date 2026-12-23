@@ -73,6 +73,8 @@ export const PAIRS: Record<string, Pair> = {
     v: [[0.30, { c: [0, 0, 0] }], [0.64, { hip: [-0.03, -0.12, -0.02], c: [8, -6, -14], h: [8, -14, -30], r: [-0.42, 1.12, 0.30], l: [0.30, 1.30, 0.30] }], [0.98, { hip: [-0.02, -0.18, 0], c: [12, 0, -10], h: [14, -6, -22], kn: [0.45], l: [0.12, 1.42, 0.22], n: [0.9, 0.2, 0.2], r: [-0.14, 1.40, 0.24], b: [-0.3, -0.8, 0.4] }], [1.30, { kn: [0.9], c: [18, 4, -8], h: [24, 0, -10] }]],
   },
 };
+// something heavy and blunt falls the same way as the axe and the sword do, it only takes nothing off
+PAIRS.crush = PAIRS.split; PAIRS.club = PAIRS.judge;
 const made = new Map<string, { T: number[]; K: Pose[] }>();
 /** Turn a list of keys into poses for a man with this kind of weapon; the last one is his guard again. */
 function build(id: string, k: Kind, keys: Key[], end: number, back = true) { const n = id + k; let q = made.get(n); if (!q) { const T = [0], K: Pose[] = [GUARD[k]]; let p = GUARD[k]; for (const [t, b] of keys) { p = make(p, b); T.push(t); K.push(p); } if (back && end > T[T.length - 1] + 0.05) { T.push(end); K.push(GUARD[k]); } made.set(n, (q = { T, K })); } return q; }

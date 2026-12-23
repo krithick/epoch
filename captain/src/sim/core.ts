@@ -15,15 +15,30 @@ export type Zone = 0 | 1 | 2 | 3;
 export const ZONES = ['high', 'right', 'left', 'thrust'] as const;
 /** A blow from my right arrives on his left. */
 export const MIRROR: Zone[] = [0, 2, 1, 3];
-export interface Weapon { key: string; name: string; shield: boolean; two: boolean; reach: number; wind: number; power: number; act: number; rec: number; dmg: number; st: number }
+/** How it is held, which decides how it is swung: in one hand, in two, on a pole, or as a spear. */
+export type Form = 'one' | 'two' | 'pole' | 'spear';
+export interface Weapon {
+  key: string; name: string; form: Form; shield: boolean; two: boolean; reach: number; wind: number; power: number; act: number; rec: number; dmg: number; st: number;
+  /** What makes it different: the share of his armour that does not help him (less than nothing: it helps him more), what it does to a shield, how much weight there is behind it (men are pushed, thrown down, tired), how easily it takes a limb (0: it is blunt, or only stabs), how far a sweep carries on into others (0: it does not), and how much of a blow gets round a shield. */
+  pierce: number; wreck: number; heft: number; cut: number; wide: number; wrap: number; say: string;
+}
 export const WEAPONS: Record<string, Weapon> = {
-  sword: { key: 'sword', name: 'Sword and shield', shield: true, two: false, reach: 1.95, wind: 0.27, power: 0.66, act: 0.19, rec: 0.36, dmg: 34, st: 12 },
-  long: { key: 'long', name: 'Longsword', shield: false, two: true, reach: 2.15, wind: 0.29, power: 0.68, act: 0.2, rec: 0.38, dmg: 42, st: 13 },
-  spear: { key: 'spear', name: 'Spear and shield', shield: true, two: false, reach: 2.55, wind: 0.32, power: 0.7, act: 0.19, rec: 0.43, dmg: 30, st: 12 },
-  axe: { key: 'axe', name: 'Poleaxe', shield: false, two: true, reach: 2.2, wind: 0.37, power: 0.8, act: 0.22, rec: 0.48, dmg: 48, st: 16 },
-  bow: { key: 'bow', name: 'Longbow', shield: false, two: false, reach: 1.45, wind: 0.24, power: 0.55, act: 0.16, rec: 0.32, dmg: 20, st: 9 },
-  knife: { key: 'knife', name: 'Knife', shield: false, two: false, reach: 1.45, wind: 0.24, power: 0.55, act: 0.16, rec: 0.32, dmg: 20, st: 9 },
+  sword: { key: 'sword', name: 'Sword and shield', form: 'one', shield: true, two: false, reach: 1.95, wind: 0.27, power: 0.66, act: 0.19, rec: 0.36, dmg: 34, st: 12, pierce: 0, wreck: 1, heft: 1, cut: 1, wide: 1, wrap: 0, say: 'Quick, and good at everything.' },
+  falchion: { key: 'falchion', name: 'Falchion and shield', form: 'one', shield: true, two: false, reach: 1.8, wind: 0.25, power: 0.64, act: 0.19, rec: 0.34, dmg: 38, st: 12, pierce: -0.25, wreck: 1.1, heft: 1.05, cut: 1.5, wide: 1.05, wrap: 0, say: 'A cleaver. Takes limbs off men in cloth, and glances off plate.' },
+  hatchet: { key: 'hatchet', name: 'Battle axe and shield', form: 'one', shield: true, two: false, reach: 1.85, wind: 0.31, power: 0.72, act: 0.2, rec: 0.4, dmg: 38, st: 14, pierce: 0.2, wreck: 2.2, heft: 1.2, cut: 1.2, wide: 0.9, wrap: 0, say: 'Hacks a shield to pieces in a few blows.' },
+  mace: { key: 'mace', name: 'Mace and shield', form: 'one', shield: true, two: false, reach: 1.8, wind: 0.31, power: 0.72, act: 0.19, rec: 0.41, dmg: 36, st: 14, pierce: 0.7, wreck: 1.3, heft: 1.4, cut: 0, wide: 0.8, wrap: 0, say: 'Armour hardly helps against it. It breaks bones, and cuts nothing off.' },
+  flail: { key: 'flail', name: 'Flail and shield', form: 'one', shield: true, two: false, reach: 2, wind: 0.38, power: 0.8, act: 0.22, rec: 0.46, dmg: 40, st: 15, pierce: 0.45, wreck: 1.2, heft: 1.35, cut: 0, wide: 1, wrap: 0.55, say: 'The ball swings round his shield and hits him all the same. Slow to start.' },
+  long: { key: 'long', name: 'Longsword', form: 'two', shield: false, two: true, reach: 2.15, wind: 0.29, power: 0.68, act: 0.2, rec: 0.38, dmg: 42, st: 13, pierce: 0.05, wreck: 1, heft: 1.1, cut: 1.1, wide: 1.1, wrap: 0, say: 'Longer and harder than a sword, but there is no shield.' },
+  great: { key: 'great', name: 'Greatsword', form: 'two', shield: false, two: true, reach: 2.5, wind: 0.41, power: 0.86, act: 0.25, rec: 0.5, dmg: 54, st: 18, pierce: 0, wreck: 1.3, heft: 1.45, cut: 1.5, wide: 1.5, wrap: 0, say: 'Very long. One sweep goes through everyone in front of you.' },
+  spear: { key: 'spear', name: 'Spear and shield', form: 'spear', shield: true, two: false, reach: 2.55, wind: 0.32, power: 0.7, act: 0.19, rec: 0.43, dmg: 30, st: 12, pierce: 0.35, wreck: 0.7, heft: 0.95, cut: 0, wide: 0, wrap: 0, say: 'Keeps them away. Goes through armour, and never cuts.' },
+  axe: { key: 'axe', name: 'Poleaxe', form: 'pole', shield: false, two: true, reach: 2.2, wind: 0.37, power: 0.8, act: 0.22, rec: 0.48, dmg: 50, st: 16, pierce: 0.4, wreck: 1.4, heft: 1.4, cut: 1, wide: 1, wrap: 0, say: 'Axe, hammer and point on one shaft. Good against armour.' },
+  hammer: { key: 'hammer', name: 'War hammer', form: 'pole', shield: false, two: true, reach: 2.05, wind: 0.45, power: 0.92, act: 0.22, rec: 0.56, dmg: 58, st: 19, pierce: 0.75, wreck: 2.4, heft: 1.9, cut: 0, wide: 0.9, wrap: 0, say: 'The hardest blow there is. It throws men down and crushes plate, but it is slow.' },
+  halberd: { key: 'halberd', name: 'Halberd', form: 'pole', shield: false, two: true, reach: 2.65, wind: 0.45, power: 0.9, act: 0.24, rec: 0.54, dmg: 54, st: 18, pierce: 0.35, wreck: 1.6, heft: 1.4, cut: 1.3, wide: 1.25, wrap: 0, say: 'The longest cut of all. Slow, so strike before he is close.' },
+  bow: { key: 'bow', name: 'Longbow', form: 'one', shield: false, two: false, reach: 1.45, wind: 0.24, power: 0.55, act: 0.16, rec: 0.32, dmg: 20, st: 9, pierce: 0.3, wreck: 0.6, heft: 0.8, cut: 0, wide: 1, wrap: 0, say: 'For men who are still far away.' },
+  knife: { key: 'knife', name: 'Knife', form: 'one', shield: false, two: false, reach: 1.45, wind: 0.22, power: 0.52, act: 0.15, rec: 0.28, dmg: 20, st: 8, pierce: 0.3, wreck: 0.5, heft: 0.8, cut: 0, wide: 1, wrap: 0, say: 'Better than nothing.' },
 };
+/** What the captain can choose from, in the order of the rack. */
+export const RACK = Object.keys(WEAPONS).filter(k => k !== 'knife');
 /** How much of a blow the armour takes, by side struck: high, his right, his left, low. */
 export const ARMOUR: Record<string, number[]> = { captain: [0.12, 0.42, 0.42, 0.3], sword: [0.5, 0.22, 0.22, 0.12], spear: [0.32, 0.08, 0.08, 0.06], axe: [0.5, 0.24, 0.24, 0.12], archer: [0.28, 0.04, 0.04, 0.04], leader: [0.6, 0.46, 0.46, 0.16], hob: [0.2, 0.2, 0.2, 0.2] };
 /** How long after raising his guard a man's blade can still turn a blow aside: the captain gets a little longer. */
@@ -66,7 +81,7 @@ export class Fighter {
   /** Pieces hacked off his shield: each a straight cut across it (which way, and how far out). `plate` is where the shield really is, told by the picture. */
   chips: number[][] = []; plate: Plate | null = null; plateT = -9; /** The coat he came in, if he has changed sides. */ coat = '';
   /** What he is busy with, and what he has about him: weapons he can change to, arrows in his body, a thrown weapon stuck in him, strips of linen for wounds. */
-  doing: Doing = ''; deedDone = false; carry: string[] = ['sword', 'long', 'spear', 'axe', 'bow']; darts = 0; stuck = ''; binds = 2; hurl = ''; item = -1; criedAt = -99; thrown = false; rolling = false; exec = ''; mate = -1; execN = 0;
+  doing: Doing = ''; deedDone = false; carry: string[] = RACK.slice(); /** The weapon he came with, if it is not the usual one of his kind. */ own = ''; darts = 0; stuck = ''; binds = 2; hurl = ''; item = -1; criedAt = -99; thrown = false; rolling = false; exec = ''; mate = -1; execN = 0;
   /** In the valley: which band he belongs to, and what the smith and the road have made of him. */
   group = 0; might = 1; wind = 1; heat = 1; hurry = false;
   constructor(public id: number, public side: 0 | 1, public kind: string, public name: string, public w: Weapon, public maxHp: number, public speed: number, public slowArm = 1.42) { this.hp = maxHp; }
@@ -79,6 +94,9 @@ export class Fighter {
   /** The third side of a combo, if two blows of one have just been struck. */
   next(now: number): { zone: Zone; name: string } | null { if (this.chain.length < 2 || now - this.chainT > 1.5) return null; const [a, b] = this.chain.slice(-2), c = COMBOS.find(c => c.seq[0] === a && c.seq[1] === b); return c ? { zone: c.seq[2], name: c.name } : null; }
 }
+/** Not every man of a kind carries the same: a name always goes with the same weapon, so a man you know can be told by it. Levies and the soldiers of the armies keep to the plain ones. */
+const ARSENAL: Record<string, string[]> = { sword: ['sword', 'falchion', 'mace', 'sword', 'hatchet', 'flail'], axe: ['axe', 'hammer', 'great', 'halberd', 'axe'] };
+export function outfit(f: Fighter) { const L = ARSENAL[f.kind]; if (!L || f.eager || f.own) return f; let h = 7; for (let i = 0; i < f.name.length; i++) h = (h * 31 + f.name.charCodeAt(i)) >>> 0; const k = L[h % L.length]; f.w = WEAPONS[k]; f.own = k; return f; }
 export interface Arrow { x: number; z: number; y: number; vx: number; vz: number; vy: number; by: number; side: number; life: number; id: number; /** How hard it hits. */ dmg: number; /** A thrown weapon, not an arrow. */ key?: string }
 export type Ev = { k: string; id: number; x: number; z: number; [key: string]: any };
 
@@ -193,14 +211,14 @@ export class World {
       v.done = true; for (const [m, o] of [[f, v], [v, f]]) { m.bounced = true; m.chain.length = 0; m.st -= 6; m.lastBlocked = now; m.set('rec', m.w.rec * 1.1, now); m.bounced = true; m.kx -= Math.sin(m.yaw) * 2.6; m.kz -= Math.cos(m.yaw) * 2.6; void o; } this.ev('clash', f, { by: v.id, zone: f.zone }); return;
     }
     this.land(f, v, now);
-    if (f === this.captain && mv !== 'shove' && (f.zone !== 3 || f.trick === 'low') && f.trick !== 'stab' && f.w.key !== 'spear' && f.phase === 'act' && (side || mv === 'power' || f.furyT > 0)) for (const o of this.fighters.slice()) {        // the blade goes on into whoever stands beside him
-      if (o === v || o.side === f.side || !o.up || o.phase === 'held' || o.phase === 'exec') continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + gap(f.x, f.z, o.x, o.z); if (d - 0.35 > f.w.reach || Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)) > (side ? 1.35 : 0.65) || !this.map.sight(f.x, f.z, o.x, o.z) || (o.phase === 'dodge' && o.t < 0.32)) continue; this.land(f, o, now, mv === 'power' || f.furyT > 0 ? 0.85 : 0.6);
+    if (f === this.captain && mv !== 'shove' && (f.zone !== 3 || f.trick === 'low') && f.trick !== 'stab' && f.w.wide > 0 && f.phase === 'act' && (side || mv === 'power' || f.furyT > 0)) for (const o of this.fighters.slice()) {        // the blade goes on into whoever stands beside him
+      if (o === v || o.side === f.side || !o.up || o.phase === 'held' || o.phase === 'exec') continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + gap(f.x, f.z, o.x, o.z); if (d - 0.35 > f.w.reach || Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)) > (side ? 1.35 : 0.65) * f.w.wide || !this.map.sight(f.x, f.z, o.x, o.z) || (o.phase === 'dodge' && o.t < 0.32)) continue; this.land(f, o, now, Math.min(1, (mv === 'power' || f.furyT > 0 ? 0.85 : 0.6) * f.w.wide));
     }
   }
   /** Nobody alive in reach, but one of the fallen is: the blade goes into him. */
   private hack(f: Fighter) {
     let b: Fighter | null = null, bd = f.w.reach + 0.5; for (const o of this.fighters) { if (o.side === f.side || o.phase !== 'dead' || (o as any).hacked > 9) continue; const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d < bd && Math.abs(ANGLE(Math.atan2(dx, dz) - f.yaw)) < 0.9) { bd = d; b = o; } } if (!b) return false;
-    (b as any).hacked = ((b as any).hacked || 0) + 1; const two = b.lost.includes('waist'), left = PARTS_ALL.filter(p => two ? p[0] === 'l' : p !== 'waist' || b!.lost.length > 2), p = f.zone !== 3 && f.w.key !== 'spear' && left.length ? left[Math.min(left.length - 1, this.cuts.next() * left.length | 0)] : null; if (p && !b.lost.includes(p)) b.lost.push(p); this.ev('hack', b, { by: f.id, zone: f.zone, part: p, w: f.w.key, heavy: f.move === 'power' }); return true;
+    (b as any).hacked = ((b as any).hacked || 0) + 1; const two = b.lost.includes('waist'), left = PARTS_ALL.filter(p => two ? p[0] === 'l' : p !== 'waist' || b!.lost.length > 2), p = f.zone !== 3 && f.w.cut > 0 && left.length ? left[Math.min(left.length - 1, this.cuts.next() * left.length | 0)] : null; if (p && !b.lost.includes(p)) b.lost.push(p); this.ev('hack', b, { by: f.id, zone: f.zone, part: p, w: f.w.key, heavy: f.move === 'power' }); return true;
   }
   /** Fury: a roar, and a cut that goes all the way round. While it lasts, each further press buys another. */
   private rage(f: Fighter, now: number) {
@@ -236,26 +254,29 @@ export class World {
       const covers = cap || v.guard === at, perfect = !through && v.blockT < (cap ? PARRY : PERFECT) && (cap || (covers && v.parrying));
       if (perfect) { a.chain.length = 0; a.st -= 16; a.lastBlocked = now; a.set('stagger', power ? 1.2 : 0.95, now); a.kx -= nx * 2.4; a.kz -= nz * 2.4; v.riposte = now + RIPOSTE; v.st = Math.min(100, v.st + 12); v.parries++; this.feed(v, 24); this.ev('parry', v, { by: a.id, zone: z }); return; }
       if (covers) {
-        const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1); v.st -= cost; v.idleSt = 0; this.feed(v, 4); const fury = a.furyT > 0;
-        if (v.w.shield && batter(this, v, a === this.captain ? power ? (a.w.two ? 58 : 46) : fury ? 40 : a.w.two ? 21 : 16 : power ? 17 : a.w.two ? 7 : 4, a.id, z) === 'broken') { v.st = Math.max(20, v.st); v.set('stagger', 1.15, now); v.kx += nx * 6; v.kz += nz * 6; this.feed(a, 18); if (a.chain.length) a.chain.pop(); return; }
-        if (!through && !(fury && !power)) { a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; } const drive = power ? (a === this.captain ? 7.5 : 5) : a === this.captain ? 2.4 : 1.8; v.kx += nx * drive; v.kz += nz * drive; if (a.chain.length) a.chain.pop();
+        const cost = (power ? 34 : cap ? 15 : 10) * (v.w.shield ? 1 : 1.35) * (a.w.two ? 1.25 : 1) * (0.5 + 0.5 * a.w.heft); v.st -= cost; v.idleSt = 0; this.feed(v, 4); const fury = a.furyT > 0;
+        if (v.w.shield && batter(this, v, (a === this.captain ? power ? (a.w.two ? 58 : 46) : fury ? 40 : a.w.two ? 21 : 16 : power ? 17 : a.w.two ? 7 : 4) * a.w.wreck, a.id, z) === 'broken') { v.st = Math.max(20, v.st); v.set('stagger', 1.15, now); v.kx += nx * 6; v.kz += nz * 6; this.feed(a, 18); if (a.chain.length) a.chain.pop(); return; }
+        if (!through && !(fury && !power)) { a.lastBlocked = now; a.bounced = true; a.set('rec', a.w.rec * 1.15, now); a.bounced = true; } const drive = (power ? (a === this.captain ? 7.5 : 5) : a === this.captain ? 2.4 : 1.8) * Math.sqrt(a.w.heft); v.kx += nx * drive; v.kz += nz * drive; if (a.chain.length) a.chain.pop();
+        if (a.w.wrap && v.w.shield) {        // the chain goes round the edge, and the ball comes down behind it
+          const got = this.hurt(a, v, a.w.dmg * a.w.wrap * (power ? 1.6 : 1) * (a === this.captain ? 1.16 : 1) * a.might * (1 - v.armour[at] * (1 - a.w.pierce)) * (cap ? 0.6 : 1), now); a.landed++; this.feed(a, 9); this.ev('wrap', v, { by: a.id, zone: z, dmg: got, w: a.w.key }); if (!v.up) { v.kx = nx * 4; v.kz = nz * 4; return; } if (!cap) { v.blocking = false; v.set('stagger', 0.3, now); }
+        }
         if (v.st <= 0) { v.st = 0; v.blocking = false; v.set('stagger', 1.15, now); this.ev('open', v, { by: a.id, spent: true }); return; }
-        if (power) { v.blocking = false; v.set('stagger', 0.36, now); } this.ev('block', v, { by: a.id, zone: z, power, shield: v.w.shield }); return;
+        if (power) { v.blocking = false; v.set('stagger', 0.36 * a.w.heft, now); } this.ev('block', v, { by: a.id, zone: z, power, shield: v.w.shield }); return;
       }
     }
     if (shove) { v.set('stagger', 0.42, now); v.kx += nx * 7; v.kz += nz * 7; v.lastHurt = now; this.hurt(a, v, 3, now); this.ev('shoved', v, { by: a.id }); return; }
-    const arm = v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1), rear = off > 2, mine = a === this.captain, dmg = a.w.dmg * (T ? TRICKS[T].dmg : power ? 1.75 : whirl ? 1.6 : 1) * (mine ? 1.16 : 1) * a.might * (a.furyT > 0 && !whirl ? 1.45 : 1) * (through || 1) * (cap && v.move === 'whirl' && v.phase !== 'free' ? 0.4 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.floored ? 1.7 : v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
+    const W = a.w, arm = Math.min(0.85, v.armour[at] * (z === 3 ? 0.55 : 1) * (power ? 0.75 : 1) * (1 - W.pierce)), rear = off > 2, mine = a === this.captain, dmg = a.w.dmg * (T ? TRICKS[T].dmg : power ? 1.75 : whirl ? 1.6 : 1) * (mine ? 1.16 : 1) * a.might * (a.furyT > 0 && !whirl ? 1.45 : 1) * (through || 1) * (cap && v.move === 'whirl' && v.phase !== 'free' ? 0.4 : 1) * (a.finisher ? 1.7 : 1) * (rip ? 1.45 : 1) * (rear ? 1.4 : 1) * (v.floored ? 1.7 : v.phase === 'stagger' ? 1.15 : 1) * (1 - arm) * (1 - 0.12 * Math.min(2, a.wounds[2])) * this.rng.range(0.92, 1.08);
     a.landed++; if (!through) { if (now - a.chainT > 1.5) a.chain.length = 0; a.chain.push(z); a.chainT = now; a.lastZone = z; if (a.finisher) a.chain.length = 0; }
     const heavy = power || a.finisher || rip || whirl || T === 'low' || (mine && a.furyT > 0), shrug = cap ? !heavy && now - v.reeled < 1.1 : !heavy && (v.streak >= 2 || (v.phase === 'wind' && v.move === 'power' && v.w.two && v.t > v.dur * 0.5)); v.streak++; v.wounds[at === 0 ? 0 : at === 3 ? 3 : 2] += dmg > 16 ? 1 : 0.5;
-    const sharp = (z !== 3 || T === 'low') && T !== 'stab' && a.w.key !== 'spear' && a.w.key !== 'knife' && !cap, clean = this.cuts.next(); this.edge = sharp && clean < (mine ? (heavy ? 1 : 0.92) : v.side === 1 ? 0.34 : heavy ? 0.35 : 0); const lay = v.floored, real = this.hurt(a, v, dmg, now), fell = !v.up; if (fell) { const push = mine ? (lay ? 1.2 : heavy ? 7.2 : 4) : heavy ? 4 : 2.2; v.kx = nx * push; v.kz = nz * push; } if (fell && mine && v.w.shield && (heavy || this.edge) && this.cuts.next() < 0.75) burst(this, v, a.id, z, { quiet: true }); if (fell && this.edge && v.phase === 'dead') this.sever(v, this.through(a, at, heavy), a, true); this.edge = false; this.feed(a, fell ? 30 : heavy ? 19 : 13); if (cap) this.feed(v, 7);
+    const sharp = (z !== 3 || T === 'low') && T !== 'stab' && W.cut > 0 && !cap, clean = this.cuts.next(); this.edge = sharp && clean < (mine ? (heavy ? 1 : 0.92) : v.side === 1 ? 0.34 : heavy ? 0.35 : 0) * W.cut; const lay = v.floored, real = this.hurt(a, v, dmg, now), fell = !v.up; if (fell) { const push = (mine ? (lay ? 1.2 : heavy ? 7.2 : 4) : heavy ? 4 : 2.2) * (0.35 + 0.65 * W.heft); v.kx = nx * push; v.kz = nz * push; } if (fell && mine && v.w.shield && (heavy || this.edge) && this.cuts.next() < 0.75 * Math.min(1.3, W.wreck)) burst(this, v, a.id, z, { quiet: true }); if (fell && this.edge && v.phase === 'dead') this.sever(v, this.through(a, at, heavy), a, true); this.edge = false; this.feed(a, fell ? 30 : heavy ? 19 : 13); if (cap) this.feed(v, 7);
     this.ev('hit', v, { by: a.id, zone: z, heavy, rear, dmg: real, arm, w: a.w.key, finisher: a.finisher, combo: a.combo, riposte: rip, shrug, whirl, through: !!through, lay, trick: T });
     if ((fell || heavy) && this.over(a, v, nx, nz, fell ? 1.9 : 1.2, now)) return; if (at === 0 && v.up) v.st -= heavy ? 22 : 10; if (v.up && lay) { v.kx += nx * 1.2; v.kz += nz * 1.2; }                             // he is on the ground already
     else if (v.up && !shrug && !(v.furyT > 0 && (!heavy || v.move === 'whirl'))) {
-      const down = mine && this.fells(a, v, at, heavy, rip), push = heavy ? (mine ? (down ? 8.5 : 10.5) : 6) : mine ? 4.1 : 2.6; if (cap) v.reeled = now; v.blocking = false; v.set('stagger', down ? 1.25 : heavy ? (mine ? 0.9 : 0.78) : cap ? 0.3 : mine ? 0.5 : 0.44, now); v.kx += nx * push; v.kz += nz * push;
+      const down = mine && this.fells(a, v, at, heavy, rip), push = (heavy ? (mine ? (down ? 8.5 : 10.5) : 6) : mine ? 4.1 : 2.6) * (0.4 + 0.6 * W.heft), daze = cap ? 1 : 0.75 + 0.25 * W.heft; if (cap) v.reeled = now; v.blocking = false; v.set('stagger', (down ? 1.25 : heavy ? (mine ? 0.9 : 0.78) : cap ? 0.3 : mine ? 0.5 : 0.44) * daze, now); v.kx += nx * push; v.kz += nz * push;
       if (down) { v.floored = true; v.chain.length = 0; v.st = Math.max(25, v.st - 20); this.ev('floored', v, { by: a.id, zone: z }); }
     }
     // a heavy cut on a man already half dead can cost him an arm: without the shield arm he fights on, bleeding; without the sword arm he is finished
-    if (mine && heavy && sharp && v.up && !v.deathless && !v.lost.length && v.hp < v.maxHp * 0.5 && this.cuts.next() < (a.furyT > 0 ? 0.8 : 0.5)) {
+    if (mine && heavy && sharp && v.up && !v.deathless && !v.lost.length && v.hp < v.maxHp * 0.5 && this.cuts.next() < (a.furyT > 0 ? 0.8 : 0.5) * W.cut) {
       const S = !whirl && at === 1 ? 'R' : !whirl && at === 2 ? 'L' : this.cuts.next() < 0.5 ? 'R' : 'L'; if (T === 'low' || (at !== 0 && this.cuts.next() < 0.45)) { v.blocking = false; v.bleed = 12; v.hurtBy = a.id; a.kills++; v.set('down', 9, now); v.kx += nx * 3; v.kz += nz * 3; this.sever(v, `leg${S}` as Part, a, false); this.ev('down', v, { by: a.id, zone: z, maimed: true }); return; } v.leak = 5; v.morale -= 0.35; if (S === 'L' && !v.w.two) { if (v.w.shield) burst(this, v, a.id, z, { quiet: true }); v.set('stagger', 1.5, now); this.sever(v, 'armL', a, false); } else { v.blocking = false; v.set('yield', 9, now); this.sever(v, S === 'L' ? 'armL' : 'armR', a, false); this.ev('yield', v, { maimed: true }); }
     }
   }
@@ -265,7 +286,7 @@ export class World {
   }
   /** Does this blow of the captain's take him off his feet? Heavy ones often do: the more hurt, tired or lightly built he is, the likelier. */
   private fells(a: Fighter, v: Fighter, at: Zone, heavy: boolean, rip: boolean) {
-    if (this.force) return this.force === 'floor'; if (!heavy || v.floored || v.lost.length) return false; let p = a.trick === 'leap' ? 0.8 : a.trick === 'low' ? 0.7 : a.move === 'power' ? 0.5 : a.move === 'whirl' ? 0.35 : a.finisher ? 0.6 : rip ? 0.3 : 0.15; p += (1 - v.hp / v.maxHp) * 0.45 + (v.st < 30 ? 0.2 : 0) + (a.w.two ? 0.15 : 0) + (at === 0 ? 0.1 : 0) - (v.kind === 'leader' ? 0.3 : 0) - (v.w.two ? 0.08 : 0); return this.cuts.next() < p;
+    if (this.force) return this.force === 'floor'; if (!heavy || v.floored || v.lost.length) return false; let p = a.trick === 'leap' ? 0.8 : a.trick === 'low' ? 0.7 : a.move === 'power' ? 0.5 : a.move === 'whirl' ? 0.35 : a.finisher ? 0.6 : rip ? 0.3 : 0.15; p += (1 - v.hp / v.maxHp) * 0.45 + (v.st < 30 ? 0.2 : 0) + (a.w.two ? 0.1 : 0) + (a.w.heft - 1) * 0.45 + (at === 0 ? 0.1 : 0) - (v.kind === 'leader' ? 0.3 : 0) - (v.w.two ? 0.08 : 0); return this.cuts.next() < p;
   }
   hurt(a: Fighter | null, v: Fighter, dmg: number, now: number) {
     if (v.phase === 'exec' || v.phase === 'held') return 0;

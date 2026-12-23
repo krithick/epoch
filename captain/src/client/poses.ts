@@ -1,6 +1,7 @@
 // The pose book. Every fighting move is a row of key poses, set by hand on the skeleton and joined by smooth curves.
 // A pose is a list of numbers in the man's own space: metres, degrees, x to his left, y up, z ahead of him. The hips drive, the chest follows,
 // the hand comes last and the blade last of all: that order is what makes a blow look as if it had weight.
+import { WEAPONS } from '../sim/core';
 import blows from './blows.json';
 import seat from './seat.json';
 import { type Blow, CUTS, CUTS2, CUTS3, PARTS, lowCut } from './swings';
@@ -13,7 +14,7 @@ export function make(base: Pose | null, q: Bits): Pose { const o = new Float32Ar
 /** hip: where the hips are, from standing straight. hr, c: turn of hips and chest (bow, turn, tilt). r: the right hand's grip. b: where the blade points. e: where the elbow points. l, n: the left hand and what the shield faces. h: the head, on top of looking at the enemy. fl, fr: feet, from where they usually stand. p: where the palm of the sword hand faces. */
 const START = make(null, { hip: [0, -0.10, -0.01], hr: [2, -24, 0], c: [7, -20, 0], r: [-0.33, 1.13, 0.17], b: [0.10, 0.76, 0.64], e: [-0.55, -0.75, -0.35], l: [0.17, 1.22, 0.36], n: [0.30, 0.06, 0.95], h: [0, 0, 0], fl: [0, 0], fr: [0, 0], p: [1, 0, 0] });
 export type Kind = 'one' | 'two' | 'pole' | 'spear' | 'bow';
-export const kindOf = (key: string, archer: boolean): Kind => archer ? 'bow' : key === 'long' ? 'two' : key === 'axe' ? 'pole' : key === 'spear' ? 'spear' : 'one';
+export const kindOf = (key: string, archer: boolean): Kind => archer ? 'bow' : WEAPONS[key]?.form ?? 'one';
 export const GUARD: Record<Kind, Pose> = {
   one: START,
   two: make(START, { hr: [2, -20, 0], c: [8, -12, 0], r: [-0.10, 1.05, 0.30], b: [0.04, 0.80, 0.60], e: [-0.7, -0.7, -0.1] }),

@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib';
 const zipped = { name: 'zipped', setup(b) { b.onLoad({ filter: /\.(glb|bin)$/ }, a => ({ contents: `export default ${JSON.stringify(gzipSync(readFileSync(a.path), { level: 9 }).toString('base64'))}`, loader: 'js' })); } };
 mkdirSync('dist', { recursive: true });
 if (process.argv.includes('--tools')) {
-  for (const t of ['train', 'measure', 'arena', 'motion', 'states', 'seat', 'blows', 'stand', 'ride', 'army', 'lead', 'mind', 'manual']) if (existsSync(`tools/${t}.ts`)) await esbuild.build({ entryPoints: [`tools/${t}.ts`], bundle: true, platform: 'node', format: 'cjs', loader: { '.json': 'json' }, outfile: `dist/${t}.cjs`, target: 'node20', logLevel: 'warning' });
+  for (const t of ['train', 'measure', 'arena', 'motion', 'states', 'seat', 'blows', 'stand', 'ride', 'army', 'lead', 'mind', 'manual', 'power']) if (existsSync(`tools/${t}.ts`)) await esbuild.build({ entryPoints: [`tools/${t}.ts`], bundle: true, platform: 'node', format: 'cjs', loader: { '.json': 'json' }, outfile: `dist/${t}.cjs`, target: 'node20', logLevel: 'warning' });
   process.exit(0);
 }
 const js = await esbuild.build({ entryPoints: ['src/client/main.ts'], bundle: true, format: 'iife', plugins: [zipped], write: false, minify: !process.argv.includes('--dev'), target: 'es2020', logLevel: 'warning', loader: { '.mp3': 'base64', '.webp': 'dataurl', '.jpg': 'dataurl' } });
