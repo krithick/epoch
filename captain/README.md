@@ -21,6 +21,19 @@ You start with about twenty soldiers in companies of spears, swords and archers,
 
 `src/sim/war.ts` is that war: `class War extends Host`, the same soldiers as in the army battles with roads, houses, a river and a gate in the way. Companies far from the captain sleep: they are one point on the road, and fights between them are settled by numbers. `node dist/ride.cjs 3 0.4` rides through it with a stand-in captain, and `PROF=1` lists what the slowest moments are made of.
 
+### The castle
+
+When three places are free, a ram and six ladders stand ready before Ranulf's walls. **Storm the castle** on the menu is the same fight by itself, with 45, 80 or 110 men.
+
+- **The ram** (`7`): a company pushes it to the gate, eight men under its roof, and swings the log until the doors give way. `E` puts your own shoulder to it.
+- **Ladders** (`8`): men carry them to the wall, set them up and climb. Those above push a ladder off when nobody is on it. `E` climbs.
+- **On the wall** there are galleries behind the battlements, with a stair down to the yard on each side. `F` shoves a man over the edge, and heavy blows can throw him over too.
+- **From inside** three men at the gate can lift its bar, or you alone: hold `E`.
+- **The garrison** throws stones, shoots, crowds round the tops of the ladders and waits behind the gate. Block, and your shield takes the stone.
+- From above (`C`) you can click the ram, the gate or a spot on the wall. Said aloud it works too: "axes, take the ram", "swords, ladders on the left". What the gate has suffered stays when you fall and come back.
+
+`src/sim/siege.ts` has the rules. The galleries are real ground: `floor()` in `map.ts` gives their height, `gap()` keeps men on different levels from reaching each other, and `bars()` stops arrows and the camera at the right height. `src/client/storm.ts` draws the engines, doors, stones and planks; the models come from `blender/siege.py` (`python siege.py out`, then `gltf-transform optimize out/siege.glb assets/siege.glb --compress quantize ...` as in `build.sh`). `SIEGE=80 node dist/ride.cjs 3 0.4 0 v` storms it without graphics; `NORAM=1` uses only ladders, `NOLAD=1` only the ram.
+
 ## How the fighting works
 
 Every blow comes from one of four sides: above, right, left, or a thrust from below. A guard covers one side at a time, and it takes a moment to move. So a fight is about finding the open side, making him guard the wrong one (a feint), or being faster than he can answer (combos, and the riposte after a parry). Where a blow lands matters: helmets turn cuts to the head, mail turns cuts to the side, a thrust gets through both.
