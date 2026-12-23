@@ -92,6 +92,12 @@ export class Scene3 {
   /** A place has changed hands: our colours go up, and a fire is lit. */
   /** Fire that comes and goes: burning pitch before the gate, a ram alight. `k` is how strongly it burns; `at` moves it along. */
   blaze(id: string, k: number, at?: { x: number; y: number; z: number; yaw: number }) { let i = 0; for (const q of this.flames) if (q.id === id) { q.on = q.m.visible = k > 0.03; q.k = Math.min(1, k); if (at) { const u = i % 2 ? 0.45 : -0.45, v = (i >> 1) - 1.5, s = Math.sin(at.yaw), c = Math.cos(at.yaw); q.x = at.x + u * c + v * s; q.z = at.z - u * s + v * c; q.y = at.y + 0.72 * q.s; q.m.position.set(q.x, q.y, q.z); } i++; } }
+  private warned: THREE.Mesh[] = [];
+  /** Where a stone is about to come down: a ring that closes. */
+  warn(L: { tx: number; tz: number; T: number; life: number }[]) {
+    if (!this.warned.length) { if (!L.length) return; const g = new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2); for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false })); m.renderOrder = 1; this.scene.add(m); this.warned.push(m); } }
+    this.warned.forEach((m, i) => { const s = L[i]; m.visible = !!s; if (!s) return; const u = Math.min(1, s.life / s.T); m.position.set(s.tx, floor(s.tx, s.tz) + 0.05, s.tz); m.scale.setScalar(1.5 - 0.95 * u); (m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, s.life * 6) * 0.8; });
+  }
   fume(id: string, on: boolean) { for (const q of this.smokes) if (q.id === id) q.m.visible = on; }
   own(id: string, ours: boolean) { const f = this.flags[id]; if (f) f.material = this.flagCloth(ours); this.lit[id] = ours; for (const q of this.flames) if (q.id === id) { q.on = ours; q.m.visible = ours; } if (id === 'tower') { for (const q of this.flames) if (q.id === 'towerfire') { q.on = !ours; q.m.visible = !ours; } for (const q of this.smokes) if (q.id === 'tower') q.m.visible = !ours; } }
   /** Height of the castle gate: 0 shut, 1 drawn up. */

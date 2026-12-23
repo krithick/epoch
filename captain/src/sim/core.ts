@@ -82,7 +82,7 @@ export class Fighter {
   /** Set only in the training ground: what he may do, one order to carry out, and somebody listening to his thoughts. */
   leash: '' | 'still' | 'block' | 'attack' = ''; style: any = null; spun = -1; reeled = -9; told: { a: number; z: Zone } | null = null; tap: ((t: any) => void) | null = null;
   /** At a siege: his ladder, and how high he is when his feet are not on the ground. */ lad: unknown = null; alt: number | null = null; palt: number | null = null; drop = 0;
-  intent: Intent = idle(); deathless = false; rising = false; arming = false; floored = false; trick: Trick = '';       // thrown on his back: he lies a moment, then has to get up
+  intent: Intent = idle(); deathless = false; /** Until then something is coming down on him: shield over his head. */ duck = 0; rising = false; arming = false; floored = false; trick: Trick = '';       // thrown on his back: he lies a moment, then has to get up
   /** Fury fills with good blows, 0 to 100; furyT is how much of it is left once let loose. `lost` is what has been cut off him, `leak` how fast he bleeds from it, `wood` what his shield can still take. */
   fury = 0; furyT = 0; lost: Part[] = []; leak = 0; wood = 100; swept: number[] = []; eager = false;
   /** Pieces hacked off his shield: each a straight cut across it (which way, and how far out). `plate` is where the shield really is, told by the picture. */
@@ -142,6 +142,7 @@ export class World {
     if (f.idleSt > 0.55) f.st = Math.min(100, f.st + (f.blocking ? 11 : 26) * f.wind * (1 - 0.12 * Math.min(4, f.darts + (f.stuck ? 2 : 0))) * dt); if (now - f.lastHurt > 1.6) f.streak = 0;
     // the guard: it takes a moment to carry a shield from one side to another
     if (f.side === 1 && !i.block && this.aimedAt(f)) { const a = this.captain!.intent.at; if (a) i.guard = a.y - floor(a.x, a.z) > 1.45 ? 0 : 1; }           // he covers what the arrow is meant for
+    if (f.duck > now) { if (f !== this.captain && f.w.shield && f.phase === 'free') { i.block = true; i.strike = i.power = false; } if (i.block) i.guard = 0; }
     if (i.guard !== f.guardTo) { f.guardTo = i.guard; f.guardT = 0; } if (f.guard !== f.guardTo) { f.guardT += dt; if (f.guardT >= GUARD_TIME * (f.w.two ? 1.2 : 1)) f.guard = f.guardTo; }
     const want = (i.block || f.side === 1 && this.aimedAt(f)) && f.phase === 'free' && f.st > 1; if (want && !f.blocking) { f.blocking = true; f.blockT = now - f.raisedAt < 0.6 ? 9 : 0; if (!f.blockT) this.ev('guard', f, { zone: i.guard }); f.raisedAt = now; if (f === this.captain) this.answer(f, 0); } else if (!want) f.blocking = false; if (f.blocking) f.blockT += dt;
     if (f.phase === 'stagger' && f.doing) { during(this, f, now); if (f.doing === 'span' && f === this.captain && (i.dodge || i.shove || Math.hypot(i.mx, i.mz) > 0.3 && f.t > 0.15)) f.set('free', 0, now); }
