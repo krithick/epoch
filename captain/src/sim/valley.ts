@@ -1,5 +1,6 @@
 // The valley as a game: a place at a time to win back, bands that hold them, patrols on the roads, what each victory gives you,
 // fires to rest at, silver for the smith, and a castle whose gate opens once enough of the valley is free.
+import type { Siegers } from './hold';
 import type { Battle } from './battle';
 import { Fighter, outfit } from './core';
 import { within, SITES } from './map';
@@ -10,7 +11,7 @@ import { type Count, RISING, War, fresh } from './war';
 export type Up = 'edge' | 'mail' | 'wind' | 'rage' | 'men';
 export interface Man { name: string; kind: string }
 /** What is kept between visits. */
-export interface ValleyState { free: string[]; silver: number; up: Record<Up, number>; men: Man[]; fire: string; round: number; kills: number; falls: number; seen: string[]; /** The army: how many of each, which place a company guards, who holds the places that are not ours, how many places were lost again, and whether the castle has once been opened. */ army?: Count; at?: Partial<Record<Kind, string>>; foe?: Record<string, Count>; lost?: number; opened?: boolean; dread?: number; won?: string[]; /** The castle gate: what it can still take, and whether it is down. */ gate?: number; breach?: boolean; /** Only the storming of the castle: everything else is won already. */ storm?: boolean }
+export interface ValleyState { free: string[]; silver: number; up: Record<Up, number>; men: Man[]; fire: string; round: number; kills: number; falls: number; seen: string[]; /** The army: how many of each, which place a company guards, who holds the places that are not ours, how many places were lost again, and whether the castle has once been opened. */ army?: Count; at?: Partial<Record<Kind, string>>; foe?: Record<string, Count>; lost?: number; opened?: boolean; dread?: number; won?: string[]; /** The castle gate: what it can still take, and whether it is down. */ gate?: number; breach?: boolean; /** We hold the castle, and he comes for it. */ hold?: Siegers; /** Only the storming of the castle: everything else is won already. */ storm?: boolean }
 export const newValley = (round = 0, old?: ValleyState): ValleyState => ({ free: [], silver: old?.silver ?? 0, up: old ? { ...old.up } : { edge: 0, mail: 0, wind: 0, rage: 0, men: 0 }, men: old?.men.slice() ?? [], fire: 'camp', round, kills: old?.kills ?? 0, falls: old?.falls ?? 0, seen: ['camp'], army: old?.army ? { ...old.army } : fresh(0), at: {}, foe: {}, lost: 0, opened: false, won: [], dread: old?.dread ?? 0 });
 export const TOP = 5, BAND = 8, NEED = 3, RIDE = 4;     // eight men at most, of whom four ride with him
 export const GOODS: Record<Up, { name: string; what: string }> = { edge: { name: 'Sharper blade', what: 'Your blows bite 9% deeper' }, mail: { name: 'Better mail', what: 'You can take 14 more' }, wind: { name: 'Lighter harness', what: 'Your breath returns 14% faster' }, rage: { name: 'War drum', what: 'Fury fills 18% faster' }, men: { name: 'Arms for your men', what: 'They hit and last 10% better' } };
@@ -38,14 +39,18 @@ interface Band { id: string; squad: Squad; beat: boolean; from: number; quiet: n
 
 /** One battle by itself: an army before the walls of the castle. */
 export const stormValley = (men: number, round = 0): ValleyState => { const s = newValley(round); s.free = ['village', 'road', 'ford', 'tower', 'pens']; s.won = s.free.slice(); s.seen = Object.keys(SITES); s.fire = 'tower'; s.storm = true; s.opened = true; s.up = { edge: 2, mail: 3, wind: 1, rage: 2, men: 1 }; s.army = { spear: Math.round(men * 0.31), sword: Math.round(men * 0.31), axe: Math.round(men * 0.16), bow: Math.round(men * 0.22) }; s.men = [{ name: 'Hob', kind: 'sword' }, { name: 'Joan', kind: 'spear' }, { name: 'Edda', kind: 'archer' }, { name: 'Piers', kind: 'axe' }]; return s; };
+/** One battle by itself: we are in the castle, and Ranulf is outside with a large army. */
+export const holdValley = (men: number, round = 0): ValleyState => { const s = stormValley(men, round), n = Math.round(men * 0.56); s.free.push('keep'); s.won!.push('keep'); s.fire = 'keep'; s.silver = 60; s.army = { spear: Math.round(n * 0.27), sword: Math.round(n * 0.29), axe: Math.round(n * 0.14), bow: Math.round(n * 0.30) }; s.hold = { men: Object.values(s.army).reduce((a, b) => a + b, 0) + 4, foes: Math.round(men * (2.6 + 0.25 * round) + Math.max(0, 80 - men) * 0.9) }; return s; };
 export class Valley {
   bands: Band[] = []; war!: War; private next = 1; private done: Record<string, number> = {}; private beaten = new Set<string>(); private tidyT = 0; rest = 0; at = 'camp'; near: string | null = null; private calls = 0; private won = 0;
   constructor(public b: Battle, public s: ValleyState) {
     const w = b.world, c = w.captain!, f = FIRES[s.fire] || FIRES.camp; (w as any).wide = true; w.ease = true; w.hard = Math.min(3, s.round + 1); b.squads[0].maxTokens = 3; this.at = s.fire;
-    c.x = c.px = s.storm ? 0.4 : f.x + 0.4; c.z = c.pz = s.storm ? 66 : f.z + 2; c.yaw = s.fire === 'keep' ? Math.PI : 0; c.fury = 30; this.fit(c); if (!s.men.length) s.men = [{ name: 'Hob', kind: 'sword' }, { name: 'Joan', kind: 'spear' }, { name: 'Edda', kind: 'archer' }];
-    s.men.slice(0, RIDE).forEach((m, i) => this.join(m, i)); b.map.gate(!!s.breach || s.free.includes('keep')); this.war = new War(b, s); b.host = this.war;
+    c.x = c.px = s.hold ? -5.2 : s.storm ? 0.4 : f.x + 0.4; c.z = c.pz = s.hold ? 98.4 : s.storm ? 66 : f.z + 2; c.yaw = s.fire === 'keep' ? Math.PI : 0; c.fury = 30; this.fit(c); if (!s.men.length) s.men = [{ name: 'Hob', kind: 'sword' }, { name: 'Joan', kind: 'spear' }, { name: 'Edda', kind: 'archer' }];
+    s.men.slice(0, RIDE).forEach((m, i) => this.join(m, i)); b.map.gate(!!s.breach || !s.hold && s.free.includes('keep')); this.war = new War(b, s); b.host = this.war;
   }
   get open() { return this.s.opened ||= this.s.free.filter(k => k !== 'keep').length >= NEED; }
+  /** The last of them have turned their backs on our walls. */
+  win() { this.won = this.b.world.time; }
   /** What the smith has done for him. */
   fit(c: Fighter) { const u = this.s.up, old = c.maxHp; c.maxHp = 145 + 14 * u.mail; c.hp = Math.min(c.maxHp, c.hp + Math.max(0, c.maxHp - old)); c.might = 1 + 0.09 * u.edge; c.wind = 1 + 0.14 * u.wind; c.heat = 1 + 0.18 * u.rage; for (const f of this.b.world.fighters) if (f.side === 0 && f !== c && !(f as any).hosted) this.arm(f); if (this.war) this.war.arms = [1 + 0.07 * u.men, 1 + 0.08 * this.s.round]; }
   private arm(f: Fighter) { const k = 1 + 0.10 * this.s.up.men, r = f.hp / f.maxHp; f.might = k; f.maxHp = this.b.base(f.kind) * k * 1.12; f.hp = f.maxHp * r; }
@@ -78,7 +83,7 @@ export class Valley {
       for (const f of up) { f.set('gone', 9, w.time); w.ev('gone', f); } this.bands = this.bands.filter(q => q !== k); if (k.beat) { this.beaten.add(k.id); this.pay(12, null); w.ev('beaten', c, { place: k.id }); } else this.free(k.id);
     }
     if (b.squads[1] !== this.first) b.squads[1] = this.first;
-    this.fire(dt); this.tidy(dt); if (this.won && w.time - this.won > 3.5 && !b.over) { b.over = 1; b.overT = w.time; } if (!b.over && c.phase === 'dead') { b.over = 2; b.overT = w.time; s.falls++; s.silver = Math.round(s.silver * 0.8); this.war.book(); for (const k of ['spear', 'sword', 'axe', 'bow'] as Kind[]) if (!s.at![k]) s.army![k] = Math.max(s.army![k] ? 3 : 0, Math.round(s.army![k] * 0.78)); }
+    this.fire(dt); this.tidy(dt); if (this.won && w.time - this.won > 3.5 && !b.over) { b.over = 1; b.overT = w.time; } if (!b.over && this.war.hold?.ended === 'lost') { b.over = 2; b.overT = w.time; } if (!b.over && c.phase === 'dead') { b.over = 2; b.overT = w.time; s.falls++; s.silver = Math.round(s.silver * 0.8); this.war.book(); for (const k of ['spear', 'sword', 'axe', 'bow'] as Kind[]) if (!s.at![k]) s.army![k] = Math.max(s.army![k] ? 3 : 0, Math.round(s.army![k] * 0.78)); }
   }
   /** The band that matters most to the captain now; the rest of the game speaks to it. */
   get first(): Squad { let q = this.b.idle, d = 1e9; for (const k of this.bands) { const e = hyp(k.squad.land!, this.b.cap) - (k.squad.alarmed ? 60 : 0); if (e < d) { d = e; q = k.squad; } } return q; }
@@ -89,7 +94,7 @@ export class Valley {
   }
   /** Hold still by a fire that is ours, and everyone is made whole again. */
   private fire(dt: number) {
-    const b = this.b, c = b.cap, w = b.world; this.near = null; for (const id of ['camp', ...this.s.free]) if (hyp(c, FIRES[id]) < 3.2) this.near = id; const calm = !this.bands.some(k => k.squad.alarmed); if (!this.near || !calm || !this.asking || c.phase !== 'free') { this.rest = 0; return; } (c as any).kneel = w.time; this.rest += dt; if (this.rest < 1.3) return;
+    const b = this.b, c = b.cap, w = b.world; this.near = null; for (const id of ['camp', ...this.s.free]) if (hyp(c, FIRES[id]) < 3.2) this.near = id; const calm = !this.bands.some(k => k.squad.alarmed) && (!this.war.hold || this.war.hold.quiet); if (!this.near || !calm || !this.asking || c.phase !== 'free') { this.rest = 0; return; } (c as any).kneel = w.time; this.rest += dt; if (this.rest < 1.3) return;
     this.rest = 0; this.asking = false; this.camp(this.near);
   } asking = false;
   camp(id: string) {
@@ -116,7 +121,7 @@ export class Valley {
   swap(name: string) { const m = this.s.men, i = m.findIndex(q => q.name === name); if (i < RIDE) return; const [q] = m.splice(i, 1), [old] = m.splice(RIDE - 1, 1, q); if (old) m.push(old); this.camp(this.near || this.s.fire); }
   /** What to do now, in one line. */
   get goal(): { text: string; id: string | null } {
-    const s = this.s, k = this.bands.find(k => k.squad.alarmed && !k.beat && hyp(k.squad.land!, this.b.cap) < 50); if (k) { const n = this.b.world.fighters.filter(f => f.side === 1 && f.group === k.squad.group && f.up).length; return { text: `${HOLDS[k.id].task}: ${n + this.war.cos.filter(c => c.side && c.from === k.id && c.fit).reduce((q, c) => q + c.alive, 0)} left`, id: k.id }; }
+    if (this.war.hold) return { text: this.war.hold.news, id: 'keep' }; const s = this.s, k = this.bands.find(k => k.squad.alarmed && !k.beat && hyp(k.squad.land!, this.b.cap) < 50); if (k) { const n = this.b.world.fighters.filter(f => f.side === 1 && f.group === k.squad.group && f.up).length; return { text: `${HOLDS[k.id].task}: ${n + this.war.cos.filter(c => c.side && c.from === k.id && c.fit).reduce((q, c) => q + c.alive, 0)} left`, id: k.id }; }
     const R = this.war.raiding(); if (R.length) return { text: `Ranulf’s men are marching on ${SITES[R[0].raid].name.replace(/^The /, 'the ')}: ${R.reduce((q, c) => q + c.alive, 0)} of them`, id: R[0].raid };
     if (this.won) return { text: 'The valley is free', id: null }; if (this.open) return { text: this.war.siege.news, id: 'keep' }; const n = s.free.length; return { text: n ? `Free ${NEED - n} more place${NEED - n === 1 ? '' : 's'} before you can storm the castle` : `Free ${NEED} places before you can storm Ranulf’s castle. Start with Millbrook`, id: n ? null : 'village' };
   }

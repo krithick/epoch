@@ -74,12 +74,35 @@ def leaf(stage):
     for z in (.45, 1.95, 3.05):
         L = W if stage < 2 or z > 1.98 or z < 1 else W * .42; p += [bx((L / 2, s * .062, z), (L, .025, .13), I, RY(.05 * stage if z > 1 and z < 2 else 0), 1) for s in (1, -1)]; p += [bx((.10 + k * .27, s * .078, z), (.045, .03, .045), I) for k in range(int(L / .27)) for s in (1, -1)]
     p += [bx((W / 2, -.10, z), (W * .96, .10, .16), BEAM(), None, 1) for z in (.8, 2.6) if stage < 2 or z > 2]; return p
-JOBS = [('kwalk', kwalk), ('kdeck0', lambda: kdeck(-.85)), ('kdeck1', lambda: kdeck(2.85)), ('ramcart', ramcart), ('ramwheel', ramwheel), ('ramlog', ramlog), ('ladder', ladder), ('door0', lambda: leaf(0)), ('door1', lambda: leaf(1)), ('door2', lambda: leaf(2))]
+GATEX, TOPZ, OUT = 4.42, 6.72, 2.36                                        # where the levers stand, how high the cauldron hangs, how far before the wall
+def pot():
+    """the cauldron; it turns about the x axis through its ears"""
+    I = IRON(); prof = [(-.62, .05), (-.60, .24), (-.50, .41), (-.32, .53), (-.10, .575), (.10, .55), (.17, .60), (.225, .605), (.23, .55), (.17, .505), (-.02, .515), (-.03, .50)]
+    o = loft('pot', [((0, 0, z), r, r, (0, 0, 1)) for z, r in prof], 28, False); smooth(o); p = [paint(o, I)]; t = mat('tar', (.035, .020, .010), .22, 0, 'leather', (.09, .035, .010)); p.append(paint(loft('tar', [((0, 0, -.02), .52, .52, (0, 0, 1)), ((0, 0, .0), .515, .515, (0, 0, 1)), ((0, 0, .005), .02, .02, (0, 0, 1))], 28, True), t))
+    p += [paint(loft('bd', [((0, 0, z), r, r, (0, 0, 1)) for z, r in ((-.335, .52), (-.33, .548), (-.27, .565), (-.265, .54))], 28, False), I)]
+    for s in (1, -1): p += [bar((s * .55, 0, .02), (s * .74, 0, .02), .042, I, 8), bar((s * .70, 0, -.07), (s * .70, 0, .13), .055, I, 8)]
+    for k in range(3): a = k * 2.094 + .5; p.append(bar((math.cos(a) * .30, math.sin(a) * .30, -.52), (math.cos(a) * .36, math.sin(a) * .36, -.74), .035, I, 6))
+    return p
+def potframe():
+    """two arms over the battlement, the beam between them, chains, and ropes to both ends of the wall"""
+    B, I, R, T = BEAM(), IRON(), ROPE(), 7.62; p = []
+    for s in (1, -1):
+        p += [bx((s * 1.02, .65, T), (.19, 3.9, .21), B, None, 1), bar((s * 1.02, 1.62, 5.95), (s * 1.02, OUT - .15, T - .06), .075, B, 7), bx((s * 1.02, 1.63, 6.6), (.20, .12, 1.7), B, None, 1), bx((s * 1.02, OUT, T), (.24, .10, .26), I), bx((s * 1.02, 1.1, T), (.215, .10, .235), I)]
+        for k in range(6): z = TOPZ + .10 + k * (T + .02 - TOPZ - .10) / 5.5; a = k % 2 * 1.57; p.append(bx((s * .70, OUT, z + .06), (.075 if k % 2 else .028, .028 if k % 2 else .075, .17), I, RZ(.2)))
+        # the rope: round the beam, over the tower, down to the lever
+        pts = [(s * .30, OUT - .56, TOPZ + .22), (s * .34, 1.2, T + .16), (s * .60, -.95, T + .12), (s * 2.6, -1.35, 8.42), (s * 4.28, -1.72, 8.05), (s * GATEX, -2.1, 5.72)]
+        for q0, q1 in zip(pts, pts[1:]): p.append(bar(q0, q1, .024, R, 6))
+        p += [bar((s * 2.6, -1.35, 7.1), (s * 2.6, -1.35, 8.46), .055, B, 6), bar((s * 4.30, -1.55, 7.2), (s * 4.30, -1.74, 8.12), .055, B, 6)]
+    p += [bar((-1.25, OUT, T + .02), (1.25, OUT, T + .02), .085, B, 9), bar((-1.25, -.95, T + .10), (1.25, -.95, T + .10), .085, B, 9), bar((-1.18, 1.2, T + .13), (1.18, 1.2, T + .13), .06, B, 8)]; return p
+def lever():
+    """stands at the end of the gallery; whoever leans against it tips the cauldron"""
+    B, I, W = BEAM(), IRON(), WOOD(); return [bx((0, 0, .72), (.12, .15, 1.44), B, None, 1), bar((0, -.40, 1.10), (0, .40, 1.10), .038, W, 8), bx((0, 0, 1.10), (.135, .17, .13), I), bx((0, 0, 1.38), (.135, .165, .07), I), bx((0, 0, .06), (.30, .34, .12), B, None, 1)]
+JOBS = [('kwalk', kwalk), ('kdeck0', lambda: kdeck(-.85)), ('kdeck1', lambda: kdeck(2.85)), ('ramcart', ramcart), ('ramwheel', ramwheel), ('ramlog', ramlog), ('ladder', ladder), ('door0', lambda: leaf(0)), ('door1', lambda: leaf(1)), ('door2', lambda: leaf(2)), ('pot', pot), ('potframe', potframe), ('lever', lever)]
 if __name__ == '__main__':
     clear(); done = []
     for n, f in JOBS: ps = f(); o = join(n, *ps) if len(ps) > 1 else ps[0]; o.name = n; done.append(only([o], lambda: vcol(o)))
     for q in done: q.hide_set(False); q.hide_render = False
     keep_ = set(done); [bpy.data.objects.remove(q) for q in list(bpy.data.objects) if q not in keep_]; export('siege')
     if os.environ.get('SHOT'):
-        for q, l in zip(done, ((0, 0, 0), (0, 0, 0), (15, 0, 0), (-3, -16, 0), (-.0, -16, .46), (2.6, -16, 1.15), (5.2, -16, 0), (7, -16, 0), (9.6, -16, 0), (12.2, -16, 0))): q.location = l
+        for q, l in zip(done, ((0, 0, 0), (0, 0, 0), (15, 0, 0), (-3, -16, 0), (-.0, -16, .46), (2.6, -16, 1.15), (5.2, -16, 0), (7, -16, 0), (9.6, -16, 0), (12.2, -16, 0), (-10, -14, 1.2), (-10, -22, -5), (-14.5, -16, 0))): q.location = l
         shot('siege', (6, -36, 13), (4, -6, 1.5), (1600, 900), 36)

@@ -33,6 +33,14 @@ const STEPS: Record<string, Step[]> = {
     { t: 'The gate: hold [E] beside it to open it from inside, or let the ram break it.', m: 'The gate: tap the words beside it to open it from inside, or let the ram break it.', ok: g => g.z.opened > 0 },
     { t: 'The way is open. [3], everyone charges. Bring down Ranulf.', m: 'The way is open. [Charge], and bring down Ranulf.', ok: wait(9) },
   ],
+  hold: [
+    { t: 'Ranulf is coming with an army. Your archers and swords are on the wall, your spears hold the gate, your axes wait in the yard.', ok: wait(8) },
+    { t: 'Heaps of stones lie along the wall. Stand at one and press [E]: you throw a stone at whoever is below.', m: 'Heaps of stones lie along the wall. Stand at one and tap the words: you throw a stone at whoever is below.', ok: g => g.b.cap.doing === 'stone' || g.k.wave > 1 },
+    { t: 'When a ladder comes up, run to the top of it. Press [E] and push until it falls.', m: 'When a ladder comes up, run to the top of it. Tap the words and push until it falls.', ok: g => g.b.cap.phase === 'heave' && typeof g.b.cap.lad === 'object' && !!g.b.cap.lad || g.k.wave > 2 },
+    { t: 'Next to the gate, at the end of the wall, stands a lever. [E] pours burning pitch over the gate. Wait until the ram is there.', m: 'Next to the gate, at the end of the wall, stands a lever. Tap the words to pour burning pitch over the gate. Wait until the ram is there.', ok: g => g.k.pours > 0 || g.k.wave > 2 && g.k.quiet },
+    { t: 'Between two attacks, hold [E] at the fire in the yard: rest, hire soldiers, buy better arms.', m: 'Between two attacks, tap the words at the fire in the yard: rest, hire soldiers, buy better arms.', ok: g => g.h.page() === 'camp' || g.k.wave > 2 && !g.k.quiet },
+    { t: '[7] sends soldiers to the gate, [8] onto the wall, [9] into the yard. Your shoulder helps at the gate, too: [E] beside it.', m: '[Hold the gate], [Man the wall] and [Wait in the yard] move your soldiers. Your shoulder helps at the gate, too.', ok: wait(10) },
+  ],
 };
 export const LENGTH = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.length]));
 const $ = (i: string) => document.getElementById(i)!;
@@ -41,6 +49,7 @@ export class Guide {
   constructor(public h: GuideHooks) { $('guideN').onclick = () => this.skip(); }
   get b() { return this.h.battle(); }
   get z() { return this.b.valley!.war.siege; }
+  get k() { return this.b.valley!.war.hold!; }
   get on() { return !!this.mode && this.at < STEPS[this.mode].length; }
   begin(mode: string) { this.mode = STEPS[mode] ? mode : ''; { const n = this.h.saved()[mode] || 0, all = STEPS[mode]?.length || 0; this.at = !this.mode ? 0 : n >= all - 1 ? all : mode === 'valley' ? n : 0; } this.t = 0; this.rest = 1.6; this.shown = -1; this.since = this.mode ? this.b.world.time : 0; this.draw(); }
   end() { this.mode = ''; this.draw(); }

@@ -34,6 +34,19 @@ When three places are free, a ram and six ladders stand ready before Ranulf's wa
 
 `src/sim/siege.ts` has the rules. The galleries are real ground: `floor()` in `map.ts` gives their height, `gap()` keeps men on different levels from reaching each other, and `bars()` stops arrows and the camera at the right height. `src/client/storm.ts` draws the engines, doors, stones and planks; the models come from `blender/siege.py` (`python siege.py out`, then `gltf-transform optimize out/siege.glb assets/siege.glb --compress quantize ...` as in `build.sh`). `SIEGE=80 node dist/ride.cjs 3 0.4 0 v` storms it without graphics; `NORAM=1` uses only ladders, `NOLAD=1` only the ram.
 
+### Defending the castle
+
+**Defend the castle** on the menu turns it round: you are inside with 26, 45 or 63 soldiers, and Ranulf comes three times, first with ladders, then with a ram, at last himself. Each time you win he brings more men the next time.
+
+- **Push ladders off**: `E` at the top of one. Whoever is on it goes down with it.
+- **Stones**: `E` at a heap throws one at whoever you look at below.
+- **Burning pitch**: `E` at the lever at either end of the gate tips the cauldron over it. It sets the ram on fire and needs 38 seconds to get hot again.
+- **The gate**: `E` behind it. Your shoulder takes a part of each blow of the ram, and mends the doors when it is not there.
+- **Your soldiers** have duties and see to them alone: `7` the gate, `8` the wall, `9` the yard. Any other order takes them away from it, and the same keys send them back.
+- **Between attacks** there are 40 seconds (`N` cuts that short): half of the fallen get up, the gate is mended, and at the fire in the yard you can rest, hire and buy.
+
+`src/sim/hold.ts` leads both sides; `att` in `src/sim/siege.ts` says who attacks, and the ram, ladders, stones and the gate work the same way for either. `node dist/hold.cjs 5 0.5 80` defends it without graphics (`LAZY=1`: the captain only fights whoever comes to him, `SLOW=4`: he makes up his mind every 4 seconds). The cauldron, its frame and the levers come from `blender/siege.py`.
+
 ## How the fighting works
 
 Every blow comes from one of four sides: above, right, left, or a thrust from below. A guard covers one side at a time, and it takes a moment to move. So a fight is about finding the open side, making him guard the wrong one (a feint), or being faster than he can answer (combos, and the riposte after a parry). Where a blow lands matters: helmets turn cuts to the head, mail turns cuts to the side, a thrust gets through both.

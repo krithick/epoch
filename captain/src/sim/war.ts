@@ -4,6 +4,7 @@ import type { Battle } from './battle';
 import { ANGLE, type Fighter } from './core';
 import { Company, type Do, Host, type Kind, Soldier } from './host';
 import { GATE, SITES, WALK, WORLD, floor, gap, raised, within } from './map';
+import { Hold } from './hold';
 import { AT_LEVER, Siege } from './siege';
 import { Squad } from './squad';
 import { FIRES, HOLDS, type ValleyState } from './valley';
@@ -20,13 +21,21 @@ export const fresh = (free = 0): Count => ({ spear: 9 + free * 3, sword: 7 + fre
 const hyp = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z), COL = 4, GAP = 0.8, SLEEP = 116, WAKE = 104, AROUND = 30;
 
 export class War extends Host {
-  squad: Squad; siege: Siege; /** Where the captain has walked, newest first: his army strings along behind. */ road: P[] = []; private slowT = 0; private budget = 0; private paid = 0; private danger = 99; private takeT: Record<string, number> = {}; private alarm: Record<string, number> = {}; raidT = 0; hurt = none(); private counted = new Set<number>(); private heard = new Set<string>();
+  squad: Squad; siege: Siege; /** When it is we who hold the castle. */ hold: Hold | null = null; private later: { t: number; f: () => void }[] = []; /** Where the captain has walked, newest first: his army strings along behind. */ road: P[] = []; private slowT = 0; private budget = 0; private paid = 0; private danger = 99; private takeT: Record<string, number> = {}; private alarm: Record<string, number> = {}; raidT = 0; hurt = none(); private counted = new Set<number>(); private heard = new Set<string>();
   constructor(b: Battle, public s: ValleyState) {
     super(b, 0, 0, 0, s.dread || 0); this.wide = true; this.full = 4; this.mates = 1; this.bodies = 5; this.area = { x: 0, z: (WORLD.z0 + WORLD.z1) / 2, hx: WORLD.x, hz: (WORLD.z1 - WORLD.z0) / 2 }; this.squad = new Squad(1, b.world, b.net); this.squad.group = 999; this.squad.alarmed = true; this.squad.tactic = 'push'; this.squad.loose = true; this.squad.maxTokens = 2;
     s.army ||= fresh(s.free.length); s.at ||= {}; s.foe ||= {}; const cap = b.cap; this.raidT = s.storm ? 1e12 : s.free.length ? 100 : 1e9;
     for (const k of KINDS) { const c = this.found(0, k, cap.x, cap.z - 4, 0), at = s.at[k] || '', here = !at || (at !== 'camp' && !s.free.includes(at)); c.start = 0; for (let i = 0; i < s.army[k]; i++) this.muster(c); c.start = Math.max(1, s.army[k]); c.order = 'follow'; if (!here) this.guard(c, at); }
-    this.siege = new Siege(this); this.w.siege = this.siege; this.draw(); for (const id in GARRISON) if (!s.free.includes(id)) this.hold(id, s.foe[id] || (s.foe[id] = this.strength(id))); this.siege.man(this.cos.filter(c => c.from === 'keep'));
+    if (s.hold) { this.hold = new Hold(this); this.roomy = 2.2; } this.siege = new Siege(this); this.w.siege = this.siege; this.draw(); for (const id in GARRISON) if (!s.free.includes(id)) this.garrison(id, s.foe[id] || (s.foe[id] = this.strength(id))); this.siege.man(this.cos.filter(c => c.from === 'keep')); this.hold?.begin();
   }
+  /** Something that happens in a while. */
+  after(t: number, f: () => void) { this.later.push({ t: this.t + t, f }); }
+  /** A fresh company of his before our walls. */
+  enter(kind: Kind, n: number, x: number, z: number) { const c = this.found(1, kind, x, z, 0); for (let i = 0; i < n; i++) this.muster(c); c.start = n; c.files = Math.max(3, Math.min(9, Math.ceil(Math.sqrt(n * 2.2)))); c.home = { x: 5, z: 34 }; c.order = 'hold'; this.line(c); this.wakeUp(c); return c; }
+  /** Every man knows his place in it. */
+  line(c: Company) { this.rank(c); }
+  /** An order that comes from their own duty, not from the captain. */
+  ownWay(c: Company, o: Do, prey?: Company | null) { const l = c.led; this.give(c, o, undefined, undefined, undefined, prey); c.led = l; }
   /** What Ranulf keeps at a place: more in a harder valley. */
   private strength(id: string): Count { const r = 1 + 0.2 * this.s.round, o = none(); for (const k of KINDS) o[k] = Math.round(GARRISON[id][k] * r); return o; }
   private found(side: 0 | 1, kind: Kind, x: number, z: number, face: number) { const c = new Company(this.cos.length, side, kind, NAMES[kind], x, z, face); c.files = 6; c.born = this.t; if (side) c.morale -= 0.05 * this.dread; this.cos.push(c); return c; }
@@ -39,7 +48,7 @@ export class War extends Host {
 
   // ---------- places ----------
   /** The men who hold a place: each company where there is room for it, facing the way trouble comes. */
-  private hold(id: string, n: Count) { const S = SITES[id], face = HOLDS[id].land.face, all: Company[] = []; for (const k of KINDS) { if (!n[k]) continue; const c = this.found(1, k, S.x, S.z, face); c.from = id; for (let i = 0; i < n[k]; i++) this.muster(c); c.start = n[k]; c.files = Math.max(3, Math.min(8, Math.ceil(Math.sqrt(n[k] * 2)))); this.settle(c, S, face, all.map(o => o.keep!), k === 'bow' ? -5 : 5); c.asleep = true; all.push(c); } }
+  private garrison(id: string, n: Count) { const S = SITES[id], face = HOLDS[id].land.face, all: Company[] = []; for (const k of KINDS) { if (!n[k]) continue; const c = this.found(1, k, S.x, S.z, face); c.from = id; for (let i = 0; i < n[k]; i++) this.muster(c); c.start = n[k]; c.files = Math.max(3, Math.min(8, Math.ceil(Math.sqrt(n[k] * 2)))); this.settle(c, S, face, all.map(o => o.keep!), k === 'bow' ? -5 : 5); c.asleep = true; all.push(c); } }
   /** The best open ground near a place for a company of this size. */
   private settle(c: Company, S: { x: number; z: number; r?: number }, face: number, taken: P[], ahead: number) {
     let best = { x: S.x, z: S.z }, bs = -1e9; const r = this.b.rng, map = this.w.map; c.face = face; c.form = c.men.length; c.men.forEach((m, i) => { m.slot = i; }); for (let t = 0; t < 70; t++) { const a = r.next() * 6.283, d = Math.sqrt(r.next()) * ((S.r || 10) + 5), x = S.x + Math.sin(a) * d + Math.sin(face) * ahead, z = S.z + Math.cos(a) * d + Math.cos(face) * ahead; if (!map.open(x, z)) continue; c.x = x; c.z = z; let ok = 0; for (const m of c.men) { const p = this.place(c, m); if (map.open(p.x, p.z)) ok++; } let q = ok / Math.max(1, c.men.length) * 12 - d * 0.16 + (Math.sin(face) * (x - S.x) + Math.cos(face) * (z - S.z)) * 0.10; for (const o of taken) { const e = hyp(o, { x, z }); if (e < 9) q -= (9 - e) * 1.4; } if (q > bs) { bs = q; best = { x, z }; } }
@@ -71,23 +80,23 @@ export class War extends Host {
   settleIn(c: Company) { this.wakeUp(c); }
   protected work(m: Soldier, dt: number) { return this.siege.work(m, dt); }
   protected sink(m: Soldier, dt: number) { this.siege.sink(m, dt); }
-  protected think(m: Soldier) { if (m.co.task && !m.co.broken) this.siege.mind(m); else super.think(m); }
+  protected think(m: Soldier) { if (m.co.task && !m.co.broken) this.siege.mind(m); else super.think(m); if (this.hold && m.foe && this.siege.shut && within(m.x, m.z) !== within(m.foe.x, m.foe.z)) { m.foe = null; m.way = null; } }
   /** Struck down on the wall: one in three goes over the edge. */
   protected topple(m: Soldier) { if (m.alt !== null || raised(m.x, m.z) < 3 || m.z > WALK.z1) return; const out = m.z < 97.5, back = m.z > 99; if (!(out || back) || this.b.rng.next() > (back ? 0.45 : 0.25)) return; this.siege.plunge(m, m.x, out ? 95.6 : 101.3, WALK.y); }
   /** The way into the castle is open: those who waited outside find the captain again along the road. */
   rejoin() { const c = this.b.cap, a = this.road[0]; if (!a || !within(c.x, c.z)) return; const L = [{ x: a.x, z: a.z }, ...this.w.map.path(a.x, a.z, c.x, c.z)], o: P[] = []; for (let i = 1; i < L.length; i++) { const n = Math.max(1, Math.ceil(hyp(L[i], L[i - 1]) / GAP)); for (let k = 1; k <= n; k++) o.push({ x: L[i - 1].x + (L[i].x - L[i - 1].x) * k / n, z: L[i - 1].z + (L[i].z - L[i - 1].z) * k / n }); } this.road = o.reverse().concat(this.road).slice(0, 190); }
   /** The captain is over the wall and the gate still shut: nobody can follow him that way. */
-  get cutOff() { const c = this.b.cap; return !GATE.open && this.siege.standing && within(c.x, c.z); }
+  get cutOff() { const c = this.b.cap; return !this.hold && !GATE.open && this.siege.standing && within(c.x, c.z); }
 
   // ---------- on the march ----------
   private along(T: P[], L: number, side: number): P { const n = T.length; if (!n) return { x: this.b.cap.x, z: this.b.cap.z }; const u = Math.max(0, L / GAP), i = Math.min(n - 1, Math.floor(u)), j = Math.min(n - 1, i + 1), f = Math.min(1, u - i), a = T[i], b = T[j], h = i < n - 1 ? [a, b] : n > 1 ? [T[n - 2], T[n - 1]] : [a, a], dx = h[0].x - h[1].x, dz = h[0].z - h[1].z, l = Math.hypot(dx, dz) || 1; return { x: a.x + (b.x - a.x) * f + dz / l * side, z: a.z + (b.z - a.z) * f - dx / l * side }; }
   place(c: Company, m: Soldier): P { if (c.task) return this.siege.place(c, m); if (c.spots) { const p = c.spots.get(m.id); if (p) return p; } if (!c.column) return super.place(c, m); const r = Math.floor(m.slot / COL), k = m.slot % COL - (COL - 1) / 2; return this.along(c.order === 'follow' ? this.road : c.trail, c.off + 0.6 + r * 1.45, k * 1.02 + ((m.slot * 7) % 5 - 2) * 0.05); }
   protected rank(c: Company, put = false) { if (!c.column || put) { super.rank(c, put); return; } const T = c.order === 'follow' ? this.road : c.trail, at = (m: Soldier) => { let b = 0, bd = 1e9; for (let i = 0; i < T.length; i += 2) { const d = (T[i].x - m.x) ** 2 + (T[i].z - m.z) ** 2; if (d < bd) { bd = d; b = i; } } return b; }; const L = c.men.filter(m => m.up).map(m => [m, at(m)] as const).sort((a, b) => a[1] - b[1]); L.forEach(([m], i) => { m.slot = i; }); c.form = L.length; }
   give(c: Company, o: Do, at?: P, face?: number, wide?: number, prey?: Company | null) {
-    const was = c.column; if (was) { const m = c.middle(); c.x = m.x; c.z = m.z; c.column = false; } if (!c.side && o !== 'move' && o !== 'hold' && o !== 'wall') c.post = ''; if (c.task) this.release(c); super.give(c, o, at, face, wide, prey); c.path = []; c.goal = null; if (o === 'back') { const m = c.middle(), e = this.nearest(c, 60), q = e ? e.middle() : { x: m.x + Math.sin(c.face), z: m.z + Math.cos(c.face) }, l = hyp(m, q) || 1, t = this.w.map.nearest(m.x + (m.x - q.x) / l * 17, m.z + (m.z - q.z) / l * 17); c.to = { x: t.x, z: t.z, face: this.towards(m, q) }; }
+    if (this.hold && !c.side) { c.led = true; c.spots = null; } const was = c.column; if (was) { const m = c.middle(); c.x = m.x; c.z = m.z; c.column = false; } if (!c.side && o !== 'move' && o !== 'hold' && o !== 'wall') c.post = ''; if (c.task) this.release(c); super.give(c, o, at, face, wide, prey); c.path = []; c.goal = null; if (o === 'back') { const m = c.middle(), e = this.nearest(c, 60), q = e ? e.middle() : { x: m.x + Math.sin(c.face), z: m.z + Math.cos(c.face) }, l = hyp(m, q) || 1, t = this.w.map.nearest(m.x + (m.x - q.x) / l * 17, m.z + (m.z - q.z) / l * 17); c.to = { x: t.x, z: t.z, face: this.towards(m, q) }; }
   }
   /** Ours do not run after every man in the valley: when those they charged are beaten and nobody else is close, they come back. */
-  protected next(c: Company, p: P) { if (c.side) { super.next(c, p); return; } const cap = this.b.cap, q = this.strayed(c) ? null : this.nearest(c, 34, o => !o.broken && (!!c.post || hyp(o.middle(), cap) < 60)); if (q) { c.prey = q; return; } if (this.siege.shut && this.siege.standing && within(p.x, p.z)) { this.give(c, 'move', AT_LEVER, Math.PI); this.tell(`${c.name}: open the gate!`, c); return; } if (c.post && c.keep) { const id = c.post; this.give(c, 'move', c.keep, c.keep.face); c.post = id; } else { this.give(c, 'follow'); this.tell(`${c.name}: back to the captain!`, c); } }
+  protected next(c: Company, p: P) { if (c.side) { super.next(c, p); return; } if (this.hold) { const q = this.nearest(c, 40, o => !o.broken && within(o.middle().x, o.middle().z)); if (q) c.prey = q; else { c.led = false; this.hold.post(c); } return; } const cap = this.b.cap, q = this.strayed(c) ? null : this.nearest(c, 34, o => !o.broken && (!!c.post || hyp(o.middle(), cap) < 60)); if (q) { c.prey = q; return; } if (this.siege.shut && this.siege.standing && within(p.x, p.z)) { this.give(c, 'move', AT_LEVER, Math.PI); this.tell(`${c.name}: open the gate!`, c); return; } if (c.post && c.keep) { const id = c.post; this.give(c, 'move', c.keep, c.keep.face); c.post = id; } else { this.give(c, 'follow'); this.tell(`${c.name}: back to the captain!`, c); } }
   protected strayed(c: Company) { return !c.side && c.engaged < 0.12 && (c.post && c.keep ? hyp(c.middle(), c.keep) > 60 : hyp(c.middle(), this.b.cap) > 72); }
   protected march(c: Company, dt: number) {
     if (c.asleep) { this.trudge(c, dt); return; } if (c.task || c.spots) return; if (c.broken || c.order === 'charge') { c.column = false; return; } const cap = this.b.cap;
@@ -118,17 +127,17 @@ export class War extends Host {
     for (let i = c.route.length - 1; i >= 0; i--) if (hyp(c.route[i], m) > 0.8 && map.clear(m.x, m.z, c.route[i].x, c.route[i].z)) { m.way = c.route[i]; return; } if (this.budget > 0) { this.budget--; const q = map.nearest(p.x, p.z); m.way = map.path(m.x, m.z, q.x, q.z)[0] || null; }
   }
   // ---------- running ----------
-  protected rout(c: Company) { super.rout(c); const m = c.middle(), h = c.side ? !within(m.x, m.z) && !GATE.open ? { x: SITES.keep.x, z: SITES.keep.z - 27 } : c.home || { x: SITES.keep.x, z: SITES.keep.z - 8 } : this.haven(m), o = this.w.map.nearest(m.x, m.z); c.column = false; if (c.task) this.release(c); c.spots = null; c.path = [o, ...this.w.map.path(o.x, o.z, h.x, h.z)]; for (const s of c.men) { s.wp = 0; s.way = null; } if (!c.side) c.post = ''; }
+  rout(c: Company) { super.rout(c); const m = c.middle(), h = this.hold ? c.side ? { x: 5, z: 34 } : { x: SITES.keep.x, z: SITES.keep.z + 15 } : c.side ? !within(m.x, m.z) && !GATE.open ? { x: SITES.keep.x, z: SITES.keep.z - 27 } : c.home || { x: SITES.keep.x, z: SITES.keep.z - 8 } : this.haven(m), o = this.w.map.nearest(m.x, m.z); c.column = false; if (c.task) this.release(c); c.spots = null; c.path = [o, ...this.w.map.path(o.x, o.z, h.x, h.z)]; for (const s of c.men) { s.wp = 0; s.way = null; } if (!c.side) c.post = ''; }
   /** The nearest fire of ours that is not in the middle of it. */
   private haven(m: P) { let b: P = FIRES.camp, bd = 1e9; for (const id of ['camp', ...this.s.free]) { const f = FIRES[id], d = hyp(f, m); if (d > 26 && d < bd) { bd = d; b = f; } } return b; }
   protected flee(m: Soldier): P { const T = m.co.path; while (m.wp < T.length - 1 && (hyp(T[m.wp], m) < 3 || this.w.map.clear(m.x, m.z, T[m.wp + 1].x, T[m.wp + 1].z) && hyp(T[m.wp], m) < 14)) m.wp++; const p = T[m.wp]; if (!p) return super.flee(m); const d = hyp(p, m) || 1; return { x: (p.x - m.x) / d, z: (p.z - m.z) / d }; }
   protected left(m: Soldier) { if (!m.side) return false; const T = m.co.path, end = T[T.length - 1]; if (hyp(m, this.b.cap) < 78 && !(end && hyp(end, m) < 6)) return false; const s = this.s; if (!s.free.includes('keep') && !within(m.x, m.z)) { const k = this.cos.find(c => c.from === 'keep' && c.kind === m.kind && c.asleep); if (k && k.alive < GARRISON.keep[m.kind] * 1.3) { const n = this.muster(k); n.x = n.px = k.x; n.z = n.pz = k.z; } } return true; }
   protected end() { /* the valley decides when it is over */ }
-  protected lead(side: 0 | 1) { if (side) this.generals(); }
+  protected lead(side: 0 | 1) { if (side && !this.hold) this.generals(); }
 
   // ---------- the other side ----------
   tick(dt: number) {
-    const c = this.b.cap, off = this.cutOff || c.phase === 'climb'; if (!off && (!this.road.length || hyp(c, this.road[0]) > 12)) this.draw(); if (!off && hyp(c, this.road[0]) > GAP) { this.road.unshift({ x: c.x, z: c.z }); if (this.road.length > 190) this.road.pop(); } this.budget = this.siege.begun && this.siege.standing ? 1 : ++this.paid % 3 ? 0 : 1; super.tick(dt); this.siege.tick(dt); if ((this.slowT -= dt) > 0) return; this.slowT = 0.5; this.sleepers(); this.afar(); this.raids(0.5); this.taking(0.5); this.gather(); this.book();
+    const c = this.b.cap, off = this.cutOff || c.phase === 'climb'; if (!off && (!this.road.length || hyp(c, this.road[0]) > 12)) this.draw(); if (!off && hyp(c, this.road[0]) > GAP) { this.road.unshift({ x: c.x, z: c.z }); if (this.road.length > 190) this.road.pop(); } this.budget = this.siege.begun && this.siege.standing ? 1 : ++this.paid % 3 ? 0 : 1; super.tick(dt); this.siege.tick(dt); if (this.hold) { this.hold.tick(dt); for (const q of this.later) if (this.t >= q.t) q.f(); this.later = this.later.filter(q => this.t < q.t); } if ((this.slowT -= dt) > 0) return; this.slowT = 0.5; this.sleepers(); this.afar(); this.raids(0.5); this.taking(0.5); this.gather(); this.book();
   }
   private sleepers() {
     const cap = this.b.cap; this.danger = 99; for (const c of this.cos) { if (!c.alive) continue; const d = hyp(c.middle(), cap); if (c.asleep ? d < WAKE : d > SLEEP && !c.engaged) { c.asleep = !c.asleep; if (!c.asleep) { c.column = !!c.to; if (c.column && !c.trail.length) c.trail = [{ x: c.x, z: c.z }]; this.wakeUp(c); } else { const m = c.men.filter(o => o.up); c.asleep = false; const p = c.middle(); c.asleep = true; if (!c.column) { c.x = p.x; c.z = p.z; } c.column = false; c.path = []; c.goal = null; void m; if (c.broken) { if (c.side) for (const o of c.men) if (o.up) o.gone = true; } } } if (c.side && c.fit && !c.asleep && (c.from ? this.alarm[c.from] !== undefined || d < 30 : true)) this.danger = Math.min(this.danger, d); }

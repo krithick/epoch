@@ -176,3 +176,14 @@ body.touch #guide { top: 64px; width: 46vw; left: 38%; padding: 8px 12px 26px; }
 #rackL { margin: 7px 0 0; font-size: 14px; color: var(--dim); text-align: right; } @media (max-height: 560px) { #rackL { margin: 2px 0 0; font-size: 12px; } }
 /* the crossbow: grey while it is empty, a flash when the bolt is in */
 #sight.load { opacity: .75; filter: saturate(0) brightness(.85); } #sight.ready { filter: brightness(1.9); }
+/* holding the castle: when they come, what needs you, and your own orders */
+#fieldO [data-o=gate], #fieldO [data-o=man], #fieldO [data-o=yard] { display: none; } #hud.keep #fieldO [data-o=gate], #hud.keep #fieldO [data-o=man], #hud.keep #fieldO [data-o=yard] { display: flex; background: rgba(110, 34, 18, .82); }
+#waveB { position: absolute; left: 50%; top: 134px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; font-size: 19px; white-space: nowrap; text-shadow: 0 1px 4px #000; } #waveB[hidden], #waveN[hidden] { display: none; } #waveB b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#waveN { pointer-events: auto; display: flex; gap: 8px; align-items: center; padding: 6px 12px; font: 500 16px/1.2 'Grenze', serif; color: inherit; background: rgba(20, 14, 10, .62); border: 0; border-radius: 3px; cursor: pointer; } #waveN:hover { background: rgba(110, 34, 18, .9); } #waveN.nokey kbd { display: none; }
+#wallM { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } .wm { position: absolute; left: 0; top: 0; display: grid; justify-items: center; font-size: 17px; font-weight: 600; line-height: 1.05; color: #ffd9c4; text-shadow: 0 1px 3px #000, 0 0 8px #000; will-change: transform; } .wm::after { content: ''; width: 0; height: 0; margin-top: 4px; border: 7px solid transparent; border-top: 10px solid #d8482a; border-bottom: 0; } .wm.good { color: #ffe7b0; } .wm.good::after { border-top-color: #f0b03c; } .wm span { font-weight: 500; font-size: 14px; } .wm span:empty { display: none; } .wm i { height: 4px; margin-top: 3px; background: #f0b03c; justify-self: start; }
+body.touch #waveB { top: 20px; font-size: 15px; } body.touch #waveB:has(#waveN[hidden]) { display: none; } @media (orientation: portrait) { body.touch #waveB { top: 194px; } }
+#waveB { transition: opacity .3s; } #hud:has(#toast.on) #waveB { opacity: 0; } .wm.bare b, .wm.bare span { visibility: hidden; }
+#rose { transition: opacity .3s; } #rose.bare { opacity: 0; } body.touch #hud.above #armyBar { bottom: auto; } body.touch #hud.keep #fieldO [data-o=hold], body.touch #hud.keep #fieldO [data-o=wall], body.touch #hud.keep #fieldO [data-o=back] { display: none; }
+body:not(.touch) #hud:has(#guide:not([hidden])) #waveB { top: 204px; } body:not(.touch) #hud:has(#guide:not([hidden])) #gateB { top: 244px; } body:not(.touch) #hud.keep #gateB { top: 172px; }
+body.touch #hud.war:has(#hint.on) #toast { opacity: 0; }
+#hud.above #waveB { top: 22px !important; }
