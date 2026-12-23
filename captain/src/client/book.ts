@@ -64,7 +64,7 @@ export const TOPICS: Topic[] = [
   ] },
   { id: 'beaten', name: 'Beaten men', intro: 'What you do with them is seen by all the others.', list: [
     { n: 'Finish him', k: '[E] when he is badly hurt or staggering', t: 'Tap the words on the screen', x: 'A killing move for two men. Which one depends on your weapon.', see: 'x:through', arm: 'sword', w: 'execute execution kill finishing move' },
-    { n: 'Take him in', k: '[E] at a man on his knees', t: '[Take him in]', x: 'He changes sides and fights for you. Leaders always refuse, and so do men who have lost a limb.', see: 's:dub', arm: 'sword', w: 'recruit surrender prisoner join mercy' },
+    { n: 'Take him in', k: '[E] at a man on his knees', t: '[Take him in]', x: 'A white flag shows where he kneels. Walk right up to him. He changes sides and fights for you. Leaders always refuse, and so do men who have lost a limb.', see: 's:dub', arm: 'sword', w: 'recruit surrender surrendered prisoner join mercy white flag captive' },
     { n: 'Kill him', k: '[F] at a man on his knees', t: '[Kill him]', x: 'The others see it. Fewer will kneel after that.', see: 's:judge', arm: 'sword', w: 'surrender prisoner execute behead' },
     { n: 'After the battle', k: 'Choose on the last page', t: 'Choose on the last page', x: 'After the ford or an army battle you decide what becomes of everyone still on his knees.', w: 'prisoners captives' },
     { n: 'Blood and limbs', k: 'Menu, Blood', t: 'Menu, Blood', x: 'Everything, no lost limbs, or no blood at all.', w: 'gore dismemberment off option' },

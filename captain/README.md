@@ -108,6 +108,10 @@ The game has its own manual: `F1`, `?`, or **How to play** on the menu and in th
 - Practice has 18 lessons, each of which can be started alone (`LESSONS` in `main.ts`).
 - `src/client/guide.ts` leads through the first valley, army battle and siege one step at a time. `N` skips a step.
 
+## Surrender
+
+A beaten man may drop to his knees. `src/client/white.ts` puts a small white flag above each of them (fighters and the simple soldiers of the armies alike); it grows with the distance, so he can be found in a crowd, from far away and from above. Beside him, `E` takes him in and `F` kills him.
+
 ## The animation room
 
 A tab in the game. Pick two men, a weapon and a move, and choose whether it lands, is blocked, parried or misses. Slow it down, step frame by frame, drag the timeline, turn the camera, show the skeleton and the blade's path, and switch each part of the rig on or off. It drives the same fight and the same bodies as the game.
