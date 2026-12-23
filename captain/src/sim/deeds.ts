@@ -6,7 +6,7 @@ import { batter } from './shield';
 
 /** A weapon lying about. `from`: it still belongs to the body of this man (the picture shows it there); -1: it lies by itself. `tilt`: 1 stuck upright in the ground, 0 flat. */
 export interface Item { id: number; key: string; x: number; z: number; y: number; yaw: number; tilt: number; from: number }
-export type Doing = '' | 'take' | 'pluck' | 'bind' | 'cry' | 'dub' | 'stand';
+export type Doing = 'stone' | '' | 'take' | 'pluck' | 'bind' | 'cry' | 'dub' | 'stand';
 /** How weapons fly: metres a second, and what they do when they arrive. */
 export const FLY: Record<string, { v: number; dmg: number }> = { spear: { v: 22, dmg: 86 }, axe: { v: 14.5, dmg: 90 }, sword: { v: 15, dmg: 56 }, long: { v: 13.5, dmg: 66 }, knife: { v: 20, dmg: 42 } };
 /** The five ways to finish a man. How long each lasts, when the blow falls, what it takes off, and how far apart the two stand. */

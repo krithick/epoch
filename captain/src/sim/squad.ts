@@ -2,12 +2,12 @@
 // and what the enemy learns about the captain. Both sides use this same code.
 import { ANGLE, Fighter, Order, World, idle } from './core';
 import { A, duel } from './brain';
-import { BRIDGE, PLACES, WORLD } from './map';
+import { gap, BRIDGE, PLACES, WORLD } from './map';
 import { LINES } from './barks';
 
 type P = { x: number; z: number };
 export interface Lesson { ctx: number; choice: number; by: string; id: number }
-const hyp = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z);
+const hyp = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z) + gap(a.x, a.z, b.x, b.z);
 const DEFENCE = (a: number) => a === A.wait || a === A.back || a === A.left || a === A.right || a === A.block || a === A.dodge;
 
 /** The ground a band defends: where its men stand on watch, where the archers go, where it falls back to, and which way trouble comes from. */
