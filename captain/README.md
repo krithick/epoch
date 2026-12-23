@@ -45,6 +45,12 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 
 `G` throws whatever is in hand (a spear stays in the man it hits), `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
 
+### Shields and prisoners
+
+A shield is a thing in the world (`src/sim/shield.ts`): a plate with an outline, a place and a direction, told to the rules from the pose on the screen. Arrows and thrown weapons that meet it stop there and stay in it, guarding or not. Blows hack pieces off (up to four straight cuts, ragged along the grain, drawn by the `WOOD` part of `src/client/skin.ts`), nothing is stopped where a piece is missing, and in the end the rest bursts into boards that take their arrows along. The simple men in an army have the same shields.
+
+Whoever surrenders goes down on his knees. `E` takes him in: he is dubbed, his coat turns, and he fights for you (in the valley up to eight men, in an army everybody who kneels near him). `F` puts him to death, and the others will be slower to kneel. After a battle at the ford or between armies you decide about all who still kneel: take them in, let them go, or kill them. Men taken in are there at the next battle.
+
 ## Command an army
 
 Two armies on the meadow by the old road: 40, 90 or 150 men a side, in four companies (spears, swords, archers, axes). `1` to `6` are orders for everyone, `Z` chooses one company, `T` takes an order in plain words, and `C` shows the field from above, where time nearly stands still: click a company, then the ground or an enemy, or drag to draw the line it should stand in. Each win brings a bigger enemy.
