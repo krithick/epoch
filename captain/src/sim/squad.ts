@@ -14,7 +14,7 @@ const DEFENCE = (a: number) => a === A.wait || a === A.back || a === A.left || a
 export interface Ground { x: number; z: number; face: number; posts: [number, number][]; arch: [number, number][]; fall: P; river?: boolean; beat?: P[] }
 export class Squad {
   /** The band's own ground; none for the old battle at the ford, which has its plans written into it. */
-  land: Ground | null = null; group = -1; calm = 0; step = 0;
+  land: Ground | null = null; /** Men out of a larger army: they have no plans of their own. */ loose = false; group = -1; calm = 0; step = 0;
   private ours(f: Fighter) { return f.side === this.side && (this.group < 0 || f.group === this.group); }
   thinkT = 0; tactic = 'guard'; tacticT = 0; heading = 0; anchor: P = { x: 0, z: 0 }; alarmed = false; syncT = 0; syncOn = 0; ambush: P | null = null; baitId = -1; lessons: Lesson[] = []; pending: (Lesson & { at: number })[] = [];
   private said: Record<string, number> = {}; private lastSay = -9; private queue: { at: number; id: number; kind: string; v: any }[] = []; lost = 0; maxTokens = 1; mercy = 0.5; lastTogether = 0; passive = 0;
@@ -60,7 +60,7 @@ export class Squad {
     this.teach(); if (!men.length) return;
     if (this.land && this.side === 1) this.watch(men, foes, now);
     if (this.side === 0 && cap) { const want = Math.hypot(cap.vx, cap.vz) > 1.4 ? Math.atan2(cap.vx, cap.vz) : cap.yaw; this.heading += ANGLE(want - this.heading) * 0.12; this.heading = ANGLE(this.heading); }
-    this.spot(men, foes); if (this.side === 1 && !(w as any).ring) this.plan(men, foes); this.spirits(men, foes); this.rescue(men, foes); this.assign(men, foes); this.warn(men, foes);
+    this.spot(men, foes); if (this.side === 1 && !(w as any).ring && !this.loose) this.plan(men, foes); this.spirits(men, foes); this.rescue(men, foes); this.assign(men, foes); this.warn(men, foes);
   }
   /** A band that has lost sight of everyone goes back to its place, binds its wounds and calms down. Patrols walk their road. */
   private watch(men: Fighter[], foes: Fighter[], now: number) {

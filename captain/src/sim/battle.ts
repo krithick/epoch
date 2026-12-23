@@ -62,9 +62,9 @@ export class Battle {
     }
   }
   private sweep(dt: number, V: Valley) {
-    const w = this.world, all = [this.squads[0], ...V.bands.map(k => k.squad)]; for (const s of all) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
-    const by = new Map(V.bands.map(k => [k.squad.group, k.squad])); for (const f of w.fighters) if (f !== w.captain) { const s = f.side ? by.get(f.group) : this.squads[0]; if (s) s.drive(f, dt); } if (this.script) this.script(dt);
-    const from = w.events.length; w.step(dt); for (let k = from; k < w.events.length; k++) { const e = w.events[k]; if (e.k !== 'bark') { for (const s of all) s.hear(e); V.hear(e); } } V.tick(dt);
+    const w = this.world, H = V.war, all = [this.squads[0], ...V.bands.map(k => k.squad), H.squad]; for (const s of all) { s.thinkT -= dt; if (s.thinkT <= 0) { s.thinkT = 0.26 + 0.05 * s.side; s.think(); } }
+    const by = new Map(V.bands.map(k => [k.squad.group, k.squad])); by.set(999, H.squad); for (const f of w.fighters) if (f !== w.captain) { const s = f.side ? by.get(f.group) : this.squads[0]; if (s) s.drive(f, dt); } if (this.script) this.script(dt);
+    const from = w.events.length; w.step(dt); for (let k = from; k < w.events.length; k++) { const e = w.events[k]; if (e.k !== 'bark') { for (const s of all) s.hear(e); V.hear(e); if (e.k === 'cried' && e.id === this.cap.id) H.rally(this.cap); if (e.k === 'murder' && e.by === this.cap.id && ++H.put % 3 === 0) V.s.dread = Math.min(3, (V.s.dread || 0) + 1); } } V.tick(dt); H.tick(dt);
   }
   report() {
     const w = this.world, tell = (f: Fighter) => f.phase === 'dead' ? 'dead' : f.phase === 'yield' ? 'prisoner' : f.phase === 'gone' || (f.side && f.fleeing) ? 'escaped' : f.phase === 'down' || f.phase === 'out' ? 'wounded' : f.fleeing ? 'fled' : 'standing';

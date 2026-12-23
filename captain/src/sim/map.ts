@@ -168,26 +168,27 @@ export class GameMap {
   private beside(x: number, z: number) {
     if (this.open(x, z)) return { x, z }; for (const r of [0.7, 1.1, 1.6, 2.2, 3]) { let best: { x: number; z: number } | null = null; for (let k = 0; k < 20; k++) { const a = k / 20 * 6.2832, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (!this.open(u, v)) continue; let ok = true; for (let q = 1; q <= 6 && ok; q++) if (this.solid(x + (u - x) * q / 6, z + (v - z) * q / 6, q < 3 ? 0.18 : 0.28)) ok = false; if (ok) { best = { x: u, z: v }; break; } } if (best) return best; } return this.nearest(x, z);
   }
-  private static G: { g: Float32Array; from: Int32Array; seen: Int32Array; run: number } | null = null;
+  private static G: { g: Float32Array; from: Int32Array; seen: Int32Array; run: number; hf: Float64Array; hc: Int32Array; wet: Uint8Array } | null = null;
   /** A* over the grid, then the corners are pulled straight. */
   path(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] {
     if (this.clear(ax, az, bx, bz)) return [{ x: bx, z: bz }];
     const b = this.nearest(bx, bz), a = this.beside(ax, az), goal = this.cell(b.x, b.z), start = this.cell(a.x, a.z), gi = goal % N, gj = (goal / N) | 0;
-    const S = GameMap.G || (GameMap.G = { g: new Float32Array(N * NZ), from: new Int32Array(N * NZ), seen: new Int32Array(N * NZ), run: 0 }), { g, from, seen } = S; const run = ++S.run; const heap: [number, number][] = [];
-    const push = (f: number, c: number) => { let k = heap.length; heap.push([f, c]); while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    const S = GameMap.G || (GameMap.G = { g: new Float32Array(N * NZ), from: new Int32Array(N * NZ), seen: new Int32Array(N * NZ), run: 0, hf: new Float64Array(150000), hc: new Int32Array(150000), wet: new Uint8Array(N * NZ) }), { g, from, seen } = S; const run = ++S.run;
+    const HF = S.hf, HC = S.hc, wet = S.wet; let hn = 0;
+    const push = (f: number, c: number) => { let k = hn++; while (k > 0) { const p = (k - 1) >> 1; if (HF[p] <= f) break; HF[k] = HF[p]; HC[k] = HC[p]; k = p; } HF[k] = f; HC[k] = c; };
+    const drop = () => { const f = HF[--hn], c = HC[hn]; if (!hn) return; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; if (l >= hn) break; let m = HF[l] < f ? l : k; if (r < hn && HF[r] < (m === k ? f : HF[l])) m = r; if (m === k) break; HF[k] = HF[m]; HC[k] = HC[m]; k = m; } HF[k] = f; HC[k] = c; };
     const inside = !this.open(ax, az); let sown = 0;
     // standing in a cell that is only partly free (hard by a fence): every cell that can be stepped into is a way to begin, and the shortest whole path decides
     if (inside) { const i0 = Math.floor(ax + OX), j0 = Math.floor(az + OZ); for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= N || j >= NZ || this.blocked[j * N + i]) continue; const u = i - OX + 0.5, v = j - OZ + 0.5, d = Math.hypot(u - ax, v - az), q = Math.max(3, Math.ceil(d / 0.2)); let free = true; for (let k = 1; k <= q && free; k++) if (this.solid(ax + (u - ax) * k / q, az + (v - az) * k / q, 0.3)) free = false; if (!free) continue; const c = j * N + i; g[c] = d; seen[c] = run; from[c] = -1; push(d + Math.hypot(i - gi, j - gj), c); sown++; } }
     if (!sown) { g[start] = 0; seen[start] = run; from[start] = -1; push(0, start); }
     let ok = false, guard = 0;
-    while (heap.length && guard++ < 14000) {
-      const [f, c] = pop(); if (c === goal) { ok = true; break; }
+    while (hn && guard++ < 14000) {
+      const f = HF[0], c = HC[0]; drop(); if (c === goal) { ok = true; break; }
       const i = c % N, j = (c / N) | 0; if (f > g[c] + Math.hypot(i - gi, j - gj) + 0.01) continue;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue; const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= NZ) continue; const n = nj * N + ni;
         if (this.blocked[n] || (di && dj && (this.blocked[j * N + ni] || this.blocked[nj * N + i]))) continue;
-        const cost = g[c] + (di && dj ? 1.414 : 1) * (this.slow(ni - OX + 0.5, nj - OZ + 0.5) < 1 ? 1.5 : 1);
+        const cost = g[c] + (di && dj ? 1.414 : 1) * ((wet[n] || (wet[n] = this.slow(ni - OX + 0.5, nj - OZ + 0.5) < 1 ? 2 : 1)) === 2 ? 1.5 : 1);
         if (seen[n] !== run || cost < g[n] - 1e-4) { seen[n] = run; g[n] = cost; from[n] = c; push(cost + Math.hypot(ni - gi, nj - gj), n); }
       }
     }
