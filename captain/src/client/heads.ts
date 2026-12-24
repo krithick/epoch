@@ -81,9 +81,14 @@ export class Heads {
     const tint = L.col, hairs = b.hairs, bm = this.hairMat(this.pics.brows, tint, 1.0, 0.03); bm.transparent = true; bm.depthWrite = false; hairs.push(add(this.browsOf(f, L.brow, o, key), bm, 'brows')); if (BEARDS[L.beard].n) hairs.push(add(this.fur(f, L.beard, o, key, cover), this.furMat(tint), 'beard'));
     if (!cover) this.wig(b, L, bind);
   }
+  /** Shape what this man will need, one piece at a time, before anybody sees him: true when all of it is there. */
+  ready(sk: THREE.Skeleton, L: Looks, cover: number) {
+    const o = this.order(sk), key = '|' + o.join(), f = this.id(L.face), n = () => this.cache.size + this.strips.size + this.furs.size, was = n(); this.head(f, o, key, cover); if (n() > was) return false; this.browsOf(f, L.brow, o, key); if (n() > was) return false; if (BEARDS[L.beard].n) { this.fur(f, L.beard, o, key, cover); if (n() > was) return false; } if (!cover && this.parts[L.hair]) this.locks(L, o); return n() === was;
+  }
+  private locks(L: Looks, o: number[]) { const f = this.id(L.face), k = L.hair + f + '|' + o.join(); let g = this.strips.get(k); if (!g) { g = this.shape(L.hair, f, o, false); this.strips.set(k, g); } return g; }
   /** The hair on his head, put on when there is nothing over it. */
   wig(b: Body, L: Looks, bind: THREE.Matrix4) {
-    if (!this.parts[L.hair]) return; const sk = b.mesh.skeleton, o = this.order(sk), f = this.id(L.face), k = L.hair + f + '|' + o.join(); let g = this.strips.get(k); if (!g) { g = this.shape(L.hair, f, o, false); this.strips.set(k, g); } const h = new THREE.SkinnedMesh(g, this.hairMat(this.pics[L.hair], L.col, 1.75, 0.42)); h.name = 'hair'; h.bind(sk, bind); h.frustumCulled = false; h.castShadow = h.receiveShadow = true; b.mesh.parent!.add(h); b.hairs.push(h);
+    if (!this.parts[L.hair]) return; const sk = b.mesh.skeleton, o = this.order(sk), g = this.locks(L, o), h = new THREE.SkinnedMesh(g, this.hairMat(this.pics[L.hair], L.col, 1.75, 0.42)); h.name = 'hair'; h.bind(sk, bind); h.frustumCulled = false; h.castShadow = h.receiveShadow = true; b.mesh.parent!.add(h); b.hairs.push(h);
   }
   /** A helmet, held to the head bone like everything else he wears. */
   cap(b: Body, g: THREE.BufferGeometry, m: THREE.MeshStandardMaterial, bind: THREE.Matrix4) {

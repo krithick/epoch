@@ -122,6 +122,16 @@ The game has its own manual: `F1`, `?`, or **How to play** on the menu and in th
 - Practice has 18 lessons, each of which can be started alone (`LESSONS` in `main.ts`).
 - `src/client/guide.ts` leads through the first valley, army battle and siege one step at a time. `N` skips a step.
 
+## The log and the counter
+
+**F2** stops the game, writes down this moment and copies the log; **F3** shows the FPS counter. Both are also in the menu, for phones.
+
+- `src/client/log.ts` is always on. It measures every picture in six parts (rules, events, soldiers, world, screen, drawing), keeps the worst stutters with what was special about them (a new soldier, a limb, a new shader, a memory cleanup), and writes down errors, falls, orders, pages and settings with time and place. It lives on the player's computer until it is pasted somewhere; a session that breaks off is told in the next log.
+- `src/client/report.ts` is the page, the counter, and a watch that notices what gives no error: a captain who cannot move, a view that does not turn, a camera stuck close, a broken position.
+- `node tools/where.mjs log.txt` turns the positions in a log back into lines of the source. Every build has a number (fingerprint of the code, a dash, the commit it was built on), and the log carries it.
+
+**Smooth pictures.** What used to stop the picture for a moment, and what is done about it: shaders are made while loading, for the picture they are used in (`shaders`), after one man has been cut up behind the curtain (`rehearse`); faces and beards of soldiers who may come close are shaped while they are far away (`getReady`); the size of a model is measured once, not for every man (`round`); what one blow takes off comes off one part per picture; and the loops that run for every thread of cloth and blade of grass leave nothing behind for the browser to clean up.
+
 ## Weapons
 
 Fourteen, all in `WEAPONS` in `src/sim/core.ts`: sword, falchion, battle axe, mace, flail, two daggers, longsword, greatsword, spear, poleaxe, war hammer, halberd, longbow, crossbow. Besides damage, speed and reach each has six qualities: `pierce` (how much of the armour does not help), `wreck` (against shields), `heft` (pushes, throws down, tires), `cut` (takes limbs; 0 is blunt), `wide` (how far a sweep carries on into others) and `wrap` (how much of a blow gets round a shield: the flail).

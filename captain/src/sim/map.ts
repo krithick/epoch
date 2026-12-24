@@ -26,7 +26,7 @@ export const ROADS: [number, number][][] = [
 ];
 const SEG: [number, number, number, number][] = []; for (const r of ROADS) for (let i = 1; i < r.length; i++) SEG.push([r[i - 1][0], r[i - 1][1], r[i][0], r[i][1]]);
 /** How far a point is from the nearest road. */
-export function roadD(x: number, z: number) { let m = 1e9; for (const [ax, az, bx, bz] of SEG) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), u = ax + dx * t - x, w = az + dz * t - z, d = u * u + w * w; if (d < m) m = d; } return Math.sqrt(m); }
+export function roadD(x: number, z: number) { let m = 1e9; for (let i = 0; i < SEG.length; i++) { const s = SEG[i], ax = s[0], az = s[1], bx = s[2], bz = s[3], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), u = ax + dx * t - x, w = az + dz * t - z, d = u * u + w * w; if (d < m) m = d; } return Math.sqrt(m); }
 /** How deep the water is: 0 on dry land, 1 in mid stream. */
 export function depth(x: number, z: number) {
   const d = Math.abs(z - riverZ(x)); if (d > RIVER_W) return 0;

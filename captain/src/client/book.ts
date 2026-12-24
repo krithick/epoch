@@ -148,7 +148,9 @@ export const TOPICS: Topic[] = [
     { n: 'Hide the panels', k: '[H]', t: '[Hide panels]', x: 'For a clear view.' },
   ] },
   { id: 'help', name: 'If something is wrong', intro: 'The settings are on the first screen, and on the page you get when you stop the game.', list: [
-    { n: 'It is slow or jerky', k: 'Menu, Picture, Fast', t: 'Menu, Picture, Fast', x: 'Then open the page again. In army battles a smaller army helps too.', w: 'lag fps performance slow freeze' },
+    { n: 'Something went wrong: copy the log', k: 'F2', t: 'II, then Something wrong? Copy the log', x: 'Press it as soon as it happens. The game stops and the log is copied: what happened, where, when, and how fast the game ran. Write a few words if you like, copy again, and paste it into the chat with Claude.', w: 'bug error report crash stuck broken problem debug help' },
+    { n: 'See how fast it runs', k: 'F3', t: 'Menu, Show FPS', x: 'Pictures per second, the slowest moments, and how long the game and the graphics card need for one picture. The little graph shows the last pictures: green is smooth, red is a stutter.', w: 'fps counter frames performance speed lag' },
+    { n: 'It is slow or jerky', k: 'Menu, Picture, Fast', t: 'Menu, Picture, Fast', x: 'Then open the page again. In army battles a smaller army helps too. If it stays slow, copy the log: it tells what takes so long.', w: 'lag fps performance slow freeze stutter' },
     { n: 'The mouse does not look around', k: 'Click the picture', x: 'The browser gives the mouse back when you press Esc.', desk: true, w: 'mouse stuck cursor pointer' },
     { n: 'The fights are too fast', k: 'Menu, Fight speed', t: 'Menu, Fight speed', x: 'It makes everything slower or quicker, for them and for you.', w: 'difficulty easy hard speed' },
     { n: 'It shakes too much', k: 'Menu, Impact', t: 'Menu, Impact', x: 'How long a hit pauses, and how much the picture shakes.', w: 'motion sickness shake' },
