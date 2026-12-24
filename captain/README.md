@@ -52,7 +52,7 @@ When three places are free, a ram and six ladders stand ready before Ranulf's wa
 
 Every blow comes from one of four sides: above, right, left, or a thrust from below. A guard covers one side at a time, and it takes a moment to move. So a fight is about finding the open side, making him guard the wrong one (a feint), or being faster than he can answer (combos, and the riposte after a parry). Where a blow lands matters: helmets turn cuts to the head, mail turns cuts to the side, a thrust gets through both.
 
-A raised shield or blade blocks. Raised just before the blow lands it parries: the sword sweeps the attack aside and the attacker is open for a moment. Two blows on the same line clash and both fighters are thrown back.
+A raised shield or blade blocks. Raised just before the blow lands it parries, and a quick tap is enough, because the guard stays up for 0.28 s: the sword sweeps the attack aside and the attacker is open for a moment. Two blows on the same line clash and both fighters are thrown back.
 
 **One fight at a time.** The man you face stays your man until he is down, runs, or you press Q (or turn the wheel); the mouse only picks the side you strike from. In battles the ground round the two of you is kept clear: one enemy fights you, at most one more waits where you can see him, the others pair off with your men further out, and any beyond that hold back until a place comes free. `Squad.giveWay` and `Squad.assign` do this; `tools/crowd.ts` measures it (men within 3 m, enemies on you, how often somebody blocks your view), and both `arena` and `ride` print it. While you fight, the screen shows only what the fight needs.
 
@@ -64,7 +64,7 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 
 **Faces.** Every man has his own: one of twelve sculpted faces, one of five skins, his own eyes, brows, hair, beard, dirt and build, all worked out from his name, so a man you have met looks the same next time (`src/client/heads.ts`). The skin lets a little light through, a beard is up to twenty layers of hair, and eyes look about. Faces follow the fight: anger when he faces you, gritted teeth in a blow, pain, fear when his courage goes, and a pale, slack face when he is dead. Helmets are separate; a good blow to the head can knock one off. The Animation room has a page for looking at any face up close, a plain stage, limbs in colours, and a button that plays every move for every man.
 
-**Other ways to strike.** What you are doing decides the blow: run and strike to leap in, step aside and strike at once for a spinning cut that reaches everyone round you, hold S with the side below for a cut at the legs, strike a man on the ground to stab down, run and shove to ram him over. There are eight three-blow combos, some with their own end (Headsman takes the head, Splitter cuts from shoulder to hip, Butcher takes more than one part). `TRICKS` and `COMBOS` in `core.ts`.
+**Other ways to strike.** What you are doing decides the blow: run and strike to leap in, step aside and strike at once for a spinning cut that reaches everyone round you, hold S with the side below for a cut at the legs, strike a man on the ground to stab down, run and shove to ram him back or over (the same man braces himself against the next ram for ten seconds, `WARY`). There are eight three-blow combos, some with their own end (Headsman takes the head, Splitter cuts from shoulder to hip, Butcher takes more than one part). `TRICKS` and `COMBOS` in `core.ts`.
 
 **Styles.** Every enemy has his own way of fighting (`STYLES` in `brain.ts`): brawler, lancer, crusher, trickster, master. The network decides when to defend and when to answer; the style decides how he attacks, how he moves, which tricks he uses, and how long he stands still before he starts something himself. The chances of the two are mixed openly, and the battle ground shows the result. Training still uses the network alone.
 
@@ -79,9 +79,11 @@ A raised shield or blade blocks. Raised just before the blow lands it parries: t
 - `tools/` trains and measures the fighters. `motion.ts` plays every blow without graphics and measures what the eye would complain about. `states.ts` does the same for everything between blows: every weapon, standing, walking, running, guarding, getting up. `seat.ts` and `blows.sh` fit hands and elbows to the poses, so weapons lie in the fist and wrists bend like wrists; run them after changing `poses.ts`.
 - `../.claude/agents/plain-words.md` is an agent that turns everyday feedback ("I can't feel the hit") into a technical brief.
 
+**The camera near houses.** `camera()` in `main.ts` usually looks over the right shoulder. When a wall or the edge of a roof is in the way it takes the best free place round the captain (`SPOTS`), if need be lower down, so that both men stay in view and it never stands inside a house.
+
 ### Besides striking
 
-`G` throws whatever is in hand (a spear stays in the man it hits), `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
+`G` throws whatever is in hand (a spear stays in the man it hits); after that you pick a weapon up before you can throw the next (`spent`). `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
 
 ### Shields and prisoners
 

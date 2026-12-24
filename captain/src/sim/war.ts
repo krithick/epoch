@@ -67,7 +67,7 @@ export class War extends Host {
   /** A night by the fire: wounds are bound, and many of the fallen come limping in. */
   rest() { let back = 0; for (const [i, k] of KINDS.entries()) { const c = this.cos[i]; for (const m of c.men) if (m.up) { m.hp = m.kind === 'bow' ? 78 : 100; m.blood *= 0.3; m.wood = 100; m.chips = []; m.pins = []; } c.morale = 0.92; c.tired = 0; c.rallied = 0; if (c.broken) { c.broken = false; c.order = 'follow'; } const n = Math.floor(this.hurt[k]); if (n) { const f = FIRES[this.s.fire] || FIRES.camp; back += this.raise({ [k]: n }, { x: f.x - 3, z: f.z + 2 }); } this.hurt[k] = 0; c.start = Math.max(1, c.alive); } this.book(); return back; }
   /** What is worth keeping between visits. */
-  book() { const s = this.s; for (const [i, k] of KINDS.entries()) { const c = this.cos[i]; s.army![k] = c.men.filter(m => !m.dead && !m.gone).length; s.at![k] = c.post; } for (const id in GARRISON) if (!s.free.includes(id)) { const o = none(); for (const c of this.cos) if (c.side && c.from === id) o[c.kind] += c.men.filter(m => m.up).length; if (this.cos.some(c => c.from === id)) s.foe![id] = o; } }
+  book() { if (this.b.over === 2) return; const s = this.s; for (const [i, k] of KINDS.entries()) { const c = this.cos[i]; s.army![k] = c.men.filter(m => !m.dead && !m.gone).length; s.at![k] = c.post; } for (const id in GARRISON) if (!s.free.includes(id)) { const o = none(); for (const c of this.cos) if (c.side && c.from === id) o[c.kind] += c.men.filter(m => m.up).length; if (this.cos.some(c => c.from === id)) s.foe![id] = o; } }
 
   // ---------- at the castle ----------
   /** This company has no engine to serve any more. */

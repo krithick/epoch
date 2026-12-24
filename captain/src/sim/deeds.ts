@@ -8,7 +8,7 @@ import { batter } from './shield';
 export interface Item { id: number; key: string; x: number; z: number; y: number; yaw: number; tilt: number; from: number }
 export type Doing = 'span' | 'stone' | '' | 'take' | 'pluck' | 'bind' | 'cry' | 'dub' | 'stand';
 /** How weapons fly: metres a second, and what they do when they arrive. */
-export const FLY: Record<string, { v: number; dmg: number }> = { spear: { v: 22, dmg: 86 }, axe: { v: 14.5, dmg: 90 }, sword: { v: 15, dmg: 56 }, long: { v: 13.5, dmg: 66 }, knife: { v: 20, dmg: 42 }, falchion: { v: 15, dmg: 60 }, hatchet: { v: 17, dmg: 84 }, mace: { v: 16, dmg: 66 }, flail: { v: 14, dmg: 60 }, great: { v: 12, dmg: 78 }, hammer: { v: 12.5, dmg: 98 }, halberd: { v: 13, dmg: 88 } };
+export const FLY: Record<string, { v: number; dmg: number }> = { spear: { v: 22, dmg: 86 }, axe: { v: 14.5, dmg: 90 }, sword: { v: 15, dmg: 56 }, long: { v: 13.5, dmg: 66 }, knife: { v: 20, dmg: 22 }, falchion: { v: 15, dmg: 60 }, hatchet: { v: 17, dmg: 84 }, mace: { v: 16, dmg: 66 }, flail: { v: 14, dmg: 60 }, great: { v: 12, dmg: 78 }, hammer: { v: 12.5, dmg: 98 }, halberd: { v: 13, dmg: 88 } };
 /** The five ways to finish a man. How long each lasts, when the blow falls, what it takes off, and how far apart the two stand. */
 export interface Exec { name: string; dur: number; at: number; gap: number; part?: 'head' | 'waist'; /** What else is heard and seen on the way: when, and what. */ beats?: [number, 'cut' | 'bash' | 'kick'][] }
 export const EXECS: Record<string, Exec> = {
@@ -46,6 +46,7 @@ export function begin(w: World, f: Fighter, i: Intent, now: number): boolean {
   if (i.slay) { const v = captive(w, f); if (v) return execute(w, f, v, now, mercyless(f)); }
   if (i.spare) { const v = captive(w, f); if (v && willing(v)) { f.mate = v.id; return busy('dub', 1.75); } }
   if (i.hurl && f.w.key === 'daggers' && f.knives <= 0) { w.ev('noKnife', f); i.hurl = false; }
+  if (i.hurl && cap && f.w.key !== 'daggers' && f.w.key !== 'bow' && f.w.key !== 'cross' && f.spent) { w.ev('noThrow', f); i.hurl = false; }
   if (i.hurl && f.w.key !== 'bow' && f.w.key !== 'cross' && f.st > 8) { f.hurl = f.w.key === 'daggers' ? 'knife' : f.w.key; w.start(f, 'shot', 0, now); return true; }
   if (i.take) { const it = within(w, f); if (it) { f.item = it.id; return busy('take', 0.62); } }
   if (i.pluck) { if (f.darts > 0 || f.stuck) return busy('pluck', f.stuck ? 0.95 : 0.78); if (f.binds > 0 && f.hp < f.maxHp * 0.75) return busy('bind', 1.9); }
@@ -55,8 +56,8 @@ export function begin(w: World, f: Fighter, i: Intent, now: number): boolean {
 /** While he is at it: the moment when the thing is done. */
 export function during(w: World, f: Fighter, now: number) {
   if (!f.doing || f.deedDone) return; const p = f.t / Math.max(0.01, f.dur);
-  if (f.doing === 'take' && p > 0.46) { f.deedDone = true; const k = w.items.findIndex(i => i.id === f.item), it = w.items[k]; if (!it) return; w.items.splice(k, 1); if (it.key === 'knife' && f.carry.includes('daggers')) { f.knives = Math.min(KNIVES + 3, f.knives + 1); w.ev('took', f, { key: 'knife', from: it.from, pouch: f.knives }); return; } if (!f.carry.includes(it.key)) f.carry.push(it.key); f.w = WEAPONS[it.key]; f.wood = 100; f.chips = []; f.chain.length = 0; w.ev('took', f, { key: it.key, from: it.from }); }
-  if (f.doing === 'pluck' && p > 0.52) { f.deedDone = true; if (f.stuck) { const k = f.stuck; f.stuck = ''; if (!f.carry.includes(k)) f.carry.push(k); f.w = WEAPONS[k]; f.wood = 100; f.chips = []; w.ev('plucked', f, { key: k }); } else { f.darts--; w.ev('plucked', f, { key: '' }); } f.hp = Math.max(1, f.hp - (f === w.captain ? 3 : 2)); }
+  if (f.doing === 'take' && p > 0.46) { f.deedDone = true; const k = w.items.findIndex(i => i.id === f.item), it = w.items[k]; if (!it) return; w.items.splice(k, 1); if (it.key !== 'knife') f.spent = false; if (it.key === 'knife' && f.carry.includes('daggers')) { f.knives = Math.min(KNIVES + 3, f.knives + 1); w.ev('took', f, { key: 'knife', from: it.from, pouch: f.knives }); return; } if (!f.carry.includes(it.key)) f.carry.push(it.key); f.w = WEAPONS[it.key]; f.wood = 100; f.chips = []; f.chain.length = 0; w.ev('took', f, { key: it.key, from: it.from }); }
+  if (f.doing === 'pluck' && p > 0.52) { f.deedDone = true; if (f.stuck) { const k = f.stuck; f.stuck = ''; f.spent = false; if (!f.carry.includes(k)) f.carry.push(k); f.w = WEAPONS[k]; f.wood = 100; f.chips = []; w.ev('plucked', f, { key: k }); } else { f.darts--; w.ev('plucked', f, { key: '' }); } f.hp = Math.max(1, f.hp - (f === w.captain ? 3 : 2)); }
   if (f.doing === 'dub') { const v = w.by(f.mate); if (v) { f.yaw = ANGLE(f.yaw + ANGLE(Math.atan2(v.x - f.x, v.z - f.z) - f.yaw) * 0.12); if (v.phase === 'yield') v.yaw = ANGLE(v.yaw + ANGLE(Math.atan2(f.x - v.x, f.z - v.z) - v.yaw) * 0.06); } if (p > 0.66) { f.deedDone = true; if (v && v.phase === 'yield') turn(w, v, now); } }
   if (f.doing === 'span') { const all = f.strung ? 1 : 0, u = all ? SPUN + p * (1 - SPUN) : p; if (u >= SPUN && !f.strung) { f.strung = true; f.dur = Math.max(f.dur, f.t + SPAN * (1 - SPUN)); w.ev('span', f, { what: 'string' }); } if (p > 0.93) { f.deedDone = true; f.loaded = true; w.ev('span', f, { what: 'bolt' }); } }
   if (f.doing === 'bind' && p > 0.88) { f.deedDone = true; f.binds--; f.leak = 0; f.hp = Math.min(f.maxHp, f.hp + 32); w.ev('bound', f, { left: f.binds }); }
@@ -86,7 +87,7 @@ export function hurl(w: World, f: Fighter, now: number) {
   const key = f.hurl, F = FLY[key] || FLY.sword, v = w.by(f.target), g = f.intent.at || (v ? { x: v.x + v.vx * 0.2, y: floor(v.x, v.z) + 1.2, z: v.z + v.vz * 0.2 } : { x: f.x + Math.sin(f.yaw) * 12, y: floor(f.x, f.z) + 0.6, z: f.z + Math.cos(f.yaw) * 12 }), sx = f.x + Math.sin(f.yaw) * 0.55, sz = f.z + Math.cos(f.yaw) * 0.55, sy = floor(f.x, f.z) + 1.72, dx = g.x - sx, dz = g.z - sz, d = Math.max(0.8, Math.hypot(dx, dz)), t = d / F.v, spread = f === w.captain ? 0.004 : 0.02 + 0.02 * (1 - f.bold), a = Math.atan2(dx, dz) + w.rng.gauss() * spread; f.yaw = a;
   w.arrows.push({ id: w.nextId(), x: sx, z: sz, y: sy, vx: Math.sin(a) * F.v, vz: Math.cos(a) * F.v, vy: (g.y - sy) / t + 4.9 * t + w.rng.gauss() * spread * 4, by: f.id, side: f.side, life: 0, dmg: F.dmg, key }); f.hurl = '';
   if (f.w.key === 'daggers' && key === 'knife') { f.knives--; w.ev('hurled', f, { key, next: 'daggers', left: f.knives }); return; }
-  if (f === w.captain) { f.carry = f.carry.filter(k => k !== key); const next = f.carry.find(k => k !== 'bow' && k !== 'cross') || f.carry[0] || 'knife'; f.w = WEAPONS[next]; } else f.w = key === 'spear' ? { ...WEAPONS.sword } : WEAPONS.knife; f.wood = 100; f.chips = []; f.thrown = true; f.chain.length = 0; w.ev('hurled', f, { key, next: f.w.key }); void now;
+  if (f === w.captain) { f.spent = true; f.carry = f.carry.filter(k => k !== key); const next = f.carry.find(k => k !== 'bow' && k !== 'cross') || f.carry[0] || 'knife'; f.w = WEAPONS[next]; } else f.w = key === 'spear' ? { ...WEAPONS.sword } : WEAPONS.knife; f.wood = 100; f.chips = []; f.thrown = true; f.chain.length = 0; w.ev('hurled', f, { key, next: f.w.key }); void now;
 }
 /** A thrown weapon arrives. */
 export function arrive(w: World, a: { x: number; z: number; y: number; vx: number; vz: number; by: number; dmg: number; key?: string }, v: Fighter | null, up: number, now: number, plate = false) {
