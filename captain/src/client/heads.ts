@@ -95,6 +95,8 @@ export class Heads {
     const sk = b.mesh.skeleton, n = g.attributes.position.count, h = Math.max(0, sk.bones.findIndex(x => x.name === 'head')), k = g.uuid + h; let q = this.strips.get(k); if (!q) { q = g.clone(); const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { si[i * 4] = h; sw[i * 4] = 1; } q.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); q.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); this.strips.set(k, q); }
     const s = new THREE.SkinnedMesh(q, m); s.name = 'helm'; s.bind(sk, bind); s.frustumCulled = false; s.castShadow = s.receiveShadow = true; b.mesh.parent!.add(s); b.helm = s; b.skins.push(s); return s;
   }
+  /** A skin just as it was painted, for the light soldiers who stand near. */
+  plain(skin: string) { return new THREE.MeshStandardMaterial({ map: this.pics['skin_' + skin], roughness: 0.62, metalness: 0 }); }
   /** The skin itself: laid over the material that carries his wounds. */
   skin(L: Looks, cover: number) {
     const S = BEARDS[L.beard], u = { hairC: { value: new THREE.Vector3(...L.col) }, irisC: { value: new THREE.Vector3(...L.iris) }, tone: { value: new THREE.Vector3(...L.tone) }, stub: { value: new THREE.Vector4(S.stub * (S.jaw || 0.25), S.stub * S.lip || S.stub, cover === 2 ? 0 : L.hair === 'crop' ? 0.94 : L.hair ? 0.9 : 0.25, 0) }, gaze: { value: new THREE.Vector2() }, eyeAt: { value: new THREE.Vector4((738 + 138) / 1024, 1 - (394 + 138) / 1408, 138 / 1024, 138 / 1408) }, dirt: { value: L.dirt }, scar: { value: L.scar || 0 }, pale: { value: 0 } };

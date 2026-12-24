@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Battle } from '../sim/battle';
 import { type Company, type Do, FIELD, type Host, type Soldier } from '../sim/host';
-import { SITES, floor } from '../sim/map';
+import { SITES, floor, grade } from '../sim/map';
 import type { War } from '../sim/war';
 import { CLIMB } from '../sim/siege';
 import type { Arm, Crowd } from './crowd';
@@ -55,7 +55,7 @@ export class Field {
       else if (m.rise > 0) { clip = 'stand'; t = Math.max(0, 1.3 - m.rise); } else if (m.act === 'atk') { clip = 'atk' + m.k; t = m.t; } else if (m.act === 'hit') { clip = 'hit' + m.k; t = m.t; } else if (m.act === 'shoot' && m.t >= 0) { clip = 'shoot'; t = m.t; }
       else { const calm = m.sees > 9 && !m.co.engaged; if (sp > 2.5) { clip = m.co.broken ? 'flee' : 'run'; m.ct += dt * sp / 3.9; } else if (sp > (m.roof ? 0.9 : 0.3) && (this.moves(m) || sp > 0.7)) { clip = calm || m.kind === 'bow' ? 'walk' : 'press'; m.ct += dt * Math.max(0.5, sp) / (clip === 'walk' ? 1.45 : 1.1) * (v < -0.2 ? -1 : 1); } else { clip = over && over === m.side + 1 ? 'cheer' : m.roof ? 'roof' : m.co.order === 'wall' && m.kind !== 'bow' && m.kind !== 'axe' ? 'wall' : calm ? 'idle' : 'guard'; m.ct += dt; } t = m.ct; }
       if (clip !== m.clip) { if (m.clip) { m.from = m.row; m.mix = 1; } m.clip = clip; if (!m.act && !m.dead && !m.rise && !m.job) t = m.ct = m.nerve * 2.3; } if (m.mix > 0) m.mix = Math.max(0, m.mix - dt / 0.17); if ((x - p.x) * fx + (y + 1 - p.y) * fy + (z - p.z) * fz < -3 && d > 5 || d < 1.7 || !m.side && !this.view && d < 5 && this.blocks((x - p.x) * lx + (z - p.z) * lz, (x - p.x) * lz - (z - p.z) * lx, ll)) { m.row = this.row(C, m, clip, t); continue; }
-      const u = m.mix, w = u * u * (3 - 2 * u); m.row = C.put(look(m) + m.kind, m.kind as Arm, d < near ? 0 : 1, x, y, z, yaw, m.size, clip, t, m.from, w, m.variant + (m.shield || m.kind === 'bow' || m.kind === 'axe' ? 0 : 10), m.tint[0], m.tint[1], m.tint[2], m.blood, m.chips.length ? m.chips : null); if (m.pins.length) this.carry(m, x, y, z, yaw, m.row);
+      const u = m.mix, w = u * u * (3 - 2 * u), bed = m.dead && m.alt === null ? this.lies(m, x, y, z, yaw) : null; m.row = C.put(look(m) + m.kind, m.kind as Arm, d < near ? 0 : 1, x, y + (bed ? this.bedY : 0), z, yaw, m.size, clip, t, m.from, w, m.variant + (m.shield || m.kind === 'bow' || m.kind === 'axe' ? 0 : 10), m.tint[0], m.tint[1], m.tint[2], m.blood, m.chips.length ? m.chips : null, bed); if (m.pins.length) this.carry(m, x, y + (bed ? this.bedY : 0), z, yaw, m.row, bed);
     }
     C.end(); this.pins.length = this.pinN; for (let i = this.flags.length; i < H.cos.length; i++) this.raise(H.cos[i]); for (const f of this.flags) if (f.co.asleep || !f.co.alive && f.up < 0.05) f.g.visible = false; else this.bear(f, dt);
   }
@@ -69,7 +69,12 @@ export class Field {
   /** Arrows standing in simple men and their shields. */
   pins: THREE.Matrix4[] = []; private pinN = 0; private m1 = new THREE.Matrix4(); private m2 = new THREE.Matrix4(); private q1 = new THREE.Quaternion(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1); private static Y = new THREE.Vector3(0, 1, 0); private static Z = new THREE.Vector3(0, 0, 1);
   private stands(m: Soldier, o: THREE.Matrix4) { return o.compose(this.v1.set(m.x, floor(m.x, m.z), m.z), this.q1.setFromAxisAngle(Field.Y, m.yaw), this.one); }
-  private carry(m: Soldier, x: number, y: number, z: number, yaw: number, row: number) { const C = this.h.crowd(); this.m1.compose(this.v1.set(x, y, z), this.q1.setFromAxisAngle(Field.Y, yaw), this.v2.setScalar(m.size)); for (const p of m.pins) { if (p.on === 'shield' && !m.shield || this.pinN > 190) continue; const o = (this.pins[this.pinN] ||= new THREE.Matrix4()); this.pinN++; o.copy(this.m1).multiply(C.hold(row, p.on === 'shield' ? 0 : 1, this.m2)).multiply(this.m2.fromArray(p.m)); } }
+  /** The dead lie on the ground as it is there: turned with the slope under the body, which has fallen back a little from where he stood. */
+  private lies(m: Soldier, x: number, y: number, z: number, yaw: number) {
+    let b = this.beds.get(m); if (!b || Math.hypot(b.x - x, b.z - z) > 0.05) { const k = m.k === 2 ? 1.4 : 0.5, dx = -Math.sin(yaw) * k, dz = -Math.cos(yaw) * k, [gx, gz] = grade(x + dx, z + dz, 0.8); b = { x, z, y: Math.max(-0.5, Math.min(0.5, floor(x + dx, z + dz) - y - gx * dx - gz * dz)), q: new THREE.Quaternion().setFromUnitVectors(Field.Y, this.v1.set(-gx, 1, -gz).normalize()) }; this.beds.set(m, b); }
+    const w = Math.min(1, m.t / 0.7), e = w * w * (3 - 2 * w); this.bedY = b.y * e; return this.q2.identity().slerp(b.q, e);
+  } private beds = new WeakMap<Soldier, { x: number; y: number; z: number; q: THREE.Quaternion }>(); private bedY = 0; private q2 = new THREE.Quaternion();
+  private carry(m: Soldier, x: number, y: number, z: number, yaw: number, row: number, bed: THREE.Quaternion | null = null) { const C = this.h.crowd(); this.q1.setFromAxisAngle(Field.Y, yaw); if (bed) this.q1.premultiply(bed); this.m1.compose(this.v1.set(x, y, z), this.q1, this.v2.setScalar(m.size)); for (const p of m.pins) { if (p.on === 'shield' && !m.shield || this.pinN > 190) continue; const o = (this.pins[this.pinN] ||= new THREE.Matrix4()); this.pinN++; o.copy(this.m1).multiply(C.hold(row, p.on === 'shield' ? 0 : 1, this.m2)).multiply(this.m2.fromArray(p.m)); } }
   /** An arrow has met him: in the wood at the spot it struck, or in his body. */
   private stick(m: Soldier, e: any) { if (m.pins.length > 3 || !m.clip) return; const C = this.h.crowd(), on = e.what === 'inShield' ? 'shield' : 'chest', inv = this.stands(m, this.m1).multiply(C.hold(m.row, on === 'shield' ? 0 : 1, this.m2)).invert(), d = this.v1.set(e.vx, e.vy, e.vz).normalize().transformDirection(inv), at = this.v2; if (on === 'shield') { if (d.z > -0.25) { d.z = -0.25; d.normalize(); } at.set(e.lx, e.ly, 0.062); } else at.set(m.x, floor(m.x, m.z) + Math.max(0.9, Math.min(1.6, e.y)), m.z).applyMatrix4(inv); at.addScaledVector(d, -(on === 'shield' ? 0.325 : 0.37)); m.pins.push({ on, m: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromUnitVectors(Field.Z, d), this.one).toArray() }); }
 

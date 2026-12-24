@@ -57,6 +57,8 @@ export const gap = (ax: number, az: number, bx: number, bz: number) => (az > 94 
 /** Inside the castle walls, galleries included. */
 export const within = (x: number, z: number) => z > WALK.z0 && z < SITES.keep.z + 21 && Math.abs(x - SITES.keep.x) < 21;
 /** What feet stand on: the ground, the planks of the bridge, or the gallery on the castle wall. */
+/** How steep it is where a man lies: how much the ground rises per metre along x and along z. Where it breaks off (a wall, a ledge) the gentler side counts. */
+export const grade = (x: number, z: number, s = 0.55): [number, number] => { const y = floor(x, z), g = (u: number, v: number) => Math.max(-0.9, Math.min(0.9, Math.abs(u) < 0.9 && Math.abs(v) < 0.9 ? (u + v) / 2 : Math.abs(u) < Math.abs(v) ? u : v)); return [g((floor(x + s, z) - y) / s, (y - floor(x - s, z)) / s), g((floor(x, z + s) - y) / s, (y - floor(x, z - s)) / s)]; };
 export const floor = (x: number, z: number) => onBridge(x, z) ? Math.max(BRIDGE.y, ground(x, z)) : z > WALK.z0 && z < WALK.foot && gallery(x, z) >= 0 ? ground(x, z) + raised(x, z) : ground(x, z);
 
 export const BOXES: Box[] = [
