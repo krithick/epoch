@@ -19,8 +19,8 @@
 ## Look at it
 
 ```bash
-git fetch origin
-git switch asset-team/falls
+git fetch origin asset-team/falls
+git switch -c asset-team/falls FETCH_HEAD
 cd captain
 npm ci
 npm run build
@@ -137,7 +137,7 @@ Measured on this branch and on `main` (`6ec6318`) with the same scripts, on a cl
 | slowest of the first cuts after loading | 42 to 86 ms | 45 to 61 ms |
 | edges pulled more than 3 cm out of shape, captain, 13 moves | 3,576 | 1,627 |
 | edges pulled more than 6 cm, enemy man-at-arms, 13 moves | 767 | 414 |
-| notes from `states.cjs`, both with the new ruler | 8 | 5 |
+| notes from `states.cjs`, both with the new ruler, four runs or more | 6 to 8 | 5 to 6 |
 
 ## What we checked
 
@@ -146,9 +146,9 @@ Measured on this branch and on `main` (`6ec6318`) with the same scripts, on a cl
 | types, build | clean | `npm run check`, `npm run build` |
 | manual against the game | all true | `node build.mjs --tools`, then `node dist/manual.cjs` |
 | chest, wrist, feet, blade | no notes | `node dist/motion.cjs` |
-| poses | 5 notes: when he jogs or staggers, the weapon goes up to 7 cm through his own thigh, and one elbow bends 4 degrees too far. `main` has them too | `node dist/states.cjs` |
+| poses | 5 to 6 notes, it varies from run to run: when he jogs or staggers, the weapon goes up to 7 cm through his own thigh, and one elbow bends 4 degrees too far. `main` has them too | `node dist/states.cjs` |
 | 44 battles with sword, spear, axe and mace | 44 won, no errors | `ARM=axe node dist/arena.cjs 10 w 0.5 ford` |
-| all 48 cuts, 8 bodies at 6 places | part off, loose piece and wound there, 48 of 48 | our script |
+| all 48 cuts, 8 bodies at 6 places | the part comes off and lies there as a loose piece, 48 of 48; the wound is there in 96 more cuts, 96 of 96 | our script |
 | all 150 moves of the Animation room | no errors, no larger jumps than on `main` (limit: a third more plus 8 cm) | our script |
 | getting up after five kinds of blow | nothing moves more than 18 cm in one picture | our script |
 | an army battle with 180 men | no errors | our script |
