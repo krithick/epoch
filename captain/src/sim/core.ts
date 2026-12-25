@@ -114,7 +114,8 @@ export class World {
   nextId() { return this.nextArrow++; }
   constructor(public map: GameMap, public rng: Rng) { this.cuts = new Rng(4711); }
   add(f: Fighter, x: number, z: number, yaw: number) { f.x = f.px = x; f.z = f.pz = z; f.yaw = yaw; this.fighters.push(f); return f; }
-  ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (!this.quiet) this.events.push({ k, id: f.id, x: f.x, z: f.z, T: this.time, ...more }); }
+  /** `of` is the man himself: whoever reads the event later still knows him, even if he has been taken off the field in the same moment. (Hidden, so that copies and logs stay small.) */
+  ev(k: string, f: { id: number; x: number; z: number }, more?: object) { if (this.quiet) return; const e = { k, id: f.id, x: f.x, z: f.z, T: this.time, ...more }; Object.defineProperty(e, 'of', { value: f instanceof Fighter ? f : null }); this.events.push(e); }
   by(id: number) { return id < 0 ? null : this.fighters.find(f => f.id === id) || null; }
   dist(a: Fighter, b: Fighter) { return Math.hypot(a.x - b.x, a.z - b.z) + gap(a.x, a.z, b.x, b.z); }
 
