@@ -83,7 +83,7 @@ A raised shield or blade blocks. Raised just before the blow lands it parries, a
 
 ### Besides striking
 
-`G` throws whatever is in hand (a spear stays in the man it hits); after that you pick a weapon up before you can throw the next (`spent`). `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
+Hold `G` to aim and let go to throw whatever is in hand (a spear stays in the man it hits). The ring turns gold when it would hit, and blue when a shield is in the way (`covered` in `main.ts`); a quick press throws at the man you face; after that you pick a weapon up before you can throw the next (`spent`). `E` picks up a weapon or finishes a man who is badly hurt or reeling, `H` pulls an arrow or a spear out and then binds the wound, `B` is a war cry, and running with `Space` is a roll. With a long weapon in both hands a shove becomes a kick. Enemies throw, pick up and pull arrows out as well. The rules are in `src/sim/deeds.ts`, the poses, with five executions for two men, in `src/client/acts.ts`.
 
 ### Shields and prisoners
 
