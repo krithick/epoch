@@ -42,6 +42,7 @@ export const stormValley = (men: number, round = 0): ValleyState => { const s = 
 /** One battle by itself: we are in the castle, and Ranulf is outside with a large army. */
 export const holdValley = (men: number, round = 0): ValleyState => { const s = stormValley(men, round), n = Math.round(men * 0.56); s.free.push('keep'); s.won!.push('keep'); s.fire = 'keep'; s.silver = 60; s.army = { spear: Math.round(n * 0.27), sword: Math.round(n * 0.29), axe: Math.round(n * 0.14), bow: Math.round(n * 0.30) }; s.hold = { men: Object.values(s.army).reduce((a, b) => a + b, 0) + 4, foes: Math.round(men * (2.4 + 0.25 * round) + Math.max(0, 80 - men) * 0.9) }; return s; };
 export class Valley {
+  /** Soldiers lost with the captain's last fall. */ lost = 0;
   bands: Band[] = []; war!: War; private next = 1; private done: Record<string, number> = {}; private beaten = new Set<string>(); private tidyT = 0; rest = 0; at = 'camp'; near: string | null = null; private calls = 0; private won = 0;
   constructor(public b: Battle, public s: ValleyState) {
     const w = b.world, c = w.captain!, f = FIRES[s.fire] || FIRES.camp; (w as any).wide = true; w.ease = true; w.hard = Math.min(3, s.round + 1); b.squads[0].maxTokens = 3; this.at = s.fire;
@@ -83,7 +84,7 @@ export class Valley {
       for (const f of up) { f.set('gone', 9, w.time); w.ev('gone', f); } this.bands = this.bands.filter(q => q !== k); if (k.beat) { this.beaten.add(k.id); this.pay(12, null); w.ev('beaten', c, { place: k.id }); } else this.free(k.id);
     }
     if (b.squads[1] !== this.first) b.squads[1] = this.first;
-    this.fire(dt); this.tidy(dt); if (this.won && w.time - this.won > 3.5 && !b.over) { b.over = 1; b.overT = w.time; } if (!b.over && this.war.hold?.ended === 'lost') { b.over = 2; b.overT = w.time; } if (!b.over && c.phase === 'dead') { b.over = 2; b.overT = w.time; s.falls++; s.silver = Math.round(s.silver * 0.8); this.war.book(); for (const k of ['spear', 'sword', 'axe', 'bow'] as Kind[]) if (!s.at![k]) s.army![k] = Math.max(s.army![k] ? 3 : 0, Math.round(s.army![k] * 0.78)); }
+    this.fire(dt); this.tidy(dt); if (this.won && w.time - this.won > 3.5 && !b.over) { b.over = 1; b.overT = w.time; } if (!b.over && this.war.hold?.ended === 'lost') { b.over = 2; b.overT = w.time; } if (!b.over && c.phase === 'dead') { this.war.book(); b.over = 2; b.overT = w.time; s.falls++; s.silver = Math.round(s.silver * 0.8); for (const k of ['spear', 'sword', 'axe', 'bow'] as Kind[]) if (!s.at![k]) { const n = s.army![k]; s.army![k] = n ? Math.min(n, Math.max(3, Math.round(n * 0.78))) : 0; this.lost += n - s.army![k]; } }
   }
   /** The band that matters most to the captain now; the rest of the game speaks to it. */
   get first(): Squad { let q = this.b.idle, d = 1e9; for (const k of this.bands) { const e = hyp(k.squad.land!, this.b.cap) - (k.squad.alarmed ? 60 : 0); if (e < d) { d = e; q = k.squad; } } return q; }
@@ -100,7 +101,7 @@ export class Valley {
   camp(id: string) {
     const b = this.b, w = b.world, c = b.cap, s = this.s; s.fire = id; c.hp = c.maxHp; c.st = 100; c.binds = 2; c.wounds.fill(0); const there = new Set<string>(); for (const f of w.fighters) if (f.side === 0 && f !== c && !(f as any).hosted && f.phase !== 'dead' && f.phase !== 'gone') { there.add(f.name); f.hp = f.maxHp; f.wounds.fill(0); f.fleeing = false; f.morale = 1; f.rescued = false; if (f.phase !== 'free') { f.set('stagger', 1.1, w.time); f.rising = true; } }
     const riding = new Set(s.men.slice(0, RIDE).map(m => m.name)); for (const f of w.fighters.slice()) if (f.side === 0 && f !== c && !(f as any).hosted && !riding.has(f.name)) { w.ev('despawn', f); w.fighters = w.fighters.filter(q => q !== f); }
-    s.men.slice(0, RIDE).forEach((m, i) => { if (!there.has(m.name)) { const g = w.fighters.find(f => f.side === 0 && f.name === m.name && !(f as any).hosted); if (g) { w.ev('despawn', g); w.fighters = w.fighters.filter(f => f !== g); } const f = this.join(m, i); w.ev('spawn', f); } }); this.beaten.clear(); const back = this.war.rest(); w.ev('rest', c, { place: id, back });
+    s.men.slice(0, RIDE).forEach((m, i) => { if (!there.has(m.name)) { const g = w.fighters.find(f => f.side === 0 && f.name === m.name && !(f as any).hosted); if (g) { w.ev('despawn', g); w.fighters = w.fighters.filter(f => f !== g); } const f = this.join(m, i); w.ev('spawn', f); } }); this.beaten.clear(); this.b.cap.spent = false; const back = this.war.rest(); w.ev('rest', c, { place: id, back });
   }
   /** After a fight the fallen who still live get up; the dead are left behind, and forgotten once out of sight. */
   private tidy(dt: number) {

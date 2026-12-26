@@ -195,3 +195,10 @@ body.touch #hud.war:has(#hint.on) #toast { opacity: 0; }
 #fps { position: fixed; left: 206px; top: 12px; z-index: 6; pointer-events: none; background: rgba(12, 10, 8, .72); border-radius: 3px; padding: 5px 10px 6px; display: grid; gap: 2px; color: var(--ink); } #fps[hidden] { display: none; } #fps b { font-size: 18px; line-height: 1.1; font-variant-numeric: tabular-nums; color: #b9d79c; } #fps b.mid { color: #f0c264; } #fps b.bad { color: #ff8d78; } #fps span { font-size: 13px; line-height: 1.2; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; } #fps canvas { width: 160px; height: 26px; }
 #fps[data-at=ring] { left: 300px; top: 62px; } #fps[data-at=lab] { left: auto; right: 16px; top: 66px; }
 body.touch #fps { left: 142px; top: 6px; padding: 4px 8px; } body.touch #fps canvas, body.touch #fps span { display: none; } body.touch #fps[data-at=ring] { left: 8px; top: 56px; } body.touch #fps[data-at=lab] { left: auto; right: 8px; }
+
+/* on a phone held sideways the orders keep clear of the round fight buttons, and soldiers come first at the fire */
+@media (orientation: landscape) { body.touch #hud.war #fieldO { right: 112px; } }
+@media (max-width: 900px) { #campS .cols > div:nth-child(2) { order: -1; } #campS .row { position: sticky; bottom: 0; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: linear-gradient(rgba(18, 15, 12, 0), rgb(18, 15, 12) 30%); } }
+#campH { color: var(--gold, #e8c877); }
+#sight em { position: absolute; top: 34px; left: 0; transform: translateX(-50%); white-space: nowrap; font-style: normal; font-weight: 600; font-size: 16px; color: #fff6e2; text-shadow: 0 1px 3px #000, 0 0 6px #000; } #sight.on em, #sight.on i { color: #ffcf6a; } #sight.on i { background: #ffcf6a; } #sight.far { opacity: .55; }
+#sight.lob i { width: 3px; height: 12px; margin: -6px 0 0 -1.5px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); } #sight.lob b { width: 6px; height: 6px; margin: -3px 0 0 -3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .7); } #sight.plate i, #sight.plate b { background: #bfe3f2; } #sight.plate em { color: #bfe3f2; }
