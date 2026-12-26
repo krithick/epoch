@@ -60,7 +60,7 @@ const HEADLESS = own('Die_beheaded', 2.4, 1.06, 0.8, 0.5);
 /** Struck from behind: the same, without standing there first. */
 const FORWARD: Fall = { ...own('Die_beheaded', 1.95, 0.60, 0.8, 0.5), from: 0.45 / 2.4 };
 /** A leg gone: he tips over on that side and one hand tries to catch him. Made for the right leg. */
-const LEGLESS = own('Die_leg', 2.1, 0.63, 0.6, 0.3);
+const LEGLESS = own('Die_leg', 2.1, 0.60, 0.6, 0.3);
 /** Cut in two: this is the lower half. The legs stand for a moment longer. */
 const HALVED = own('Die_waist', 1.95, 0.80, 0.8, 1.2);
 /** Switches for the animation room: turn a part off and see what it does. */
@@ -267,9 +267,12 @@ export class Body {
     for (const i of [0, 1]) for (let j = 0; j < LINKS; j++) { const rel = this.t1.copy(K[i * LINKS + j]).sub(at), along = clamp(rel.dot(d) / S, 0.05, 0.75); push = Math.max(push, (rel.dot(n) / S + 0.022 - along * d.dot(n)) / along); }
     const drag = this.hw.distanceTo(this.hl) > 0.5 || dt <= 0 ? 0 : -this.t2.copy(this.hw).sub(this.hl).dot(this.t3.copy(Z).applyQuaternion(Q)) / dt * 0.035; this.hl.copy(this.hw); const h = Math.min(dt, 0.033); this.sv += ((clamp(drag, -0.16, 0.16) - this.sa) * 90 - this.sv * 9) * h; this.sa += this.sv * h; this.so += (clamp(push, 0, 0.6) - this.so) * (1 - Math.exp(-(push > this.so ? 30 : 8) * dt));
     this.D.scab.copy(this.D.hips).multiply(this.qi.setFromUnitVectors(SCAB, this.t1.copy(SCAB).addScaledVector(this.t2.set(0.86, 0, -0.5), this.so).addScaledVector(Z, this.sa).normalize()));
-    // lying down: its tip stays on the ground
-    const e = this.t1.copy(SCAB).applyQuaternion(this.D.scab), low = (0.03 - this.P.hips.y - this.t2.copy(this.rest.p.scab).sub(this.rest.p.hips).applyQuaternion(this.D.hips).y) / 0.8; if (e.y < low && low < 0.95) { const u = this.t2.copy(e).setY(0), l = u.length(); if (l > 1e-3) { u.multiplyScalar(Math.sqrt(1 - low * low) / l).setY(low); this.D.scab.premultiply(this.qi.setFromUnitVectors(e, u)); } }
-  } private hl = v(0, 99, 0); private sa = 0; private sv = 0; private so = 0;
+    // lying down: it hangs from soft leather, so its tip sinks beside his leg (unless he lies on the other side and it rests on him), and it stays on the ground
+    const e = this.t1.copy(SCAB).applyQuaternion(this.D.scab), low = (0.03 - this.P.hips.y - this.t2.copy(this.rest.p.scab).sub(this.rest.p.hips).applyQuaternion(this.D.hips).y) / 0.8, side = this.t3.set(0.86, 0, -0.5).applyQuaternion(this.D.hips), level = 1 - clamp((Math.abs(this.w4.copy(Y).applyQuaternion(this.D.hips).y) - 0.35) / 0.35);
+    this.sunk += ((this.fall > 0 ? level * (1 - clamp((this.w4.set(1, 0, 0).applyQuaternion(this.D.hips).y - 0.35) / 0.35)) : 0) - this.sunk) * (1 - Math.exp(-7 * dt));
+    if (this.sunk > 0.01 && e.y > low && Math.abs(low) < 0.95) { const u = this.t2.copy(e).setY(0).normalize().addScaledVector(side.setY(0), 0.22).normalize().multiplyScalar(Math.sqrt(1 - low * low)).setY(low); this.D.scab.premultiply(this.qi.identity().slerp(qa.setFromUnitVectors(e, u), this.sunk)); e.copy(SCAB).applyQuaternion(this.D.scab); }
+    if (e.y < low && low < 0.95) { const u = this.t2.copy(e).setY(0), l = u.length(); if (l > 1e-3) { u.multiplyScalar(Math.sqrt(1 - low * low) / l).setY(low); this.D.scab.premultiply(this.qi.setFromUnitVectors(e, u)); } }
+  } private hl = v(0, 99, 0); private sa = 0; private sv = 0; private so = 0; private sunk = 0;
   /** Chase a pose: critically damped, so it starts softly, arrives, and stops. Hands move faster than hips. */
   private toward(T: P.Pose, body: number, hand: number, dt: number) { const C = this.cur, V = this.vel; if (!this.started) { C.set(T); this.started = true; return; } const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let k = 0; k < n; k++) for (let i = 0; i < P.N; i++) { const o = i >= P.RH && i < P.HD || i >= P.LB ? hand : body; V[i] += ((T[i] - C[i]) * o * o - 2 * o * V[i]) * h; C[i] += V[i] * h; } }
   private put(q: P.Pose, dt: number) { const C = this.cur, V = this.vel; if (dt > 2e-3) for (let i = 0; i < P.N; i++) V[i] = clamp((q[i] - C[i]) / dt, -900, 900); C.set(q); this.started = true; }
