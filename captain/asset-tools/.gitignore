@@ -1,0 +1,9 @@
+__pycache__/
+node_modules/
+falls/*.glb
+falls/*.pkl
+falls/*.es
+falls/*.jpg
+falls/kit
+surfaces/kit
+surfaces/paint

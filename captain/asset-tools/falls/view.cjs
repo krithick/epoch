@@ -1,0 +1,8 @@
+// usage: node view.cjs jobs.json   jobs:[{out,cols,tw,th,tiles:[...]}]; files are absolute paths
+const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
+const ROOTS={'/tools/':__dirname+'/','/abs/':'/'}; const MT={'.html':'text/html','.js':'text/javascript','.glb':'model/gltf-binary','.json':'application/json'};
+(async()=>{ const srv=http.createServer((q,r)=>{let u=decodeURIComponent(q.url.split('?')[0]); for(const k in ROOTS) if(u.startsWith(k)){const f=ROOTS[k]+u.slice(k.length); if(fs.existsSync(f)){r.writeHead(200,{'content-type':MT[path.extname(f)]||'application/octet-stream'}); return fs.createReadStream(f).pipe(r);} } r.writeHead(404); r.end();}).listen(0); const port=srv.address().port;
+ const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']}); const p=await b.newPage(); p.on('pageerror',e=>console.log('PAGEERR',e.message)); p.on('console',m=>{if(m.type()=='error'&&!/favicon/.test(m.text()))console.log('CONSOLE',m.text())});
+ await p.goto(`http://localhost:${port}/tools/view.html`); await p.waitForFunction('window.ready',null,{timeout:20000});
+ for(const j of JSON.parse(fs.readFileSync(process.argv[2]))){ const t=Date.now(); j.tiles.forEach(x=>{x.file='/abs'+x.file}); try{const u=await p.evaluate(j=>window.sheet(j),j); fs.writeFileSync(j.out,Buffer.from(u.split(',')[1],'base64')); console.log(path.basename(j.out),j.tiles.length,'tiles',((Date.now()-t)/1000).toFixed(1)+'s');}catch(e){console.log('FAIL',j.out,e.message.slice(0,300))} }
+ await b.close(); srv.close(); })();
